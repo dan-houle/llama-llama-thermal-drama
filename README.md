@@ -14,6 +14,10 @@ Claude Code (Docker) ──► gateway 127.0.0.1:9930 ──► llama-server 127
 | [`docs/`](docs/)                | Plans and the backlog                                                                                                        |
 | `logs/`                         | Each run's server and gateway logs, including full prompts (gitignored)                                                      |
 
+## AI Disclaimer
+
+Most of this project was built by Claude with human guidance and review. If using tooling built by AI isn't your jam, this project isn't for you. I (Dan) review code carefully, specifically in areas that impact the project's stated security, privacy, and isolation goals. I will do my best to write docs and comments mostly by hand so you don't need to wade through slop, however this is not true in the project's current state, most of the docs were also written by Claude. So please be patient while I get around to re-writing things 🙏.
+
 ## Requirements
 
 - Apple Silicon Mac. The default model (`qwen3.6`) takes about 45 GB of memory while serving, plus up to 8 GB of prompt cache; the agent's container is capped at 8 GB. The download is 37 GB. Larger models are in [`model/README.md`](model/README.md). Developed on 128 GB.
