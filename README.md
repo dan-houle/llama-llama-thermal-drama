@@ -1,1 +1,50 @@
-# llama-llama-thermal-drama
+# Llama Llama Thermal Drama 🌡️ 💻
+
+Runs Claude Code against a local model on a Mac: the model runs on the Metal GPU, the agent runs in a Docker sandbox, and a gateway between them logs every request. Nothing goes to Anthropic.
+
+```
+Claude Code (Docker) ──► gateway 127.0.0.1:9930 ──► llama-server 127.0.0.1:9931
+```
+
+| Directory                       | What it is                                                                                                                   |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| [`model/`](model/README.md)     | `serve.sh` starts `llama-server` on the Mac with the model list and cache settings                                           |
+| [`gateway/`](gateway/README.md) | Logging proxy between the agent and the model; rewrites mid-conversation system messages, which the model's template rejects |
+| [`agent/`](agent/README.md)     | Claude Code in a locked-down Docker container, configured for the local model                                                |
+| [`docs/`](docs/)                | Plans and the backlog                                                                                                        |
+| `logs/`                         | Each run's server and gateway logs, including full prompts (gitignored)                                                      |
+
+## Requirements
+
+- Apple Silicon Mac. The default model (`qwen3.6`) takes about 45 GB of memory while serving, plus up to 8 GB of prompt cache; the agent's container is capped at 8 GB. The download is 37 GB. Larger models are in [`model/README.md`](model/README.md). Developed on 128 GB.
+- Homebrew's `llama.cpp`, Node 24 or later, Docker Desktop, and `jq` for the checks.
+
+## One-time setup
+
+```sh
+brew install llama.cpp jq
+mkdir -p ~/.config/ltd ~/.claude-sandbox
+openssl rand -hex 32 > ~/.config/ltd/llama-api-key && chmod 600 ~/.config/ltd/llama-api-key
+llama download -hf ggml-org/Qwen3.6-35B-A3B-GGUF:Q8_0 --no-mmproj
+```
+
+In Docker Desktop, under Settings, Resources, File sharing, share only your projects folder and `~/.claude-sandbox`. The agent launcher mounts whatever directory you start it in, and this list is the only check on that.
+
+## Run
+
+From this repo, in two terminals:
+
+```sh
+model/serve.sh
+node gateway/server.ts
+```
+
+`curl -s localhost:9930/health` prints `ok` once the model has loaded (`Loading model` before that). Then start the agent from the project it should work in:
+
+```sh
+cd <project> && <ltd>/agent/sandbox.sh
+```
+
+`<ltd>` is this repo's folder. The first launch builds the image, which takes a minute or two. Send `hi`; the gateway's terminal shows a `main` request with status `200`. The container's network is still open, so approve each command.
+
+Each directory's README covers its options, logs and checks.
