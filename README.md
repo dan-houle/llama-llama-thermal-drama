@@ -1,5 +1,7 @@
 # Llama Llama Thermal Drama 🌡️ 💻
 
+![Llama Llama](./images/llama-llama.png)
+
 Runs Claude Code against a local model on a Mac: the model runs on the Metal GPU, the agent runs in a Docker sandbox, and a gateway between them logs every request. Nothing goes to Anthropic.
 
 ```
