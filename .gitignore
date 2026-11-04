@@ -147,3 +147,7 @@ vite.config.ts.timestamp-*
 
 # Turbo Repo
 .turbo
+
+# Server logs, rendered prompts, and captured traffic. These contain code and
+# prompts from whatever repo the agent worked on.
+logs/

@@ -1,0 +1,18 @@
+{
+  // Type-check only. Node runs the .ts files directly by stripping the types,
+  // so tsc never emits JavaScript, and the code must stick to syntax that can
+  // simply be erased (no enums, namespaces or parameter properties).
+  "compilerOptions": {
+    "noEmit": true,
+    "target": "esnext",
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true,
+    "strict": true,
+    "types": ["node"],
+    "skipLibCheck": true
+  },
+  "include": ["*.ts"]
+}

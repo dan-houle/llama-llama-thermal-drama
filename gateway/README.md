@@ -1,0 +1,90 @@
+# gateway
+
+A logging proxy between Claude Code and `llama-server`: every request and response is on record.
+
+```
+Claude Code ──► gateway 127.0.0.1:9930 ──► llama-server 127.0.0.1:9931
+```
+
+Responses stream through as they arrive. Auth headers pass through to `llama-server`, which checks the key. Requests are forwarded unchanged except for the fold rule. No npm dependencies: Node 24 runs the TypeScript directly.
+
+## Run
+
+Start `model/serve.sh`, then:
+
+```sh
+node gateway/server.ts
+```
+
+`GATEWAY_PORT` (default 9930) and `UPSTREAM_PORT` (default 9931) set the ports; `agent/managed-settings.json` points Claude Code at 9930. `GATEWAY_FOLD_SYSTEM=0` turns the fold rule off.
+
+## The fold rule
+
+Claude Code doesn't recognize the model, so it sends some reminders, starting with the environment details on the first request, as `role: "system"` entries inside `messages`. Qwen's templates accept a system message only at the start, so `llama-server` answers `500` ("System message must be at the beginning") and Claude Code retries until it gives up.
+
+On `POST /v1/messages` and `/v1/messages/count_tokens`, `fold-system.ts` turns each such entry into a `role: "user"` message in the same position, wrapped in `<system-reminder>` tags unless it already is. Nothing moves, so earlier history renders the same on every request and the prompt cache stays valid. It doesn't append to the previous user message because `llama-server` renders a message's text before its tool results, which would put the reminder ahead of the output it followed. A body whose `messages` isn't an array of objects with a `role`, or an entry whose content is neither text nor blocks, passes through unchanged.
+
+## Logs
+
+Each run writes to `logs/gateway/<timestamp>/`, created with the first request, one JSON file per request: `<seq>-<class>.json`, e.g. `0007-main.json`. The class is Claude Code's `x-claude-code-request-class` header (`main`, `subagent`, `compaction`, or `auxiliary` for side requests), turned on by `CLAUDE_CODE_GATEWAY_HINT_HEADERS=1`; requests without it get `none`. It's sanitized and cut at 40 characters for the file name.
+
+Each file holds:
+
+- `seq`, `started_at`, `timings_ms` (`headers`, `first_byte`, `end`)
+- `request`: method, path, headers, and body as sent (parsed when JSON)
+- `folded` and `forwarded_body`, only when the fold rule changed the request: the converted indexes and the body actually forwarded
+- `response`: status, headers, and raw body (for a stream, the event stream as received)
+- `error`, if the upstream was unreachable or the client left early
+
+`authorization`, `x-api-key`, `proxy-authorization` and `cookie` are logged as `<redacted>`. Everything else is logged as sent, including your code and prompts, which is why `logs/` is gitignored. The console prints one line per request, e.g. `0007 main POST /v1/messages 200 1.8s folded=1`.
+
+## Development
+
+Running needs nothing installed. For type checking and editor support:
+
+```sh
+cd gateway && npm install   # TypeScript and Node's types, pinned
+npm run check               # tsc, type check only
+npm test                    # node --test
+```
+
+`tsconfig.json` sets `erasableSyntaxOnly`, so `tsc` rejects syntax Node can't strip, such as `enum`.
+
+## Verify
+
+Run from the repo root with the server and the gateway up:
+
+```sh
+run=$(ls -td logs/gateway/* | head -1)
+auth="Authorization: Bearer $(cat ~/.config/ltd/llama-api-key)"
+```
+
+1. Traffic passes through. Expect `ok`, `401` without the key, `200` with it.
+
+   ```sh
+   curl -s localhost:9930/health; echo
+   curl -s -o /dev/null -w '%{http_code}\n' localhost:9930/v1/models
+   curl -s -o /dev/null -w '%{http_code}\n' localhost:9930/v1/models -H "$auth"
+   ```
+
+2. The key never reaches the logs. Expect `<redacted>`, then `0`.
+
+   ```sh
+   jq -r '.request.headers.authorization' "$run/$(ls "$run" | tail -1)"
+   grep -c "$(cat ~/.config/ltd/llama-api-key)" "$run"/*.json | awk -F: '{s += $2} END {print s + 0}'
+   ```
+
+3. Claude Code goes through the gateway. Start a session (`agent/sandbox.sh`) and send one message: each request gets a console line and a file named after its class.
+
+4. The fold rule works. The first `main` request shows `folded=1` and status `200`, and its roles go from `["user","system"]` as sent to `["user","user"]` as forwarded.
+
+   ```sh
+   f=$(ls "$run"/*-main.json | head -1)
+   jq -r '.response.status' "$f"
+   jq -c '[.request.body.messages[].role], [.forwarded_body.messages[].role]' "$f"
+   jq -r '.forwarded_body.messages[1].content' "$f" | head -5
+   ```
+
+   With `GATEWAY_FOLD_SYSTEM=0`, those requests get the original `500`.
+
+5. The unit tests pass: `cd gateway && npm test`.
