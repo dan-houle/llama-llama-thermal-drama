@@ -5,10 +5,10 @@ Starts `llama-server` natively on the Mac (containers on macOS can't use the Met
 | Name                | Hugging Face file                         | Download | In memory | Use                                                                        |
 | ------------------- | ----------------------------------------- | -------- | --------- | -------------------------------------------------------------------------- |
 | `qwen3.6` (default) | `ggml-org/Qwen3.6-35B-A3B-GGUF:Q8_0`      | 36.9 GB  | ~45 GB    | Fast MoE (~3B active per token), for iterating on the tooling              |
-| `qwen3.8`           | `ggml-org/Qwen3.8-27B-GGUF:Q8_0`          | 28.6 GB  | ~59 GB    | Dense, slower, stronger at agent work                                      |
-| `qwen3.8-flash`     | `ggml-org/Qwen3.8-Flash-Next-GGUF:IQ4_NL` | 102.0 GB | ~82 GB    | Flash-Next, 177B MoE; its 28.8 GB n-gram table is read from disk on demand |
+| `qwen3.8`           | `ggml-org/Qwen3.8-27B-GGUF:Q8_0`          | 28.6 GB  | ~60 GB    | Dense, slower, stronger at agent work                                      |
+| `qwen3.8-flash`     | `ggml-org/Qwen3.8-Flash-Next-GGUF:IQ4_NL` | 102.0 GB | ~85 GB    | Flash-Next, 177B MoE; its 28.8 GB n-gram table is read from disk on demand |
 
-"In memory" is weights plus KV cache for both slots, per `footprint`; the RAM prompt cache adds up to 8 GB. Files come from `ggml-org`, the llama.cpp project's own org, to keep the supply chain short. Q8_0 rules out quantization error while debugging. `serve.sh` maps each name to its file.
+"In memory" is GPU memory at the `serve.sh` settings: weights, KV cache for both slots and compute buffers, per `llama-fit-params`. The RAM prompt cache adds up to 8 GB. Files come from `ggml-org`, the llama.cpp project's own org, to keep the supply chain short. Q8_0 rules out quantization error while debugging. `serve.sh` maps each name to its file.
 
 ## Setup
 

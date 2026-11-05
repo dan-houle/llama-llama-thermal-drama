@@ -10,10 +10,10 @@ Responses stream through as they arrive. Auth headers pass through to `llama-ser
 
 ## Run
 
-Start `model/serve.sh`, then:
+Start `model/serve.sh`, then, from the repo root:
 
 ```sh
-node gateway/server.ts
+pnpm --filter ltd-gateway start
 ```
 
 `GATEWAY_PORT` (default 9930) and `UPSTREAM_PORT` (default 9931) set the ports; `agent/managed-settings.json` points Claude Code at 9930. `GATEWAY_FOLD_SYSTEM=0` turns the fold rule off.
@@ -40,12 +40,11 @@ Each file holds:
 
 ## Development
 
-Running needs nothing installed. For type checking and editor support:
+From the repo root:
 
 ```sh
-cd gateway && npm install   # TypeScript and Node's types, pinned
-npm run check               # tsc, type check only
-npm test                    # node --test
+pnpm check   # tsc, type check only
+pnpm test    # node --test
 ```
 
 `tsconfig.json` sets `erasableSyntaxOnly`, so `tsc` rejects syntax Node can't strip, such as `enum`.
@@ -87,4 +86,4 @@ auth="Authorization: Bearer $(cat ~/.config/ltd/llama-api-key)"
 
    With `GATEWAY_FOLD_SYSTEM=0`, those requests get the original `500`.
 
-5. The unit tests pass: `cd gateway && npm test`.
+5. The unit tests pass: `pnpm test`.

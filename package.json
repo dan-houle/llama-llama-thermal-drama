@@ -1,0 +1,17 @@
+{
+  "name": "ltd",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.16.1",
+  "devEngines": {
+    "runtime": {
+      "name": "node",
+      "version": "24.22.2",
+      "onFail": "download"
+    }
+  },
+  "scripts": {
+    "test": "pnpm -r --if-present test",
+    "check": "pnpm -r --if-present check"
+  }
+}
