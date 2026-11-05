@@ -15,8 +15,27 @@ The basic idea is to:
 3. Run a coding agent (using Claude Code for now) in an isolated sandbox where it can work on a specific project but not gain access to the host machine. Block all network and internet access except to the model gateway and the agent egress proxy.
 4. Run an egress proxy between the coding agent and the internet to limit and log all access to the public internet to protect against prompt injection.
 
-```
-Claude Code (Docker) ──► gateway (Docker) 127.0.0.1:9930 ──► llama-server 127.0.0.1:9931
+```mermaid
+flowchart LR
+    subgraph mac["Mac"]
+        subgraph docker["Docker"]
+            subgraph internal["ltd-internal: no route out"]
+                agent["Claude Code"]
+                gateway["Gateway"]
+                egress["Egress proxy (planned)"]
+            end
+        end
+        model["llama-server"]
+    end
+    internet["Internet"]
+
+    agent -->|model requests| gateway
+    agent -.->|web requests| egress
+    gateway -->|via ltd-bridge| model
+    egress -.->|via ltd-bridge, allowlisted hosts only| internet
+
+    classDef planned stroke-dasharray: 5 5
+    class egress planned
 ```
 
 | Directory                       | What it is                                                                                                                   |
