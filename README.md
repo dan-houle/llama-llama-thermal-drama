@@ -4,11 +4,16 @@
 
 ## Overview
 
-This project is set of tools to run an agentic coding stack fully on-device with opinionated defaults.
+This project is set of tools to run an agentic coding stack fully on-device with opinionated defaults. This project was motivated by a desire to use agentic coding tools without sending proprietary or sensitive information to commercial LLM providers like OpenAI and Anthropic that they use to train their models.
 
-This project was motivated by the desire to use agentic coding tools without sending proprietary or sensitive information to commercial LLM providers like OpenAI and Anthropic so they can train their models on it. Capable people have already created the fundamental building blocks for th
+Capable and dedicated people have already created the fundamental building blocks for all of this, notably [llama.cpp](https://github.com/ggml-org/llama.cpp) and [Claude Code](https://github.com/anthropics/claude-code/) (more on resolving the tension between avoiding Anthorpic and using their agent later), this project just wires things together in a way that conforms to the project's [principles](./docs//principles.md).
 
-Runs Claude Code against a local model on a Mac: the model runs on the Metal GPU, the agent runs in a Docker sandbox, and a gateway between them logs every request. Nothing goes to Anthropic.
+The basic idea is to:
+
+1. Run a capable open weight model using [llama.cpp](https://github.com/ggml-org/llama.cpp) configured with sane defaults for a few widely-used models and commonly available Apple Silicon hardware.
+2. Run a reverse proxy in front of `llama-server` to (a) ensure traffic only gets to the model from the gateway (b) log model requests for audit and debugging and (c) handle transforming certain requests where agents send prompts that are incompatible with model templates.
+3. Run a coding agent (using Claude Code for now) in an isolated sandbox where it can work on a specific project but not gain access to the host machine. Block all network and internet access except to the model gateway and the agent egress proxy.
+4. Run an egress proxy between the coding agent and the internet to limit and log all access to the public internet to protect against prompt injection.
 
 ```
 Claude Code (Docker) ──► gateway (Docker) 127.0.0.1:9930 ──► llama-server 127.0.0.1:9931
