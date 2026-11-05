@@ -7,6 +7,10 @@
 # See model/README.md for the one-time model downloads and verification steps.
 set -euo pipefail
 
+# The run directory's name and anything llama-server prints are in UTC,
+# matching the gateway.
+export TZ=UTC
+
 model="qwen3.6"
 if [[ $# -gt 0 && "$1" != -* ]]; then
   model="$1"

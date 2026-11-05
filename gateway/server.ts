@@ -2,8 +2,10 @@
 // streams each response back as it arrives, and writes one JSON record per
 // request to logs/gateway/<run>/. One rewrite: mid-conversation system
 // messages become user messages (see fold-system.ts), and the record says so.
-// Usage: pnpm --filter ltd-gateway start
+// Usage: docker compose up, or pnpm --filter ltd-gateway start without Docker
+//   GATEWAY_HOST         address to listen on (default 127.0.0.1)
 //   GATEWAY_PORT         port to listen on (default 9930)
+//   UPSTREAM_HOST        llama-server's host (default 127.0.0.1)
 //   UPSTREAM_PORT        llama-server's port (default 9931)
 //   GATEWAY_FOLD_SYSTEM  set to 0 to forward system messages unchanged
 import { createServer, request as upstreamRequest } from "node:http";
@@ -17,8 +19,9 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { foldSystemMessages, isMessage } from "./fold-system.ts";
 
+const listenHost = process.env.GATEWAY_HOST ?? "127.0.0.1";
 const listenPort = Number(process.env.GATEWAY_PORT ?? 9930);
-const upstreamHost = "127.0.0.1";
+const upstreamHost = process.env.UPSTREAM_HOST ?? "127.0.0.1";
 const upstreamPort = Number(process.env.UPSTREAM_PORT ?? 9931);
 const foldEnabled = process.env.GATEWAY_FOLD_SYSTEM !== "0";
 
@@ -81,13 +84,13 @@ const server = createServer((req, res) => {
 });
 
 server.on("error", (err) => {
-  console.error(`gateway: cannot listen on 127.0.0.1:${listenPort}: ${err.message}`);
+  console.error(`gateway: cannot listen on ${listenHost}:${listenPort}: ${err.message}`);
   process.exit(1);
 });
 
-server.listen(listenPort, "127.0.0.1", () => {
+server.listen(listenPort, listenHost, () => {
   console.log(
-    `gateway: 127.0.0.1:${listenPort} -> ${upstreamHost}:${upstreamPort}, ` +
+    `gateway: ${listenHost}:${listenPort} -> ${upstreamHost}:${upstreamPort}, ` +
       `fold ${foldEnabled ? "on" : "off"}, logging to ${runDir}`,
   );
 });
@@ -261,11 +264,11 @@ function writeRecord(record: ExchangeRecord): void {
   );
 }
 
-// Local time as YYYYMMDD-HHMMSS, matching the llama-server log dirs.
+// UTC as YYYYMMDD-HHMMSS, matching the llama-server log dirs.
 function timestamp(d: Date): string {
   const p = (n: number) => String(n).padStart(2, "0");
   return (
-    `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-` +
-    `${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`
+    `${d.getUTCFullYear()}${p(d.getUTCMonth() + 1)}${p(d.getUTCDate())}-` +
+    `${p(d.getUTCHours())}${p(d.getUTCMinutes())}${p(d.getUTCSeconds())}`
   );
 }
