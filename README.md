@@ -89,25 +89,19 @@ I (Dan) will also do my best to write docs and comments mostly by hand so you do
 
 ### Run
 
-1. From this repo, start the model:
+1. From the repo root, start the model and wait for a `listening on http://127.0.0.1:9931` log message:
 
    ```sh
    model/serve.sh
    ```
 
-   and confirm it is running:
-
-   ```sh
-   curl -s localhost:9931/health  # returns {"status":"ok"}
-   ```
-
-2. In a second terminal, start the gateway and (forthcoming) egress proxy with docker compose:
+2. In a second terminal, also from the repo root, start the gateway and (forthcoming) egress proxy with docker compose:
 
    ```sh
    docker compose up
    ```
 
-3. Start the agent from the project it should work in, where `<ltd>` is this repo's folder. This could take a few seconds to start the first time you run it because the launcher script builds the image. Subsequent runs will use the cached build.
+3. In a third terminal, start the agent in a project directory, where `<ltd>` is this repo's folder. This could take a few seconds to start the first time you run it because the launcher script builds the image. Subsequent runs will use the cached build.
 
    ```sh
    cd <project> && <ltd>/agent/sandbox.sh
