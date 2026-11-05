@@ -43,7 +43,7 @@ The read-only overlays mean the agent can read git history but can't commit, sta
 ### What the sandbox doesn't cover
 
 - **Everything in the directory is readable**, including `.env` files, `.npmrc`, `.envrc`, `.git/config` and history, and can end up in the model's context and the logs. Nothing classifies files as sensitive: keep production keys out of local env files, and start the sandbox only in directories whose contents you'd show the model.
-- **Files the Mac runs**, beyond the overlays: in this repo, `sandbox.sh`, `model/serve.sh`, `compose.yaml` (it sets the gateway's mounts) and the gateway's image, rebuilt from `gateway/` at each start; in any project, `package.json` scripts, `.pnpmfile.cjs`, `.yarnrc.yml`, Makefiles, and `node_modules`, which `git diff` doesn't show. Accepted: run installs and tests in the container, review diffs before anything runs on the Mac, and treat `node_modules` as untrusted after a session (`npm ci` restores it).
+- **Files the Mac runs**, beyond the overlays: in this repo, `sandbox.sh`, `model/serve.sh`, `monitor.sh`, `compose.yaml` (it sets every container's mounts and hardening), a `.env` or `compose.override.yaml` beside it, which `docker compose up` loads (and `.env` is gitignored, so `git diff` won't show it), and the gateway's image, rebuilt from `gateway/` at each start; in any project, `package.json` scripts, `.pnpmfile.cjs`, `.yarnrc.yml`, Makefiles, and `node_modules`, which `git diff` doesn't show. Accepted: run installs and tests in the container, review diffs before anything runs on the Mac, and treat `node_modules` as untrusted after a session (`npm ci` restores it).
 - **The shared config dir.** Every session can read and change every other project's transcripts and prompt history, including file contents read there, and send them out while the network is open. It can also change what `~/.claude-sandbox` configures for later sessions. The managed settings lock hooks, permission rules, the permission modes and every `env` key they set, but not other `env` keys, settings that run a command (such as `statusLine`), or instructions in `rules`, `skills`, `agents` and `commands`. Those run inside the container but without asking you, so look over changes there now and then. Never point a Claude Code outside the container at `~/.claude-sandbox`. Tracked in `docs/backlog.md`.
 
 ### Updates
@@ -59,7 +59,8 @@ The read-only overlays mean the agent can read git history but can't commit, sta
 | `managed-settings.json`, in the image as `/etc/claude-code/managed-settings.json` | `env` values, permission rules and locks, the git instructions switch, and keys that would otherwise reach Anthropic (next section)    | Nothing; edits apply at the next launch, which rebuilds the image                                                  |
 | `~/.claude-sandbox/settings.json`, yours                                          | Preferences such as `theme` and `tui`, and anything the managed settings don't set                                                     | The managed settings, for every key they set. The agent can edit this file.                                        |
 | `claude-local.sh`, the entrypoint                                                 | Flags fixing the tool list, MCP servers, permission mode and setting sources; the model names (`MODEL`); the prompt variant (`PROMPT`) | Flags beat settings. Keep the variables it sets out of the settings file's `env` block, which would override them. |
-| `sandbox.sh`, on the Mac                                                          | Mounts, limits, the config dir, the `CLAUDE.md` copy, the API key                                                                      |                                                                                                                    |
+| `compose.yaml`, on the Mac                                                        | Hardening, limits, scratch space, the config dir mount, the variables passed in                                                        |                                                                                                                    |
+| `sandbox.sh`, on the Mac                                                          | The project's mounts, the working directory, the `CLAUDE.md` copy, the API key                                                         |                                                                                                                    |
 
 `claude-local.sh` passes `--setting-sources user`, so the project's `.claude/settings.json` and `settings.local.json` don't load: a repo can't set `env` values or commands for a sandboxed session. Your Anthropic sessions on the Mac still read them. The folder trust prompt may still say a folder "pre-approves" tool permissions; it only reports what those files contain. Tested with 2.1.316 against a stub server: a project allow rule for `Bash(npm run *)` was refused under `--setting-sources user` alone, under `allowManagedPermissionRulesOnly` alone, and under both. The lock also refused it from `~/.claude-sandbox/settings.json` and from `--allowedTools`.
 
@@ -86,6 +87,30 @@ Deliberately not carried over from your normal settings:
 - `skillOverrides`: those skills don't exist here.
 - `theme` and `tui`: preferences, for `~/.claude-sandbox/settings.json`.
 - `switchModelsOnFlag`: Anthropic's safeguards don't flag messages to a local server.
+
+## Sizing
+
+`compose.yaml` caps the agent at 8 CPUs and 8 GB, and the gateway at 1 CPU and 1 GB. The gateway's numbers are measured; the agent's are a starting point, to raise only if real work needs it. To find out, run this from the repo root in its own terminal while you work, and press Ctrl-C when you're done:
+
+```sh
+./monitor.sh
+```
+
+Every 5 seconds (`INTERVAL` changes it) it writes a row per container to `logs/monitor/<timestamp>.csv`, including each agent session, and Ctrl-C prints each container's peaks. It reads each container's counters by running a short command inside it.
+
+| Column                | What it means                                                                          | Raise the limit if                       |
+| --------------------- | -------------------------------------------------------------------------------------- | ---------------------------------------- |
+| `peak_mib`            | Highest memory use, including file cache the kernel can drop                           | Not on this alone                        |
+| `used_mib`            | Highest sampled memory that can't be dropped: process memory plus `tmpfs_mib`          | It stays near the limit                  |
+| `tmpfs_mib`           | Highest sampled use of `/tmp` and `/home/agent`, which counts against the memory limit | It leaves too little for processes       |
+| `cpu_avg`, `cpu_max`  | Cores used, on average and in the busiest sample                                       | `throttled_s` says so                    |
+| `pids`                | Highest count of processes and threads                                                 | It nears 1024 for the agent              |
+| `throttled_s`         | Seconds the container waited on its CPU limit                                          | It grows during work you're waiting for  |
+| `ooms`                | Processes killed for hitting the memory limit                                          | It's above 0                             |
+
+`peak_mib`, `throttled_s` and `ooms` are exact, since they come from counters that run for the container's whole life; the others are sampled. The last line is what Docker's VM holds on the Mac, which is what competes with the model. It doesn't follow the containers, because the VM keeps memory they've given back: about 9 GB with none running, in one measurement.
+
+A Node build that fails with `JavaScript heap out of memory` in the sandbox but not on the Mac won't show in `ooms`. Node sets its heap limit from the container's: 2,240 MiB for any limit from 4 GB to 14 GB, and 4,288 MiB from 15 GB, the same as on the Mac.
 
 ## Verify
 

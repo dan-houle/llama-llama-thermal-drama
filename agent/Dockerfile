@@ -1,7 +1,7 @@
 # Image for running Claude Code against the local model server: Claude Code,
-# its settings, and how it starts. The launcher (sandbox.sh) runs it with
-# only the working repo and Claude Code's config dir mounted, a read-only
-# root filesystem, and no capabilities. It builds from the repo root;
+# its settings, and how it starts. compose.yaml and the launcher (sandbox.sh)
+# run it with only the working repo and Claude Code's config dir mounted, a
+# read-only root filesystem, and no capabilities. It builds from the repo root;
 # Dockerfile.dockerignore limits what the build sees.
 
 # Build stage, so pnpm stays out of the final image. Installs Claude Code at
@@ -54,7 +54,7 @@ ENTRYPOINT ["claude-local.sh"]
 
 # The non-root user the agent runs as (uid 1001), separate from the base
 # image's unused `node` user (uid 1000): its own group only and a locked
-# password. The launcher mounts a scratch area over its home directory, since
+# password. compose.yaml mounts a scratch area over its home directory, since
 # the root filesystem is read-only.
 RUN useradd --uid 1001 --user-group --create-home --shell /bin/bash agent
 USER agent

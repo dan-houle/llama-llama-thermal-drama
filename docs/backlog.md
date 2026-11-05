@@ -83,6 +83,16 @@ The gateway writes every request and response to `logs/gateway/`, and `serve.sh`
 
 **Coupled to the agent:** `CLAUDE_CODE_MAX_CONTEXT_TOKENS` and `CLAUDE_CODE_AUTO_COMPACT_WINDOW` in the managed settings assume a 262144-token slot and are baked into the image. They'd move to `claude-local.sh` and follow the server's slot size from one source (see the unified launcher item). Claude Code compacts at the window minus a ~33k buffer (fixed between 196k and 229k windows, unverified below that), and the compaction request then adds up to a 32k summary. With today's 32k of slack, a 128k slot compacts at ~65k; a 64k slot would have to compact at ~30k with no slack at all, so one 128k slot is likely the better small-machine default. With one slot, side requests land in the main conversation's slot, and the RAM cache restores it (76 ms for 34k tokens, measured).
 
+### Container limits
+
+The agent's 8 CPUs and 8 GB date from the first commit, with no recorded reason. Held there on 2026-11-05 until `./monitor.sh` shows what real work needs (`agent/README.md`, "Sizing"), since running on a 48 GB Mac means squeezing Docker, not growing it.
+
+Measured 2026-11-05 on Docker Desktop 29.9.2, whose VM has 18 CPUs and 23.4 GiB. A headless turn of Claude Code, a native binary, peaks at 107 to 129 MiB of process memory, and 363 MiB with the binary in file cache on a cold start; long sessions are unmeasured. The limit isn't the only thing to watch: `/tmp` and `/home/agent` count against it, so full scratch space leaves 4 GB of the 8. Node's heap limit is 2,240 MiB from 4 GB to 14 GB and 4,288 MiB from 15 GB, as on the Mac, so 8 GB gives a single Node process no more than 4 GB does. Under `--cpus 8`, `os.availableParallelism()` reports 8 but `nproc` and `os.cpus()` report 18, so tools sizing a worker pool from those start too many and get throttled.
+
+The gateway was measured under 60 back-to-back 3 MB requests, over 5 times the largest real record: 124 MiB of process memory, 143 MiB with page cache, 20 processes, no throttling at 1 CPU, and streaming gaps the same as at 2. It also ran at 256 MB, but there Node's heap limit (259 MiB) is above the container's, so running out would get it killed rather than fail cleanly.
+
+Docker's VM holds memory it has used: about 9 GB on the Mac with no containers running, measured at the process's resident size. Whether a smaller VM setting caps that, and how small it can go, is the question for the 48 GB Mac.
+
 ### Script to prune old logs
 
 Nothing removes old runs: on 2026-11-04 `logs/` held 18 gateway runs (49 MB) and 25 server runs (37 MB) after three days, and gateway logs grow with the square of session length (see Open issues). Every run holds code and prompts in plaintext, so deleting them also limits exposure.

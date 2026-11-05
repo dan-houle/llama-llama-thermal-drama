@@ -22,7 +22,7 @@ It runs in the foreground with one console line per request, and Ctrl-C stops it
 
 ## The container
 
-`Dockerfile` builds the image from `node:24-trixie-slim` and the gateway's own files, and `compose.yaml` in the repo root runs it. It runs as the non-root `node` user (uid 1000) with no capabilities, `no-new-privileges`, no setuid or setgid programs, a read-only root filesystem, and limits of 2 CPUs, 1 GB and 256 processes. Its one mount is `logs/gateway/`, read-write, so this repo has to be inside a folder shared with Docker Desktop. It's published on `127.0.0.1` only.
+`Dockerfile` builds the image from `node:24-trixie-slim` and the gateway's own files, and `compose.yaml` in the repo root runs it. It runs as the non-root `node` user (uid 1000) with no capabilities, `no-new-privileges`, no setuid or setgid programs, a read-only root filesystem, and limits of 1 CPU, 1 GB and 256 processes. Its one mount is `logs/gateway/`, read-write, so this repo has to be inside a folder shared with Docker Desktop. It's published on `127.0.0.1` only.
 
 `llama-server` stays on the Mac, since containers there can't use the Metal GPU. The gateway reaches it at `host.docker.internal`, which Docker Desktop routes to the Mac's `127.0.0.1`.
 
