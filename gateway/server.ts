@@ -2,7 +2,7 @@
 // streams each response back as it arrives, and writes one JSON record per
 // request to logs/gateway/<run>/. One rewrite: mid-conversation system
 // messages become user messages (see fold-system.ts), and the record says so.
-// Usage: node gateway/server.ts
+// Usage: pnpm --filter ltd-gateway start
 //   GATEWAY_PORT         port to listen on (default 9930)
 //   UPSTREAM_PORT        llama-server's port (default 9931)
 //   GATEWAY_FOLD_SYSTEM  set to 0 to forward system messages unchanged

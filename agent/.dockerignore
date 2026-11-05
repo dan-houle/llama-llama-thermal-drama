@@ -1,6 +1,0 @@
-# Only the files the Dockerfile copies go into the build.
-*
-!package.json
-!package-lock.json
-!managed-settings.json
-!claude-local.sh

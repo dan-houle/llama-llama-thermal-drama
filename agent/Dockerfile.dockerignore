@@ -1,0 +1,8 @@
+# The context is the repo root: only the files the Dockerfile copies go in.
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!agent/package.json
+!agent/managed-settings.json
+!agent/claude-local.sh

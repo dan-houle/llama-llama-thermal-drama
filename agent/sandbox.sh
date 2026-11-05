@@ -26,13 +26,13 @@ workdir="$(pwd -P)"
 # the rest so an agent can't change what runs outside the container: git
 # hooks and config (the agent can still read history, but not commit or
 # stage), Claude Code and VS Code project settings, husky hooks, and direnv,
-# MCP and npm config. .claude and .vscode are created empty if missing, so the
-# agent can't create them either; .claude/plans stays writable for plan
+# MCP, npm and pnpm config. .claude and .vscode are created empty if missing,
+# so the agent can't create them either; .claude/plans stays writable for plan
 # files. The rest are protected only if they exist, since an empty .git or
 # .mcp.json would change how tools on the Mac behave.
 mkdir -p "$workdir/.claude/plans" "$workdir/.vscode"
 project_read_only=(.claude .vscode)
-for name in .git .husky .envrc .mcp.json .npmrc; do
+for name in .git .husky .envrc .mcp.json .npmrc pnpm-workspace.yaml; do
   if [[ -e "$workdir/$name" ]]; then
     project_read_only+=("$name")
   fi
@@ -61,7 +61,8 @@ fi
 # makes the check happen even if a copy of the base is in the local image
 # store, which Docker would otherwise use as is.
 image=ltd-agent
-docker build --quiet --pull --tag "$image" "$repo_root/agent" > /dev/null
+docker build --quiet --pull --tag "$image" \
+  --file "$repo_root/agent/Dockerfile" "$repo_root" > /dev/null
 
 # The key is passed by name (--env NAME), so its value never appears on a
 # command line.

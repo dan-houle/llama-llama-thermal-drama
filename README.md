@@ -23,12 +23,13 @@ Most of this project was built by Claude with human guidance and review. If usin
 ## Requirements
 
 - Apple Silicon Mac. The default model (`qwen3.6`) takes about 45 GB of memory while serving, plus up to 8 GB of prompt cache; the agent's container is capped at 8 GB. The download is 37 GB. Larger models are in [`model/README.md`](model/README.md). Developed on 128 GB.
-- Homebrew's `llama.cpp`, Node 24 or later, Docker Desktop, and `jq` for the checks.
+- Homebrew's `llama.cpp` and `pnpm` (which installs Node), Docker Desktop, and `jq` for the checks.
 
 ## One-time setup
 
 ```sh
-brew install llama.cpp jq
+brew install llama.cpp pnpm jq
+pnpm install --filter '!ltd-agent'   # in this repo; the agent installs in its image
 mkdir -p ~/.config/ltd ~/.claude-sandbox
 openssl rand -hex 32 > ~/.config/ltd/llama-api-key && chmod 600 ~/.config/ltd/llama-api-key
 llama download -hf ggml-org/Qwen3.6-35B-A3B-GGUF:Q8_0 --no-mmproj
@@ -42,7 +43,7 @@ From this repo, in two terminals:
 
 ```sh
 model/serve.sh
-node gateway/server.ts
+pnpm --filter ltd-gateway start
 ```
 
 `curl -s localhost:9930/health` prints `ok` once the model has loaded (`Loading model` before that). Then start the agent from the project it should work in:
