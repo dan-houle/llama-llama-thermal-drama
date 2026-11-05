@@ -1,0 +1,5 @@
+# Only the files the Dockerfile copies go in.
+*
+!package.json
+!server.ts
+!fold-system.ts

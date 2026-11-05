@@ -3,7 +3,7 @@
 A logging proxy between Claude Code and `llama-server`: every request and response is on record.
 
 ```
-Claude Code ──► gateway 127.0.0.1:9930 ──► llama-server 127.0.0.1:9931
+Claude Code ──► gateway (Docker) 127.0.0.1:9930 ──► llama-server 127.0.0.1:9931
 ```
 
 Responses stream through as they arrive. Auth headers pass through to `llama-server`, which checks the key. Requests are forwarded unchanged except for the fold rule. No npm dependencies: Node 24 runs the TypeScript directly.
@@ -13,10 +13,18 @@ Responses stream through as they arrive. Auth headers pass through to `llama-ser
 Start `model/serve.sh`, then, from the repo root:
 
 ```sh
-pnpm --filter ltd-gateway start
+docker compose up
 ```
 
-`GATEWAY_PORT` (default 9930) and `UPSTREAM_PORT` (default 9931) set the ports; `agent/managed-settings.json` points Claude Code at 9930. `GATEWAY_FOLD_SYSTEM=0` turns the fold rule off.
+It runs in the foreground with one console line per request, and Ctrl-C stops it. The first start builds the `ltd-gateway` image. Each start checks Docker Hub for a newer `node:24-trixie-slim`, so starting needs Docker Hub, as launching the agent does.
+
+`GATEWAY_PORT` sets the port published on the Mac's loopback (default 9930) and `UPSTREAM_PORT` sets `llama-server`'s port (default 9931); `agent/managed-settings.json` points Claude Code at 9930. `GATEWAY_FOLD_SYSTEM=0` turns the fold rule off.
+
+## The container
+
+`Dockerfile` builds the image from `node:24-trixie-slim` and the gateway's own files, and `compose.yaml` in the repo root runs it. It runs as the non-root `node` user (uid 1000) with no capabilities, `no-new-privileges`, no setuid or setgid programs, a read-only root filesystem, and limits of 2 CPUs, 1 GB and 256 processes. Its one mount is `logs/gateway/`, read-write, so this repo has to be inside a folder shared with Docker Desktop. It's published on `127.0.0.1` only.
+
+`llama-server` stays on the Mac, since containers there can't use the Metal GPU. The gateway reaches it at `host.docker.internal`, which Docker Desktop routes to the Mac's `127.0.0.1`.
 
 ## The fold rule
 
@@ -26,7 +34,7 @@ On `POST /v1/messages` and `/v1/messages/count_tokens`, `fold-system.ts` turns e
 
 ## Logs
 
-Each run writes to `logs/gateway/<timestamp>/`, created with the first request, one JSON file per request: `<seq>-<class>.json`, e.g. `0007-main.json`. The class is Claude Code's `x-claude-code-request-class` header (`main`, `subagent`, `compaction`, or `auxiliary` for side requests), turned on by `CLAUDE_CODE_GATEWAY_HINT_HEADERS=1`; requests without it get `none`. It's sanitized and cut at 40 characters for the file name.
+Each run writes to `logs/gateway/<timestamp>/`, named in UTC like `llama-server`'s (the startup line shows it as `/app/logs/gateway/<timestamp>`, its path in the container), created with the first request, one JSON file per request: `<seq>-<class>.json`, e.g. `0007-main.json`. The class is Claude Code's `x-claude-code-request-class` header (`main`, `subagent`, `compaction`, or `auxiliary` for side requests), turned on by `CLAUDE_CODE_GATEWAY_HINT_HEADERS=1`; requests without it get `none`. It's sanitized and cut at 40 characters for the file name.
 
 Each file holds:
 
@@ -48,6 +56,8 @@ pnpm test    # node --test
 ```
 
 `tsconfig.json` sets `erasableSyntaxOnly`, so `tsc` rejects syntax Node can't strip, such as `enum`.
+
+`pnpm --filter ltd-gateway start` runs the gateway on the Mac without Docker. It takes the same variables, where `GATEWAY_PORT` is the port it listens on, plus `GATEWAY_HOST` and `UPSTREAM_HOST` (both default to `127.0.0.1`).
 
 ## Verify
 
@@ -84,6 +94,14 @@ auth="Authorization: Bearer $(cat ~/.config/ltd/llama-api-key)"
    jq -r '.forwarded_body.messages[1].content' "$f" | head -5
    ```
 
-   With `GATEWAY_FOLD_SYSTEM=0`, those requests get the original `500`.
+   With `GATEWAY_FOLD_SYSTEM=0 docker compose up`, those requests get the original `500`.
 
 5. The unit tests pass: `pnpm test`.
+
+6. The container is locked down. Expect `node`, `true`, `[ALL]` and a binding to `127.0.0.1` only, then `Read-only file system`, a `CapEff` of all zeros, and a listener on `127.0.0.1:9930` only.
+
+   ```sh
+   docker inspect ltd-gateway --format '{{.Config.User}} {{.HostConfig.ReadonlyRootfs}} {{.HostConfig.CapDrop}} {{json .HostConfig.PortBindings}}'
+   docker exec ltd-gateway sh -c 'touch /probe; grep CapEff /proc/self/status'
+   lsof -nP -iTCP:9930 -sTCP:LISTEN
+   ```

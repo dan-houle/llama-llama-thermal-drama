@@ -5,7 +5,7 @@
 Runs Claude Code against a local model on a Mac: the model runs on the Metal GPU, the agent runs in a Docker sandbox, and a gateway between them logs every request. Nothing goes to Anthropic.
 
 ```
-Claude Code (Docker) ──► gateway 127.0.0.1:9930 ──► llama-server 127.0.0.1:9931
+Claude Code (Docker) ──► gateway (Docker) 127.0.0.1:9930 ──► llama-server 127.0.0.1:9931
 ```
 
 | Directory                       | What it is                                                                                                                   |
@@ -35,7 +35,7 @@ openssl rand -hex 32 > ~/.config/ltd/llama-api-key && chmod 600 ~/.config/ltd/ll
 llama download -hf ggml-org/Qwen3.6-35B-A3B-GGUF:Q8_0 --no-mmproj
 ```
 
-In Docker Desktop, under Settings, Resources, File sharing, share only your projects folder and `~/.claude-sandbox`. The agent launcher mounts whatever directory you start it in, and this list is the only check on that.
+In Docker Desktop, under Settings, Resources, File sharing, share only your projects folder and `~/.claude-sandbox`. The agent launcher mounts whatever directory you start it in, and this list is the only check on that. Keep this repo inside the projects folder: the gateway's container mounts `logs/gateway/` from it.
 
 ## Run
 
@@ -43,10 +43,10 @@ From this repo, in two terminals:
 
 ```sh
 model/serve.sh
-pnpm --filter ltd-gateway start
+docker compose up
 ```
 
-`curl -s localhost:9930/health` prints `ok` once the model has loaded (`Loading model` before that). Then start the agent from the project it should work in:
+The gateway's first start builds its image. `curl -s localhost:9930/health` prints `ok` once the model has loaded (`Loading model` before that). Then start the agent from the project it should work in:
 
 ```sh
 cd <project> && <ltd>/agent/sandbox.sh

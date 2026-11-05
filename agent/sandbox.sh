@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run Claude Code in a Docker container against the local llama-server
-# (model/serve.sh), through the gateway on the host (gateway/). Only the
+# (model/serve.sh), through the gateway's published port (gateway/). Only the
 # current directory is visible, plus Claude Code's config dir. This script
 # sets up the sandbox; the image (agent/Dockerfile) holds Claude Code, its
 # settings, and how it starts (agent/claude-local.sh).
