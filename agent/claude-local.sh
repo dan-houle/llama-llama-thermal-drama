@@ -14,6 +14,18 @@ MODEL="${MODEL:-qwen3.6}"
 PROMPT="${PROMPT:-simple}"
 : "${ANTHROPIC_AUTH_TOKEN:?not set; start the container with sandbox.sh}"
 
+# Refuse to start outside the sandbox it was built for. A default route means
+# the container isn't on the closed network, and checking for one sends nothing
+# anywhere. The gateway check only opens a connection, so it adds no log record.
+if awk '$2 == "00000000" { found = 1 } END { exit !found }' /proc/net/route; then
+  echo "claude-local: this container has a route out, so its network isn't closed; not starting" >&2
+  exit 1
+fi
+if ! timeout 3 bash -c '< /dev/tcp/ltd-gateway/9930' 2> /dev/null; then
+  echo "claude-local: can't reach the gateway; start it with docker compose up in the repo root" >&2
+  exit 1
+fi
+
 # Every alias Claude Code uses (main model, opus, sonnet, haiku for
 # background requests, subagents) points at the one served model. These
 # depend on MODEL, so they're set here; the same names in the settings file's

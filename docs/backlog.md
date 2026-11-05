@@ -1,5 +1,22 @@
 # Backlog
 
+## Priorities
+
+Ranked 2026-11-05 against `docs/principles.md`. Details are in the items below, or in `egress-control.md` for the allowlist.
+
+1. **Isolate the config dir.** The one direct break of the Agent Isolation principles. It comes before the allowlist: today a bad session can read every project's transcripts but has nowhere to send them, and the allowlist reopens a route. See "The sandbox's config dir is shared and writable by the agent". Until the allowlist exists, run installs on the Mac before a session.
+2. **Egress allowlist.** Without it the agent can't install packages, so it can't do real work, and it's how web traffic gets logged. Settle open decision 7 in `egress-control.md` first. It can change the choice of proxy.
+3. **48 GB stock config.** A stated principle. See "Server sizing" and "Container limits". It needs monitor data from real work, so it follows the allowlist.
+4. **Decide what the write rule means for gitignored files.** See "The agent can write files git doesn't show".
+5. **Harden and test the gateway.** See "The gateway has no limit on request size or log volume" and "Tests and CI for the boundary".
+6. **One-command startup.** See "One-command startup (unified launcher)".
+7. **Per-project Node versions.** See "Per-project Node versions in the sandbox".
+8. **Log controls.** See "Feature flag to turn logging off" and "Script to prune old logs".
+9. **Cache and prompt work.** The open issues on tool-call rewrites, message order, compaction and checkpoints each cost seconds. Compaction matters more with the smaller slots of a 48 GB Mac.
+10. **Housekeeping.** See "Follow Claude Code's stable tag", "Prompt tuning" and "TS dev tooling".
+
+Later: TLS interception, a second enforcement layer, and the web search and fetch tools (`egress-control.md`).
+
 ## Open issues
 
 ### Claude Code rewrites tool calls in the history, so the end of the cache stops matching
@@ -49,11 +66,33 @@ Seen 2026-11-03 with `-lv 5` (qwen3.6, llama.cpp build 11960): each request crea
 
 `~/.claude-sandbox` is mounted read-write into every sandboxed session (chosen 2026-11-03 to start simple). Any session can read and change every project's transcripts, prompt history and `file-history/` checkpoints, and can change what that dir configures for later sessions: `env` keys the managed settings don't set, settings that run a command (`apiKeyHelper`, `statusLine` and the like), and instructions in `rules`, `skills`, `agents` and `commands`. Next step: audit Claude Code's settings for every key that runs a command or loads code, and lock what managed settings can lock. For isolation, use one config dir per project outside the project (`~/.claude-sandbox/<project>/`), with shared instructions in the image as a managed `CLAUDE.md` (`/etc/claude-code/CLAUDE.md`, which 2.1.316 reads; not yet tested). Don't put the config dir inside the project: a repo could ship one, and its `settings.json` would load as user settings.
 
-**Audit 2026-11-03** against the 2.1.317 binary, the keys the managed file leaves open that matter. Traffic routing: `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY`, `CLAUDE_CODE_PROXY_URL`, `CLAUDE_CODE_HTTP_PROXY`, `CLAUDE_CODE_HTTPS_PROXY`, `NODE_USE_ENV_PROXY`. Export: `CLAUDE_CODE_ENABLE_TELEMETRY` with the `OTEL_EXPORTER_OTLP_*` endpoints and `OTEL_*_EXPORTER`, plus `OTEL_LOG_USER_PROMPTS`, `OTEL_LOG_TOOL_CONTENT`, `OTEL_LOG_ASSISTANT_RESPONSES` and `OTEL_LOG_RAW_API_BODIES`. Commands run without approval: `apiKeyHelper`, `statusLine`, `awsAuthRefresh`, `awsCredentialExport`. Code loaded at startup: `enabledPlugins`, `extraKnownMarketplaces`, `CLAUDE_CODE_PLUGIN_DIRS`, `CLAUDE_CODE_MARKETPLACE_URL`; a plugin's MCP server is a process that starts before any approval, and whether `--strict-mcp-config` covers plugin servers is untested. The egress-control plan removes the route the first two groups need; the last two stay.
+**Audit 2026-11-03** against the 2.1.317 binary, the keys the managed file leaves open that matter. Traffic routing: `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY`, `CLAUDE_CODE_PROXY_URL`, `CLAUDE_CODE_HTTP_PROXY`, `CLAUDE_CODE_HTTPS_PROXY`, `NODE_USE_ENV_PROXY`. Export: `CLAUDE_CODE_ENABLE_TELEMETRY` with the `OTEL_EXPORTER_OTLP_*` endpoints and `OTEL_*_EXPORTER`, plus `OTEL_LOG_USER_PROMPTS`, `OTEL_LOG_TOOL_CONTENT`, `OTEL_LOG_ASSISTANT_RESPONSES` and `OTEL_LOG_RAW_API_BODIES`. Commands run without approval: `apiKeyHelper`, `statusLine`, `awsAuthRefresh`, `awsCredentialExport`, and since 2026-11-05 `EDITOR` and `VISUAL`, which run when you press Ctrl+G. Code loaded at startup: `enabledPlugins`, `extraKnownMarketplaces`, `CLAUDE_CODE_PLUGIN_DIRS`, `CLAUDE_CODE_MARKETPLACE_URL`; a plugin's MCP server is a process that starts before any approval, and whether `--strict-mcp-config` covers plugin servers is untested. The egress-control plan removes the route the first two groups need; the last two stay.
+
+**Status 2026-11-05:** the closed network pinned the main proxy and telemetry keys (`egress-control.md`, "Managed settings changes"). Still unpinned: `OTEL_LOG_USER_PROMPTS`, `OTEL_LOG_TOOL_CONTENT`, `OTEL_LOG_ASSISTANT_RESPONSES`, `OTEL_LOG_RAW_API_BODIES`, the signal-specific `OTEL_EXPORTER_OTLP_*` endpoints, `CLAUDE_CODE_PLUGIN_DIRS` and `CLAUDE_CODE_MARKETPLACE_URL`; `strictKnownMarketplaces` and `apiKeyHelper` aren't set.
 
 Two fixes, either or both. (a) Mount `settings.json` read-only over itself in `sandbox.sh` (`--volume "$config_dir/settings.json:$config_dir/settings.json:ro"`), which closes the whole class for that file. Costs: `/config`, `/theme` and onboarding can't write it, so it's edited on the Mac; it must exist before launch, or Docker creates a directory in its place; a change on the Mac during a session may not show inside, since editors replace the inode. `rules/`, `skills/`, `agents/` and `commands/` could get the same treatment. (b) Pin the env keys above to `""` in the managed `env`, and add `"strictKnownMarketplaces": []`, which blocks marketplace installs in the sandbox. Costs: an empty variable is still set in the agent's shell (curl, npm, pip and Go treat it as unset); a local OTel collector or the egress proxy needs the managed value changed, which the egress-control plan does anyway. Untested: whether a proxy value set through settings `env` reaches the API client; whether `apiKeyHelper` runs when only `ANTHROPIC_AUTH_TOKEN` is set; whether a managed `"apiKeyHelper": ""` wins the merge or is treated as a command to run.
 
+### The agent can write files git doesn't show
+
+The Agent Isolation principles say the agent may only write project files that git can audit and that can't change its permissions. Today it can write anything in the project outside the read-only overlays, including gitignored paths such as `node_modules`, `dist` and `.env`. `agent/README.md`, "What the sandbox doesn't cover", lists what that reaches: files the Mac runs, which is how the project directory is a way back onto the Mac.
+
+In this repo, it also means a `.env` or `compose.override.yaml` beside `compose.yaml`, which `docker compose up` loads. `sandbox.sh` ignores a `.env` there, but `docker compose up` doesn't, and because `.env` is gitignored, `git status` won't show it. Adding `!/.env` to `.gitignore` would make it visible.
+
+**Decide first:** whether the principle covers generated files. Installs have to write `node_modules` somewhere, so the options are to narrow the principle to files the Mac runs, or to keep generated directories in a volume the Mac can't see.
+
+### The gateway has no limit on request size or log volume
+
+The gateway is part of the boundary, and it trusts its one client too much. It buffers each request body whole with no limit, so a huge body hits the container's 1 GB limit and kills it, which drops every session but fails closed. Nothing limits what it writes either: refused requests are logged with their bodies, so a session can fill the disk. Next step: refuse bodies over a limit well above the largest real request (262144 tokens is about 1 MB of text; the largest record so far is 542 KB), and cap or drop logged bodies for refused requests.
+
 ## Improvements
+
+### Explore a named Docker volume per project for the config dir
+
+An alternative to `~/.claude-sandbox/<project>/` for priority 1, taken from Claude Code's dev container, which keeps its config in a volume per workspace. The config would stay off the Mac, so each session's only host mount would be its project, and `~/.claude-sandbox` could leave Docker Desktop's file sharing. To work out: transcripts are harder to read from the Mac, `settings.json` preferences and the `CLAUDE.md` copy need another way in, and pruning volumes deletes them. A session can still change its own project's settings, so this doesn't replace mounting `settings.json` read-only.
+
+### Tests and CI for the boundary
+
+`gateway/gate.ts` has unit tests, but nothing checked in covers `server.ts`: that a refused request stops there, that the key reaches upstream and never a record, or that the compose network holds. The end-to-end checks on 2026-11-05 were throwaway scripts, and there's no CI, so `pnpm check` and `pnpm test` only run by hand. Next step: a test that starts `server.ts` against a fake upstream, then CI for those commands. The network checks need Docker, so they stay in Verify for now.
 
 ### Per-project Node versions in the sandbox
 
@@ -63,13 +102,21 @@ The image has only Node 24, but most projects pin an exact Node version in `pack
 
 Better `tsconfig`, linting and a Prettier config for `gateway/`.
 
-### unified launcher script
+### One-command startup (unified launcher)
+
+The Developer Experience principles say an engineer shouldn't need to know how this is put together. Starting it takes three terminals (`model/serve.sh`, `docker compose up`, `sandbox.sh`), and setup includes three Docker Desktop file-sharing entries by hand. Next step: one command that starts what isn't running and waits for the model. It's also where the server's slot size would be set once for the server and the agent (see "Server sizing").
+
+### Follow Claude Code's stable tag
+
+`agent/package.json` pins exact 2.1.316. The aim is to follow the `stable` npm tag once it reaches 2.1.314 or later, the release that fixed settings excluded by `--setting-sources` still applying, which `claude-local.sh` relies on. Check with `npm view @anthropic-ai/claude-code dist-tags.stable`.
 
 ### Prompt tuning
 
+Not scoped yet. It includes the TODO in `agent/claude-local.sh` to add back EnterPlanMode, ExitPlanMode and AskUserQuestion, whose descriptions are large.
+
 ### Feature flag to turn logging off
 
-The gateway writes every request and response to `logs/gateway/`, and `serve.sh` has llama-server write every rendered prompt to `logs/llama-server/<run>/prompts/`. Both hold, in plaintext, every file the agent read and everything the model wrote, under directories any process on the Mac can read. That's the point while debugging the cache, but not every session is for debugging, and when the egress-control plan moves the gateway into Docker its logs land on a mounted volume.
+The gateway writes every request and response to `logs/gateway/`, and `serve.sh` has llama-server write every rendered prompt to `logs/llama-server/<run>/prompts/`. Both hold, in plaintext, every file the agent read and everything the model wrote, under directories any process on the Mac can read. That's the point while debugging the cache, but not every session is for debugging, and the gateway's logs now sit on a mounted volume.
 
 **Proposed:** one switch per process, with today's behavior as the default. For the gateway, `GATEWAY_LOG=full|meta|off`: `full` as today; `meta` keeps the record but drops `request.body`, `forwarded_body` and `response.body`, so method, path, redacted headers, status, timings and the folded indexes remain, enough for the console line and for matching against llama-server's logs; `off` writes no files and doesn't create the run directory. The startup line prints the mode next to `fold on/off`. For the server, `LOG_PROMPTS=0 model/serve.sh` leaves out `--log-prompts-dir`; `server.log` stays, since at the default level it holds timings and slot choices rather than text (`CACHE_DEBUG=1` is the exception, and its comment says so). Header redaction stays the same in every mode.
 
@@ -90,6 +137,8 @@ The agent's 8 CPUs and 8 GB date from the first commit, with no recorded reason.
 Measured 2026-11-05 on Docker Desktop 29.9.2, whose VM has 18 CPUs and 23.4 GiB. A headless turn of Claude Code, a native binary, peaks at 107 to 129 MiB of process memory, and 363 MiB with the binary in file cache on a cold start; long sessions are unmeasured. The limit isn't the only thing to watch: `/tmp` and `/home/agent` count against it, so full scratch space leaves 4 GB of the 8. Node's heap limit is 2,240 MiB from 4 GB to 14 GB and 4,288 MiB from 15 GB, as on the Mac, so 8 GB gives a single Node process no more than 4 GB does. Under `--cpus 8`, `os.availableParallelism()` reports 8 but `nproc` and `os.cpus()` report 18, so tools sizing a worker pool from those start too many and get throttled.
 
 The gateway was measured under 60 back-to-back 3 MB requests, over 5 times the largest real record: 124 MiB of process memory, 143 MiB with page cache, 20 processes, no throttling at 1 CPU, and streaming gaps the same as at 2. It also ran at 256 MB, but there Node's heap limit (259 MiB) is above the container's, so running out would get it killed rather than fail cleanly.
+
+The same dev container sets `NODE_OPTIONS=--max-old-space-size=4096`, which would give Node the Mac's heap without raising the 8 GB limit. A process could then hit the container's limit and be killed rather than fail with a heap error, so wait for monitor data.
 
 Docker's VM holds memory it has used: about 9 GB on the Mac with no containers running, measured at the process's resident size. Whether a smaller VM setting caps that, and how small it can go, is the question for the 48 GB Mac.
 

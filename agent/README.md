@@ -22,11 +22,13 @@ cd <project>
 - `PROMPT` picks the system prompt variant: `simple` (default), `default` or `bare`.
 - `MODEL` is the name Claude Code and the logs show (default `qwen3.6`); the server ignores it. Set `MODEL=qwen3.8` when serving `qwen3.8`.
 
+**Editor:** Ctrl+G opens your prompt in vim. It's for you, not the agent: its tool calls have no terminal, so it uses the Edit tool. Modelines are off, and swap files go to `/tmp` rather than the project.
+
 **Terminals:** with `"tui": "fullscreen"`, typing is sluggish in Terminal.app and smooth in VS Code's terminal; Docker adds only ~1 ms per keystroke (measured), so the difference is redraw speed. Copying in fullscreen goes through the terminal (OSC 52), since the container has no `pbcopy`. If a copy doesn't reach the clipboard, hold a key while selecting for a native selection: Fn in Terminal.app (which ignores OSC 52), Option in iTerm2, Option in VS Code with `terminal.integrated.macOptionClickForcesSelection` on.
 
 ## The container
 
-`Dockerfile` builds the `ltd-agent` image: `node:24-trixie-slim` (Node 24, Debian 13); git, Python, jq, curl and ripgrep; Claude Code at the version and hashes in the root `pnpm-lock.yaml` (a mismatch fails the build); `managed-settings.json`; and the entrypoint `claude-local.sh` (tool list, permission mode, model, prompt variant). `sandbox.sh` rebuilds it when any of these or the base image change.
+`Dockerfile` builds the `ltd-agent` image: `node:24-trixie-slim` (Node 24, Debian 13); git, Python, jq, curl, ripgrep, `ps`, `less`, `unzip` and `xz`; vim; Claude Code at the version and hashes in the root `pnpm-lock.yaml` (a mismatch fails the build); `managed-settings.json`; and the entrypoint `claude-local.sh` (tool list, permission mode, model, prompt variant). `sandbox.sh` rebuilds it when any of these or the base image change.
 
 | Path, same inside and on the Mac                                                                                                        | From                                                                                                                                            | Access                                                    |
 | --------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
@@ -36,7 +38,7 @@ cd <project>
 | `~/.claude-sandbox`                                                                                                                     | Claude Code's config dir (`CLAUDE_CONFIG_DIR`), shared by all projects; plan mode also writes to its `plans/`, since `plansDirectory` isn't set | read-write                                                |
 | `~/.claude-sandbox/CLAUDE.md`                                                                                                           | a copy of `~/.claude/CLAUDE.md`, replaced at each launch                                                                                        | read-write; edits last until the next launch              |
 
-Nothing else on the Mac is visible. The container runs as non-root `agent` (uid 1001) with no capabilities, `no-new-privileges`, no setuid or setgid programs, a read-only root filesystem (scratch space in `/tmp` and `/home/agent`, cleared on exit), and limits of 8 CPUs, 8 GB and 1024 processes. Each session gets a fresh container (`--rm`). It holds a placeholder rather than the API key, which only the gateway has. Its one network, `ltd-internal`, reaches the gateway at `ltd-gateway:9930` and nothing else: neither the internet nor the Mac.
+Nothing else on the Mac is visible. The container runs as non-root `agent` (uid 1001) with no capabilities, `no-new-privileges`, no setuid or setgid programs, a read-only root filesystem (scratch space in `/tmp` and `/home/agent`, cleared on exit), and limits of 8 CPUs, 8 GB and 1024 processes. Each session gets a fresh container (`--rm`). It holds a placeholder rather than the API key, which only the gateway has. Its one network, `ltd-internal`, reaches the gateway at `ltd-gateway:9930` and nothing else: neither the internet nor the Mac. The entrypoint refuses to start if the container has a route out or can't reach the gateway.
 
 The read-only overlays mean the agent can read git history but can't commit, stage, stash or check out, and husky's `prepare` step can't install hooks (run `HUSKY=0 npm install` if that breaks the install).
 
@@ -174,6 +176,12 @@ auth="Authorization: Bearer ltd-sandbox-placeholder"
    Measured 2026-11-02 (`/context`): `simple` 4.8k (system 851, tools 2.9k, CLAUDE.md 810); `default` 8.1k (system 3k, tools 4.1k); `bare` 1.2k, but with only Bash, Read and Edit, near-empty descriptions, no CLAUDE.md, and the working directory and date in the system prompt.
 
 7. The network is closed: checks 1 to 4 in `docs/egress-control.md`, under Verify.
+
+8. The entrypoint refuses to run outside the sandbox. From the repo root, expect the first to say the network isn't closed. Then stop the gateway, launch `sandbox.sh`, and expect it to say it can't reach the gateway.
+
+   ```sh
+   docker run --rm --env ANTHROPIC_AUTH_TOKEN=x ltd-agent
+   ```
 
 ## Known issues
 

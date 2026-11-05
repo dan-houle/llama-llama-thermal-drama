@@ -26,9 +26,19 @@ RUN apt-get update \
   curl \
   git \
   jq \
+  less \
+  procps \
   python3 \
   ripgrep \
+  unzip \
+  vim \
+  xz-utils \
   && rm -rf /var/lib/apt/lists/*
+
+# Vim is for you rather than the agent, whose tool calls have no terminal.
+# Claude Code runs in here, so its external editor (Ctrl+G) opens it.
+ENV EDITOR=vim
+COPY agent/vimrc.local /etc/vim/vimrc.local
 
 COPY --from=claude-code /opt/claude-code /opt/claude-code
 ENV PATH=/opt/claude-code/node_modules/.bin:$PATH
