@@ -38,17 +38,19 @@ flowchart LR
     class egress planned
 ```
 
-| Directory                       | What it is                                                                                                                   |
-| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| [`model/`](model/README.md)     | `serve.sh` starts `llama-server` on the Mac with the model list and cache settings                                           |
-| [`gateway/`](gateway/README.md) | Logging proxy between the agent and the model; rewrites mid-conversation system messages, which the model's template rejects |
-| [`agent/`](agent/README.md)     | Claude Code in a locked-down Docker container, configured for the local model                                                |
-| [`docs/`](docs/)                | Plans and the backlog                                                                                                        |
-| `logs/`                         | Each run's server and gateway logs, including full prompts (gitignored)                                                      |
+## Table of Contents
+
+| Directory                       | Contents                                      |
+| ------------------------------- | --------------------------------------------- |
+| [`model/`](model/README.md)     | Llama.cpp launcher described in (1) above.    |
+| [`gateway/`](gateway/README.md) | Reverse proxy gateway described in (2) above. |
+| [`agent/`](agent/README.md)     | Coding agent described in (3) above.          |
+| [`docs/`](docs/)                | Docs, open issues, backlog.                   |
+| `logs/`                         | `.gitignore`-d log output.                    |
 
 ## AI Disclaimer
 
-Most of this project was built by Claude with human guidance and review. If using tooling built by AI isn't your jam, this project isn't for you. I (Dan) review code carefully, specifically in areas that impact the project's stated security, privacy, and isolation goals. I will do my best to write docs and comments mostly by hand so you don't need to wade through slop, however this is not true in the project's current state, most of the docs were also written by Claude. So please be patient while I get around to re-writing things 🙏.
+Most of this project was built by Claude with human guidance and review. If using tooling built by AI isn't your jam, this project isn't for you. I (Dan) review code carefully, specifically in areas that impact the project's [principles](./docs/principles.md). I will do my best to write docs and comments mostly by hand so you don't need to wade through slop, however this is not true in the project's current state, most of the docs were also written by Claude. So please be patient while I get around to re-writing things 🙏.
 
 ## Requirements
 
