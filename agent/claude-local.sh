@@ -6,7 +6,8 @@
 # Mac by sandbox.sh. Arguments are passed on to claude.
 #   MODEL   name sent to the server (default qwen3.6).
 #   PROMPT  system prompt variant: simple (default), default or bare.
-#   ANTHROPIC_AUTH_TOKEN  the server's API key, passed in by sandbox.sh.
+#   ANTHROPIC_AUTH_TOKEN  a placeholder from compose.yaml, which the gateway
+#                         swaps for the server's key.
 set -euo pipefail
 
 MODEL="${MODEL:-qwen3.6}"

@@ -8,7 +8,7 @@ FROM node:24-trixie-slim
 # the repo root and compose.yaml mounts /app/logs/gateway. package.json is here
 # for "type": "module". Root-owned, so the gateway can't change its own code.
 WORKDIR /app/gateway
-COPY package.json server.ts fold-system.ts ./
+COPY package.json server.ts gate.ts fold-system.ts ./
 
 # Remove setuid and setgid bits (su, mount, passwd, ...), so nothing in the
 # image can gain privileges, even if it's run without no-new-privileges.

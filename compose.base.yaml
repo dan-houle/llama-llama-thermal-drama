@@ -1,0 +1,14 @@
+# Settings every container extends: no Linux capabilities, no privilege
+# escalation, and a read-only root filesystem. A service that adds to one of
+# the lists keeps these values; only setting read_only or init itself replaces
+# them.
+services:
+  hardened:
+    # Node doesn't act on SIGTERM as PID 1, so without this Ctrl-C would wait
+    # out Docker's stop timeout.
+    init: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges
+    read_only: true

@@ -37,9 +37,9 @@ Each record holds the full request, so a long session writes the conversation ag
 
 `/context` and other slash commands are recorded in the next user message, including their output with ANSI escape codes, which wastes tokens. Small; document it, and strip the codes only if it turns out to matter.
 
-### The agent can reach the internet through Bash
+### The agent could reach the internet through Bash (closed)
 
-Removing WebFetch doesn't stop web access: the agent used `curl` and Python to fetch a page. Those child processes bypass the gateway and any allowlist, and the page content lands in the model's context (a prompt-injection risk). The sandbox didn't close it: the container's network is open, and `host.docker.internal` reaches every service on the Mac's loopback. Closed by the plan in `egress-control.md`. Until then, approval prompts are the only guard.
+Removing WebFetch doesn't stop web access: the agent used `curl` and Python to fetch a page. Those child processes bypass the gateway and any allowlist, and the page content lands in the model's context (a prompt-injection risk). Closed 2026-11-05 by the closed network in `egress-control.md`: the container has no route out, to the internet or the Mac. The egress allowlist adds the way back.
 
 ### Context checkpoints come in clusters of three per request
 

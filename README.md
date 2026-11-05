@@ -6,6 +6,8 @@
 
 This project is set of tools to run an agentic coding stack fully on-device with opinionated defaults.
 
+This project was motivated by the desire to use agentic coding tools without sending proprietary or sensitive information to commercial LLM providers like OpenAI and Anthropic so they can train their models on it. Capable people have already created the fundamental building blocks for th
+
 Runs Claude Code against a local model on a Mac: the model runs on the Metal GPU, the agent runs in a Docker sandbox, and a gateway between them logs every request. Nothing goes to Anthropic.
 
 ```
@@ -39,7 +41,7 @@ openssl rand -hex 32 > ~/.config/ltd/llama-api-key && chmod 600 ~/.config/ltd/ll
 llama download -hf ggml-org/Qwen3.6-35B-A3B-GGUF:Q8_0 --no-mmproj
 ```
 
-In Docker Desktop, under Settings, Resources, File sharing, share only your projects folder and `~/.claude-sandbox`. The agent launcher mounts whatever directory you start it in, and this list is the only check on that. Keep this repo inside the projects folder: the gateway's container mounts `logs/gateway/` from it.
+In Docker Desktop, under Settings, Resources, File sharing, share only your projects folder, `~/.claude-sandbox` and `~/.config/ltd`. The agent launcher mounts whatever directory you start it in, and this list is the only check on that. Keep this repo inside the projects folder: the gateway's container mounts `logs/gateway/` from it, and the key from `~/.config/ltd`.
 
 ## Run
 
@@ -50,12 +52,12 @@ model/serve.sh
 docker compose up
 ```
 
-The gateway's first start builds its image. `curl -s localhost:9930/health` prints `ok` once the model has loaded (`Loading model` before that). Then start the agent from the project it should work in:
+The gateway's first start builds its image. `curl -s localhost:9931/health` prints `ok` once the model has loaded (`Loading model` before that). Then start the agent from the project it should work in:
 
 ```sh
 cd <project> && <ltd>/agent/sandbox.sh
 ```
 
-`<ltd>` is this repo's folder. The first launch builds the image, which takes a minute or two. Send `hi`; the gateway's terminal shows a `main` request with status `200`. The container's network is still open, so approve each command.
+`<ltd>` is this repo's folder. The first launch builds the image, which takes a minute or two. Send `hi`; the gateway's terminal shows a `main` request with status `200`. The container can reach the gateway and nothing else, so package installs and web requests fail inside it until the egress allowlist exists ([`docs/egress-control.md`](docs/egress-control.md)).
 
 Each directory's README covers its options, logs and checks.
