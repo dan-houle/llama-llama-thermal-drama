@@ -4,8 +4,8 @@ Runs Claude Code in a Docker container against the local model, through the gate
 
 ## Setup
 
-1. Start the model and the gateway (top-level `README.md`).
-2. In Docker Desktop (Settings, Resources, File sharing), share only your projects folder, `~/.claude-sandbox` and `~/.config/ltd` (create them first). The gateway mounts the key from `~/.config/ltd`. This list is the only check on what the launcher mounts: a launch from outside it fails, and one from inside it mounts that directory whole, however large. The default, all of `/Users`, would also let a container escape reach your whole home directory.
+1. In Docker Desktop (Settings, Resources, File sharing), share only your projects folder, `~/.claude-sandbox` and `~/.config/ltd` (create them first). The gateway mounts the key from `~/.config/ltd`. This list is the only check on what the launcher mounts: a launch from outside it fails, and one from inside it mounts that directory whole, however large. The default, all of `/Users`, would also let a container escape reach your whole home directory.
+2. Start the model and the gateway (top-level `README.md`).
 3. Optional: preferences in `~/.claude-sandbox/settings.json`, e.g. `{"theme": "dark", "tui": "fullscreen"}`.
 
 The first launch shows Claude Code's onboarding, and the first launch in each project its folder trust prompt. `~/.claude-local` from earlier versions is unused; delete it once you don't need its transcripts.

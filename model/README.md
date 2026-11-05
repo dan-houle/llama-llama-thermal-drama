@@ -19,7 +19,7 @@ llama download -hf ggml-org/Qwen3.8-27B-GGUF:Q8_0 --no-mmproj
 llama download -hf ggml-org/Qwen3.8-Flash-Next-GGUF:IQ4_NL --no-mmproj
 ```
 
-The server requires the key; `serve.sh` and the agent launcher read it from that path. Download only the models you'll use.
+The server requires the key; `serve.sh` and the gateway read it from that path. Download only the models you'll use.
 
 ## Run
 

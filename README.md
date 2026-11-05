@@ -52,38 +52,57 @@ flowchart LR
 
 Most of this project was built by Claude with human guidance and review. If using tooling built by AI isn't your jam, this project isn't for you. I (Dan) review code carefully, specifically in areas that impact the project's [principles](./docs/principles.md). I will do my best to write docs and comments mostly by hand so you don't need to wade through slop, however this is not true in the project's current state, most of the docs were also written by Claude. So please be patient while I get around to re-writing things 🙏.
 
-## Requirements
+## Getting Started
 
-- Apple Silicon Mac. The default model (`qwen3.6`) takes about 45 GB of memory while serving, plus up to 8 GB of prompt cache; the agent's container is capped at 8 GB. The download is 37 GB. Larger models are in [`model/README.md`](model/README.md). Developed on 128 GB.
-- Homebrew's `llama.cpp` and `pnpm` (which installs Node), Docker Desktop, and `jq` for the checks.
+### Requirements
 
-## One-time setup
+- Apple Silicon Mac with about 60 GB of free memory and 37 GB of disk for the default model. Larger models are in [`model/README.md`](model/README.md). Developed on 128 GB.
+- [Homebrew](https://brew.sh)
+- [Docker Desktop](https://www.docker.com/products/docker-desktop/)
+
+### Setup
+
+1. Install `llama.cpp` and download the default model:
+
+   ```sh
+   brew install llama.cpp
+   llama download -hf ggml-org/Qwen3.6-35B-A3B-GGUF:Q8_0 --no-mmproj
+   ```
+
+2. Create the API key and the agent's config directory:
+
+   ```sh
+   mkdir -p ~/.config/ltd ~/.claude-sandbox
+   openssl rand -hex 32 > ~/.config/ltd/llama-api-key && chmod 600 ~/.config/ltd/llama-api-key
+   ```
+
+3. In Docker Desktop, under Settings, Resources, File sharing, share only your projects folder (which must include this repo), `~/.claude-sandbox` and `~/.config/ltd`.
+
+### Run
+
+1. From this repo, start the model. `curl -s localhost:9931/health` prints `ok` once it has loaded.
+
+   ```sh
+   model/serve.sh
+   ```
+
+2. In a second terminal, start the gateway from this repo:
+
+   ```sh
+   docker compose up
+   ```
+
+3. Start the agent from the project it should work in, where `<ltd>` is this repo's folder:
+
+   ```sh
+   cd <project> && <ltd>/agent/sandbox.sh
+   ```
+
+The agent can only reach the gateway, so package installs and web requests fail inside it until the [egress proxy](docs/egress-control.md) exists.
+
+Each directory's README covers its options, logs and checks. To run the checks, also run this from this repo:
 
 ```sh
-brew install llama.cpp pnpm jq
-pnpm install --filter '!ltd-agent'   # in this repo; the agent installs in its image
-mkdir -p ~/.config/ltd ~/.claude-sandbox
-openssl rand -hex 32 > ~/.config/ltd/llama-api-key && chmod 600 ~/.config/ltd/llama-api-key
-llama download -hf ggml-org/Qwen3.6-35B-A3B-GGUF:Q8_0 --no-mmproj
+brew install pnpm jq
+pnpm install --filter '!ltd-agent'
 ```
-
-In Docker Desktop, under Settings, Resources, File sharing, share only your projects folder, `~/.claude-sandbox` and `~/.config/ltd`. The agent launcher mounts whatever directory you start it in, and this list is the only check on that. Keep this repo inside the projects folder: the gateway's container mounts `logs/gateway/` from it, and the key from `~/.config/ltd`.
-
-## Run
-
-From this repo, in two terminals:
-
-```sh
-model/serve.sh
-docker compose up
-```
-
-The gateway's first start builds its image. `curl -s localhost:9931/health` prints `ok` once the model has loaded (`Loading model` before that). Then start the agent from the project it should work in:
-
-```sh
-cd <project> && <ltd>/agent/sandbox.sh
-```
-
-`<ltd>` is this repo's folder. The first launch builds the image, which takes a minute or two. Send `hi`; the gateway's terminal shows a `main` request with status `200`. The container can reach the gateway and nothing else, so package installs and web requests fail inside it until the egress allowlist exists ([`docs/egress-control.md`](docs/egress-control.md)).
-
-Each directory's README covers its options, logs and checks.
