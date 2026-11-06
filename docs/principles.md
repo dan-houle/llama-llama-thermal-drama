@@ -1,26 +1,28 @@
-# Project Principles
+# Principles
 
-"Must" is a hard rule and "should" is a goal we may trade off. These describe what the project is aiming for, and known gaps are tracked in the [backlog](./backlog.md).
+These are the targeted principles of the project. Wherever a principle is aspirational or has known gaps it will be clearly stated here and have a documented item in the [backlog](./backlog.md).
 
 ## Privacy and Transparency
 
-1. Prompts, code and model output must stay on the machine. The model runs locally, and no tool in this project may fall back to a hosted LLM.
-2. Tools in this project must not send any other data or telemetry to a third party without explicitly naming the purpose in documentation.
-3. The project must be able to log where each component is sending data, so users can inspect logs and understand what was read and transmitted. Model traffic can be logged in full, and web traffic by host and volume.
-4. Logging must be on by default, and users must be able to choose what is logged, including turning it off. Logs must stay on the machine.
+1. Prompts, data, code, and model output must not leave the host machine. Tools in the project must not fall back to a hosted LLM or other external service to complete work.
+2. Tools in this project must not send any other data or telemetry to a third party without explicitly declaring an exception and naming the purpose in documentation.
+3. The project must be able to log where each component is sending data, so users can inspect logs and understand what was read and transmitted. These logs must not leave the host machine.
+4. Users must be able to opt out of logging.
 
 ## Security and Agent Isolation
 
-1. Assume the agent can be manipulated by anything it reads. We also defend against web pages reaching local services, but not against software already running on the Mac.
-2. The coding agent must run in an isolated sandbox with restricted permissions.
-3. The agent sandbox must only have read or write access to the project directory on the host system where it was launched.
-4. The agent sandbox must only be able to reach the model gateway and, through the egress proxy, an allowlist of hosts.
-5. Anything the agent writes that can alter its permissions, or that the host will run, must be visible in review before it takes effect. This includes generated and gitignored files.
-6. Boundaries must be enforced outside the agent. Its settings can add protection, but no boundary may depend on them.
-7. The agent should be able to do whatever it wants inside the sandbox without approval. We trust the boundary rather than approving every tool call.
-8. Each component must have only the access it needs, and this project must not give the agent credentials.
-9. Services this project runs must not accept requests from outside the machine or from web pages.
-10. Dependencies should be few, come from the original source, and be locked where practical. New versions should wait a few days after release and be reviewed by an engineer before we adopt them, except base images, which should pick up security fixes automatically.
+1. Project tools must assume that the coding agent may be manipulated into taking malicious actions by anything it reads, including: fetched web content, files mounted from the host machine, and config files written by another agent session.
+1. The project must not rely on agent permission configurations as a firm boundary. They are a useful defense but cannot be applied deterministically and therefore cannot be fully trusted.
+1. The coding agent must run in an isolated sandbox with restricted permissions.
+1. The agent sandbox must only have read or write access to the project directory on the host system where it was launched.
+1. The agent sandbox must only have network access to the model gateway and the egress proxy.
+1. (Aspirational, partially supported) Any files written by the agent must be reviewable in a git diff.
+1. (Aspirational, partially supported) The agent must not be able to write any files that alter its permissions or that the host machine may run.
+1. The agent must not be able to make any authenticated requests on behalf of the user, or have access to any credentials (i.e. GitHub, AWS, npm).
+1. The agent should be able to safely run unsupervised without requiring permission prompts in the sandbox. We should focus effort on building a firm boundary around the agent sandbox rather than requiring approval of every tool call the agent makes.
+1. Project tools must not accept requests from outside the machine or from web pages.
+1. This project must assume that coding agents and associated dependencies are high priority targets for malicious actors.
+1. Dependencies should be chosen thoughtfully, be kept to a minimum, be built from or verified against original source, and be locked to a known safe version where practical. New must be review by a maintainer before being adopted, and should wait a few days after release to mitigate risk of supply chain attacks.
 
 ## Developer Experience and Workflow
 

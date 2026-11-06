@@ -1,6 +1,6 @@
 # Llama Llama Thermal Drama 🌡️ 💻
 
-This project is a set of tools to run an agentic coding stack fully on-device with opinionated defaults. This project was motivated by a desire to use agentic coding tools without sending proprietary or sensitive information to commercial LLM providers like OpenAI and Anthropic that they use to train their models.
+This project is a set of tools to run an agentic coding stack fully on-device with opinionated defaults. This project was motivated by a desire to use agentic coding tools without sending proprietary or sensitive information to commercial LLM providers like OpenAI or Anthropic that utilize their customer data to train models.
 
 Capable and dedicated people have already created the foundational building blocks for all of this, notably [llama.cpp](https://github.com/ggml-org/llama.cpp) and [Claude Code](https://github.com/anthropics/claude-code/) ([more on using it without Anthropic](#using-claude-code-without-anthropic)). This project just wires things together in a way that conforms to the project's [principles](./docs/principles.md).
 
