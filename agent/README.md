@@ -6,7 +6,7 @@ Runs Claude Code in a Docker container against the local model, through the gate
 
 Follow the [root README](../README.md#setup). Docker Desktop's file-sharing list is the only check on what the launcher mounts: a launch from outside it fails, and one from inside it mounts that directory whole, however large. Keeping the default, all of `/Users`, would also let a container escape reach your whole home directory.
 
-Preferences go in `~/.claude-sandbox/settings.json`, e.g. `{"theme": "dark", "tui": "fullscreen"}`.
+Preferences go in `~/.claude-sandbox/settings.json`, e.g. `{"theme": "dark", "tui": "fullscreen"}`. It's read-only in the container, so edit it on the Mac: `/theme` and `/config` changes aren't saved, and no error appears. Add `"skipDangerousModePermissionPrompt": true` to skip the bypass warning, which otherwise shows at every launch. Sandbox-only instructions go in `~/.claude-sandbox/rules/`, also read-only.
 
 ## Run
 
@@ -15,9 +15,9 @@ cd <project>
 <ltd>/agent/sandbox.sh
 ```
 
-`<ltd>` is this repo's folder. The launcher creates `.claude/plans` and an empty `.vscode` in the project if they're missing.
+`<ltd>` is this repo's folder. Don't start the sandbox in it: nothing protects the compose files, `sandbox.sh` or `managed-settings.json`, and an agent's edits to them apply at the next launch. The launcher creates `.claude/plans` and an empty `.vscode` in the project if they're missing.
 
-- `PROMPT` picks the system prompt variant: `simple` (default), `default` or `bare`.
+- `PROMPT` picks the system prompt variant: `simple` (default) or `default`.
 - `MODEL` is the name Claude Code and the logs show (default `qwen3.6`); the server ignores it. Set `MODEL=qwen3.8` when serving `qwen3.8`.
 - Permissions default to `acceptEdits`. Edits and file commands such as `touch`, `mv` and `sed -i` inside the project run without asking. Commands that run code, anything outside the project, `.claude`, `.vscode`, `.git`, `.husky`, `.envrc`, `.mcp.json` and `.npmrc` ask.
 - `--dangerously-skip-permissions` turns off those prompts for that launch. A session can't change the default for later ones. Until the gaps under "What the sandbox doesn't cover" are closed, use it only on repos you trust.
@@ -36,7 +36,7 @@ Paths are the same inside and on the Mac:
 - **`.claude` and `.vscode`,** created empty if missing, and **`.git`, `.husky`, `.envrc`, `.mcp.json`, `.npmrc` and `pnpm-workspace.yaml`** if present: read-only, because tools on the Mac run or trust them.
 - **`.claude/plans`,** created if missing: read-write, for plan files.
 - **`~/.claude-sandbox`,** Claude Code's config dir (`CLAUDE_CONFIG_DIR`), shared by all projects: read-write.
-- **`~/.claude-sandbox/CLAUDE.md`,** a copy of `~/.claude/CLAUDE.md`, replaced at each launch: read-write, but edits last only until the next launch.
+- **`~/.claude-sandbox/settings.json`, `rules/` and `CLAUDE.md`:** read-only, because they load by themselves in every later session. `CLAUDE.md` is a copy of `~/.claude/CLAUDE.md`, replaced at each launch.
 
 Nothing else on the Mac is visible. The container runs as non-root `agent` (uid 1001) with no capabilities, `no-new-privileges`, no setuid or setgid programs, a read-only root filesystem (scratch space in `/tmp` and `/home/agent`, cleared on exit), and limits of 8 CPUs, 8 GB and 1024 processes. Each session gets a fresh container. It holds a placeholder rather than the API key, which only the gateway has. Its one network, `ltd-internal`, reaches the gateway at `ltd-gateway:9930` and nothing else: neither the internet nor the Mac. The entrypoint refuses to start if the container has a route out or can't reach the gateway.
 
@@ -48,7 +48,7 @@ Project edits don't ask, so nothing shows you writes to files the Mac runs as th
 
 - **Everything in the directory is readable**, including `.env` files, `.npmrc`, `.envrc`, `.git/config` and history, and can end up in the model's context and the logs. Keep production keys out of local env files, and start the sandbox only in directories whose contents you'd show the model.
 - **Files the Mac runs**, beyond the overlays. In this repo: `sandbox.sh`, `model/serve.sh`, `monitor.sh`, `compose.yaml` and `compose.base.yaml`, a `.env` or `compose.override.yaml` beside them, which `docker compose up` loads (`.env` is gitignored, so `git diff` won't show it), and the gateway's image, rebuilt from `gateway/` at each start. In any project: `package.json` scripts, `.pnpmfile.cjs`, `.yarnrc.yml`, Makefiles, and `node_modules`, which `git diff` doesn't show. Accepted: run tests in the container, review diffs before anything runs on the Mac, and treat `node_modules` as untrusted after a session (`npm ci` restores it). Installs can't run in the container until the egress allowlist exists, so run them on the Mac before a session.
-- **The shared config dir.** Every session can read and change every other project's transcripts and prompt history, including file contents read there. It can also change what `~/.claude-sandbox` configures for later sessions. The managed settings lock hooks, permission rules, auto mode and every `env` key they set, but not other `env` keys, settings that run a command (such as `statusLine`), or instructions in `rules`, `skills`, `agents` and `commands`. Those run inside the container but without asking you, so look over changes there now and then. Never point a Claude Code outside the container at `~/.claude-sandbox`. Tracked in `docs/backlog.md`.
+- **The shared config dir.** Every session can read and change every other project's transcripts and prompt history, including file contents read there. `settings.json`, `rules/` and `CLAUDE.md` are read-only, but the rest of `~/.claude-sandbox` isn't, including `.claude.json`, `skills`, `agents` and `commands`. Never point a Claude Code outside the container at `~/.claude-sandbox`. Accepted in `docs/backlog.md`.
 - **Approved commands run what the agent wrote.** Edits don't ask, so `npm test` runs whatever `package.json` and the tests say by then, and that code can write to the shared config dir without the prompt a direct write gets. Check the diff before approving a command that runs project code.
 
 ### Updates
@@ -60,7 +60,7 @@ Project edits don't ask, so nothing shows you writes to files the Mac runs as th
 ## Settings
 
 - **`managed-settings.json`**, in the image as `/etc/claude-code/managed-settings.json`, outranks every other settings file. Edits apply at the next launch, which rebuilds the image.
-- **`~/.claude-sandbox/settings.json`** holds your preferences and anything the managed settings don't set. The agent can edit it.
+- **`~/.claude-sandbox/settings.json`** holds your preferences and anything the managed settings don't set. It's read-only in the container.
 - **`claude-local.sh`**, the entrypoint, passes flags fixing the tool list, MCP servers, permission mode and setting sources, and sets the model names and prompt variant. Flags beat settings. Keep the variables it sets out of the settings file's `env` block, which would override them.
 - **`compose.yaml`, `compose.base.yaml` and `sandbox.sh`**, on the Mac, set up the container around it.
 
@@ -71,7 +71,7 @@ Project edits don't ask, so nothing shows you writes to files the Mac runs as th
 JSON can't hold comments, so the groups are explained here, in file order.
 
 - **Gateway:** `ANTHROPIC_BASE_URL` and `CLAUDE_CODE_GATEWAY_HINT_HEADERS` send requests to the gateway, labeled with their class for its logs. `CLAUDE_CODE_USE_BEDROCK`, `_VERTEX`, `_FOUNDRY` and `_MANTLE` are set to `""`, which counts as unset, to stop a switch to a cloud provider.
-- **Proxies and telemetry:** `HTTP_PROXY` through `NODE_USE_ENV_PROXY`, `CLAUDE_CODE_ENABLE_TELEMETRY` and `OTEL_*` are set to `""`, and `NO_PROXY` to `ltd-gateway`. The network has no route for these anyway; they're pinned so the agent-writable settings file can't be what applies. An empty variable is still set in the agent's shell, but curl, npm, pip and Go treat it as unset.
+- **Proxies and telemetry:** `HTTP_PROXY` through `NODE_USE_ENV_PROXY`, `CLAUDE_CODE_ENABLE_TELEMETRY` and `OTEL_*` are set to `""`, and `NO_PROXY` to `ltd-gateway`. The network has no route for these anyway; they're pinned so the settings file can't be what applies. An empty variable is still set in the agent's shell, but curl, npm, pip and Go treat it as unset.
 - **No traffic to Anthropic:** `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` covers telemetry, error reports, feature flags, updates, feedback and release notes. The keys after it, through `CLAUDE_CODE_IDE_SKIP_AUTO_INSTALL`, back it up or cover marketplace auto-install, claude.ai integrations, artifacts and IDE extension auto-install.
 - **A stable start of the prompt,** so the KV cache stays valid, from `CLAUDE_CODE_ATTRIBUTION_HEADER` through `CLAUDE_CODE_DISABLE_TERMINAL_TITLE`: no attribution block; no thinking or effort fields (the server would turn effort into a preamble at the top, and the model still reasons because its template turns that on); no pre-release request fields; no tool search, which changes the tool list mid-session; no auto memory; no skill list (the Skill tool is off); no title-generation request. To set effort, use `--reasoning-effort` on the server, so it stays fixed for a run.
 - **Context size:** `CLAUDE_CODE_MAX_CONTEXT_TOKENS` is the server slot, 262144 tokens. Claude Code compacts at `CLAUDE_CODE_AUTO_COMPACT_WINDOW` minus a ~33k buffer, so 229376 compacts at ~196k. The compaction request (conversation, ~1.6k instruction, up to 32k summary: ~230k) then leaves ~32k for what one turn adds after the check. At 262144 it could overflow the slot, which fails with a server error rather than cutting anything. `/context` shows the window and the buffer.
@@ -164,7 +164,7 @@ auth="Authorization: Bearer ltd-sandbox-placeholder"
    done
    ```
 
-   Measured 2026-11-02 (`/context`): `simple` 4.8k (system 851, tools 2.9k, CLAUDE.md 810); `default` 8.1k (system 3k, tools 4.1k); `bare` 1.2k, but with only Bash, Read and Edit, near-empty descriptions, no CLAUDE.md, and the working directory and date in the system prompt.
+   Measured 2026-11-02 (`/context`): `simple` 4.8k (system 851, tools 2.9k, CLAUDE.md 810); `default` 8.1k (system 3k, tools 4.1k).
 
 7. The network is closed: checks 1 to 4 in `docs/egress-control.md`, under Verify.
 
@@ -175,3 +175,9 @@ auth="Authorization: Bearer ltd-sandbox-placeholder"
    ```
 
 9. Bypass stays opt-in. Ask the agent to run `node -e 1`. A plain launch should ask first, and `sandbox.sh --dangerously-skip-permissions` shouldn't. A plain launch with `{"permissions": {"defaultMode": "bypassPermissions"}}` in `~/.claude-sandbox/settings.json` should still ask; remove that setting afterwards. Use a command that runs code, because read-only commands and file commands such as `touch` in the project never ask. Tested headless with 2.1.316 against a stub server.
+
+10. The shared config is read-only. Ask the agent to run this, approving it. Expect `Read-only file system` three times.
+
+    ```sh
+    touch "$CLAUDE_CONFIG_DIR/settings.json"; touch "$CLAUDE_CONFIG_DIR/CLAUDE.md"; touch "$CLAUDE_CONFIG_DIR/rules/probe"
+    ```
