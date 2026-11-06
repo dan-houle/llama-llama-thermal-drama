@@ -55,7 +55,7 @@ flowchart LR
 
 ## Using Claude Code without Anthropic
 
-Despite being maintained by Anthropic, Claude Code can be configured to point at local models and have all telemetry disabled, which is what [`agent/managed-settings.json`](agent/managed-settings.json) does. Furthermore, we don't have to trust these configurations, because the agent has no route to the internet: the gateway is the only thing it can reach. The planned [egress proxy](docs/egress-control.md) will open an allowlist of hosts, and Anthropic's won't be on it. You can confirm this yourself with the [network checks](docs/egress-control.md#verify).
+Despite being maintained by Anthropic, Claude Code can be configured to point at local models and have all telemetry disabled, which is what [`agent/managed-settings.json`](agent/managed-settings.json) does. Furthermore, we don't have to trust that these configurations do what Anthropic says, because the agent has no route to the internet. The planned [egress proxy](docs/egress-control.md) will open an allowlist of hosts, that will not include Anthropic's domains. You can confirm this with the [network checks](docs/egress-control.md#verify).
 
 ## AI Disclaimer
 
