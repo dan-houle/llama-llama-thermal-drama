@@ -12,17 +12,17 @@ These are the targeted principles of the project. Wherever a principle is aspira
 ## Security and Agent Isolation
 
 1. Project tools must assume that the coding agent may be manipulated into taking malicious actions by anything it reads, including: fetched web content, files mounted from the host machine, and config files written by another agent session.
-1. The project must not rely on agent permission configurations as a firm boundary. They are a useful defense but cannot be applied deterministically and therefore cannot be fully trusted.
-1. The coding agent must run in an isolated sandbox with restricted permissions.
-1. The agent sandbox must only have read or write access to the project directory on the host system where it was launched.
-1. The agent sandbox must only have network access to the model gateway and the egress proxy.
-1. (Aspirational, partially supported) Any files written by the agent must be reviewable in a git diff.
-1. (Aspirational, partially supported) The agent must not be able to write any files that alter its permissions or that the host machine may run.
-1. The agent must not be able to make any authenticated requests on behalf of the user, or have access to any credentials (i.e. GitHub, AWS, npm).
-1. The agent should be able to safely run unsupervised without requiring permission prompts in the sandbox. We should focus effort on building a firm boundary around the agent sandbox rather than requiring approval of every tool call the agent makes.
-1. Project tools must not accept requests from outside the machine or from web pages.
-1. This project must assume that coding agents and associated dependencies are high priority targets for malicious actors.
-1. Dependencies should be chosen thoughtfully, be kept to a minimum, be built from or verified against original source, and be locked to a known safe version where practical. New must be review by a maintainer before being adopted, and should wait a few days after release to mitigate risk of supply chain attacks.
+2. The project must not rely on agent permission configurations as a firm boundary. They are a useful defense but cannot be applied deterministically and therefore cannot be fully trusted.
+3. The coding agent must run in an isolated sandbox with restricted permissions.
+4. The agent sandbox must only have read or write access to the project directory on the host system where it was launched.
+5. The agent sandbox must only have network access to the model gateway and the egress proxy.
+6. (Aspirational, partially supported) Any files written by the agent must be reviewable in a git diff.
+7. (Aspirational, partially supported) The agent must not be able to write any files that alter its permissions or that the host machine may run.
+8. The agent must not be able to make any authenticated requests on behalf of the user, or have access to any credentials (i.e. GitHub, AWS, npm).
+9. The agent should be able to safely run unsupervised without requiring permission prompts in the sandbox. We should focus effort on building a firm boundary around the agent sandbox rather than requiring approval of every tool call the agent makes.
+10. Project tools must not accept requests from outside the machine or from web pages.
+11. This project must assume that coding agents and associated dependencies are high priority targets for malicious actors.
+12. Dependencies should be chosen thoughtfully, be kept to a minimum, be built from or verified against original source, and be locked to a known safe version where practical. New must be review by a maintainer before being adopted, and should wait a few days after release to mitigate risk of supply chain attacks.
 
 ## Developer Experience and Workflow
 
