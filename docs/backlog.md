@@ -42,6 +42,10 @@ Each record holds the full request, so a long session writes the conversation ag
 
 `/context` and other slash commands are recorded in the next user message with their ANSI escape codes, which wastes tokens. Small; strip the codes only if it turns out to matter.
 
+### A conversation wasn't restored from RAM after a second session
+
+Seen 2026-11-06 with qwen3.8 and one slot. A second session took the slot, and when the first came back with a 14.4k-token prompt, the server reused 5,033 tokens and processed the other 9,366 (18.8 s). The prompt extended the earlier one byte for byte, and checkpoints sit at the end of each prompt, so this looks like a missed restore rather than a rollback. The same pattern restored in 78 ms in a synthetic test. Across 324 real requests, 1 of the 3 displaced prompts of 8k or more was restored. A miss at 98k would cost about 4 minutes. Low priority while one session at a time is the expected use. Next step: reproduce with `CACHE_DEBUG=1 model/serve.sh -lv 5`.
+
 ### Context checkpoints come in clusters of three per request
 
 Seen 2026-11-03 with `-lv 5` (qwen3.6, llama.cpp build 11960): each request created about three checkpoints within a few tokens of each other, despite `--checkpoint-min-step 8192`. A slot keeps at most 32, so after about ten requests the oldest are erased, including the one after the shared system prompt and tools (~3.7k tokens) that lets a new session skip that prefix. Next step: find what triggers the extra checkpoints, and whether a larger `--ctx-checkpoints` is worth their 62.8 MiB each.
@@ -140,11 +144,11 @@ Not scoped yet. It includes the TODO in `agent/claude-local.sh` to add back Ente
 
 ### Server sizing: slots, context length and quantization
 
-`serve.sh` is sized for 128 GB: two slots of 262144 tokens, Q8_0 weights and an 8 GiB RAM cache. On a 48 GB Mac, either Qwen model fits at Q4_K_M with one 128k slot or two 64k slots: qwen3.6 is 20.4 GB plus 2.5 GiB of KV, qwen3.8 is 19.0 GB plus 8 GiB.
+`serve.sh` hard-codes the baseline set on 2026-11-06: qwen3.8 at Q4_K_M (qwen3.6 too), one slot of 131072 tokens and an 8 GiB RAM cache. It was sized for 128 GB before that, with two slots of 262144 tokens and Q8_0 weights. On a 48 GB Mac, either Qwen model fits at Q4_K_M with one 128k slot or two 64k slots: qwen3.6 is 20.4 GB plus 2.5 GiB of KV, qwen3.8 is 19.0 GB plus 8 GiB.
 
-**Proposed:** settings for slot count, context per slot, quant and RAM cache size, with today's values as defaults, e.g. `SLOTS=1 CONTEXT=131072 QUANT=Q4_K_M model/serve.sh qwen3.8`. The quant goes into `--alias` and the log directory name, so runs stay comparable.
+**Proposed:** settings for slot count, context per slot, quant and RAM cache size, with today's values as defaults, e.g. `SLOTS=2 CONTEXT=262144 QUANT=Q8_0 model/serve.sh qwen3.8`. The quant goes into `--alias` and the log directory name, so runs stay comparable.
 
-**Coupled to the agent:** `CLAUDE_CODE_MAX_CONTEXT_TOKENS` and `CLAUDE_CODE_AUTO_COMPACT_WINDOW` in the managed settings assume a 262144-token slot and are baked into the image. They'd move to `claude-local.sh` and follow the server's slot size from one source (see "`ltd` CLI"). Sizing lands first, so until the CLI exists the slot size is set twice, for `serve.sh` and for `sandbox.sh`. Claude Code compacts at the window minus a ~33k buffer (fixed between 196k and 229k windows, unverified below that), and the compaction request then adds up to a 32k summary. With today's 32k of slack, a 128k slot compacts at ~65k; a 64k slot would have to compact at ~30k with no slack at all, so one 128k slot is likely the better small-machine default. With one slot, side requests land in the main conversation's slot, and the RAM cache restores it (76 ms for 34k tokens, measured).
+**Coupled to the agent:** `CLAUDE_CODE_MAX_CONTEXT_TOKENS` and `CLAUDE_CODE_AUTO_COMPACT_WINDOW` in the managed settings assume a 131072-token slot and are baked into the image. They'd move to `claude-local.sh` and follow the server's slot size from one source (see "`ltd` CLI"). Sizing lands first, so until the CLI exists the slot size is set twice, for `serve.sh` and for `sandbox.sh`. Claude Code compacts at the window minus a fixed 33k buffer. It raises the window to at least 100000, then caps it at `CLAUDE_CODE_MAX_CONTEXT_TOKENS` (2.1.316 against a stub server, 2026-11-06). The compaction request is the last main request plus ~1.6k, leaving out the newest round, so the buffer holds the summary with ~31k to spare at any slot size. A 128k slot compacts at 98k. A 64k slot compacts at 32.5k, so two of them give each session a third of the history of one 128k slot, which makes one 128k slot the better small-machine default. `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` only lowers the threshold, and `/context` doesn't show it. With one slot, a second session takes over the slot, and the RAM cache can restore the first (78 ms for 29k tokens in a synthetic test; see "A conversation wasn't restored from RAM").
 
 ### Container limits
 

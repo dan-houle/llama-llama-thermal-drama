@@ -14,7 +14,7 @@ set -euo pipefail
 # matching the gateway.
 export TZ=UTC
 
-model="qwen3.6"
+model="qwen3.8"
 if [[ $# -gt 0 && "$1" != -* ]]; then
   model="$1"
   shift
@@ -33,18 +33,20 @@ fi
 case "$model" in
   qwen3.6)
     # 35B MoE, ~3B active per token: fast, for iterating. KV ~20 KiB/token.
-    model_args=(-hf ggml-org/Qwen3.6-35B-A3B-GGUF:Q8_0)
+    model_args=(-hf ggml-org/Qwen3.6-35B-A3B-GGUF:Q4_K_M)
     ;;
   qwen3.8)
     # 27B dense: slower, stronger at agent work. KV ~64 KiB/token.
-    model_args=(-hf ggml-org/Qwen3.8-27B-GGUF:Q8_0)
+    model_args=(-hf ggml-org/Qwen3.8-27B-GGUF:Q4_K_M)
     ;;
   qwen3.8-flash)
     # Flash-Next, 177B MoE. KV ~24 KiB/token, plus ~6 KiB/token of keys for
-    # its sparse-attention indexer. Its 28.8 GB n-gram table is read from disk
-    # on demand (--lazy-mode auto does this for lookup tensors over 4 GiB), so
-    # ~73 GB of the 102 GB file stays in memory.
-    model_args=(-hf ggml-org/Qwen3.8-Flash-Next-GGUF:IQ4_NL)
+    # its sparse-attention indexer. --lazy-mode on reads its 28.8 GB n-gram
+    # table from disk on demand, so ~72 GB of the 102 GB file loads at startup.
+    # That's also the default for tensors over 4 GiB; stated because we count
+    # on it. Keeping the table resident costs ~21 GB and adds no speed (see
+    # model/README.md).
+    model_args=(-hf ggml-org/Qwen3.8-Flash-Next-GGUF:IQ4_NL --lazy-mode on)
     ;;
   *)
     echo "unknown model '$model' (expected qwen3.6, qwen3.8 or" \
@@ -86,23 +88,26 @@ args=(
   # /health, so web pages can't use the server.
   --api-key-file "$key_file"
 
-  # Slots: two, so Claude Code's side requests can land in a different slot
-  # from the main conversation. Non-unified KV gives each slot its own fixed
-  # memory; in unified mode, idle slots get purged from GPU memory when a new
-  # request starts. -c is the total, split evenly across slots: 2 x 262144
-  # (the trained maximum for all three). KV for both slots: ~10 GiB for
-  # qwen3.6, ~32 GiB for qwen3.8, ~15 GiB for qwen3.8-flash.
-  --parallel 2
+  # Slots: one of 131072 tokens, half the trained maximum of all three, which
+  # keeps qwen3.8 within a 48 GB Mac. It assumes one session at a time: a
+  # second session takes over the slot, and the first then relies on the RAM
+  # cache to come back. KV: ~2.6 GiB for qwen3.6, ~8 GiB for qwen3.8, ~3.9 GiB
+  # for qwen3.8-flash. Claude Code has to agree:
+  # CLAUDE_CODE_MAX_CONTEXT_TOKENS in the agent's managed settings is this
+  # slot size. Non-unified KV only matters with more slots:
+  # each gets its own fixed memory, where unified mode purges idle slots from
+  # GPU memory when a new request starts.
+  --parallel 1
   --no-kv-unified
-  --ctx-size 524288
-  # Slot choice: a request goes to the slot whose cache matches the largest
-  # fraction of its prompt, if that's over this threshold; otherwise to the
-  # least recently used slot. Every Claude Code session starts with the same
-  # ~4.7k tokens (system prompt, tools, CLAUDE.md), so at the default 0.1 a
-  # long conversation still matches another session's slot and lands on it. If
-  # that slot's own cache is short, the server keeps it and skips the RAM cache,
-  # and the conversation is processed again in full. At 0.5 it goes to the
-  # least recently used slot instead, where the RAM cache can restore it.
+  --ctx-size 131072
+  # Slot choice: a request whose prompt matches the slot's cache by more than
+  # this fraction reuses that cache as it stands; otherwise the server first
+  # saves the slot to the RAM cache and restores the best match from it. Every
+  # Claude Code session starts with the same ~4.7k tokens (system prompt,
+  # tools, CLAUDE.md), so at the default 0.1 a long conversation coming back
+  # after another session's short request still matches, skips the RAM cache
+  # and is processed again. At 0.5 the RAM cache can restore it (see
+  # model/README.md).
   --slot-prompt-similarity 0.5
   # Already the default, stated so it stays that way: a request over the
   # slot size fails with an error rather than silently losing the start of

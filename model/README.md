@@ -4,26 +4,28 @@ Starts `llama-server` natively on the Mac (containers on macOS can't use the Met
 
 | Name                | Hugging Face file                         | Download | In memory | Use                                                                        |
 | ------------------- | ----------------------------------------- | -------- | --------- | -------------------------------------------------------------------------- |
-| `qwen3.6` (default) | `ggml-org/Qwen3.6-35B-A3B-GGUF:Q8_0`      | 36.9 GB  | ~45 GB    | Fast MoE (~3B active per token), for iterating on the tooling              |
-| `qwen3.8`           | `ggml-org/Qwen3.8-27B-GGUF:Q8_0`          | 28.6 GB  | ~60 GB    | Dense, slower, stronger at agent work                                      |
-| `qwen3.8-flash`     | `ggml-org/Qwen3.8-Flash-Next-GGUF:IQ4_NL` | 102.0 GB | ~85 GB    | Flash-Next, 177B MoE; its 28.8 GB n-gram table is read from disk on demand |
+| `qwen3.8` (default) | `ggml-org/Qwen3.8-27B-GGUF:Q4_K_M`        | 19.0 GB  | ~26 GB    | Dense, slower, stronger at agent work                                      |
+| `qwen3.6`           | `ggml-org/Qwen3.6-35B-A3B-GGUF:Q4_K_M`    | 20.4 GB  | ~22 GB    | Fast MoE (~3B active per token)                                            |
+| `qwen3.8-flash`     | `ggml-org/Qwen3.8-Flash-Next-GGUF:IQ4_NL` | 102.0 GB | ~76 GB    | Flash-Next, 177B MoE; its 28.8 GB n-gram table is read from disk on demand |
 
-"In memory" is GPU memory at the `serve.sh` settings: weights, KV cache for both slots and compute buffers, per `llama-fit-params`. The RAM prompt cache adds up to 8 GB. Files come from `ggml-org`, the llama.cpp project's own org, to keep the supply chain short. Q8_0 rules out quantization error while debugging.
+"In memory" is what a loaded model holds at the `serve.sh` settings, before any requests: weights, KV cache for the one slot of 131072 tokens and compute buffers, measured with `rss` on 2026-11-06. A session adds more in CPU memory, which looks like context checkpoints: ~2 GB on `qwen3.6` after 15 requests, and ~2 GB on `qwen3.8` after 3 requests and still growing. `qwen3.8-flash` reached ~85 GB in a 25-request session, partly n-gram rows that macOS can drop again. The RAM prompt cache adds up to 8 GB once another session takes over the slot, including a new session started after the last one ended. That puts the worst case at an estimated ~38 GB for `qwen3.8` and ~32 GB for `qwen3.6`, not yet measured. Files come from `ggml-org`, the llama.cpp project's own org, to keep the supply chain short. `qwen3.8` and `qwen3.6` both run at Q4_K_M, the baseline for everyday use.
+
+`qwen3.8-flash` reads its n-gram table from the SSD row by row (`--lazy-mode on`), and the SSD costs no measurable speed. Measured 2026-11-06 on an M5 Max with 16k-token prompts of random words, which read about four times more rows per token than a real session: prefill was 907–952 t/s with rows coming from the SSD, 892–938 t/s with the same rows already cached, and 908–916 t/s with the table kept resident (`--lazy-mode off`), which costs ~21 GB more at startup. Rows stay in memory after they're read, so `rss` climbs during a session, but they're clean file pages. Under memory pressure macOS dropped 8.4 GB of them, and the next request read back the 1 GB it needed at full speed. `--load-mode none` still reads the table lazily, but it turns the weights into 73 GB of memory macOS can't simply drop, so leave it at the default.
 
 ## Setup
 
 The [root README](../README.md#setup) creates the API key at `~/.config/ltd/llama-api-key`, which the server requires, and downloads the default model. Download the others only if you'll use them:
 
 ```sh
-llama download -hf ggml-org/Qwen3.8-27B-GGUF:Q8_0 --no-mmproj
+llama download -hf ggml-org/Qwen3.6-35B-A3B-GGUF:Q4_K_M --no-mmproj
 llama download -hf ggml-org/Qwen3.8-Flash-Next-GGUF:IQ4_NL --no-mmproj
 ```
 
 ## Run
 
 ```sh
-model/serve.sh            # qwen3.6
-model/serve.sh qwen3.8
+model/serve.sh            # qwen3.8
+model/serve.sh qwen3.6
 ```
 
 Extra arguments go to `llama-server`, e.g. `model/serve.sh qwen3.8 --verbose`. `PORT` changes the port from 9931; set the gateway's `UPSTREAM_PORT` to match. Each run logs to `logs/llama-server/<timestamp>-<model>/`: `version.txt`, `server.log`, and `prompts/` with each request's fully rendered prompt.
@@ -43,7 +45,7 @@ Each `selected slot` line shows `f_sim` (share of the new prompt that matches th
 LC_ALL=C sed -E 's/\x1b\[[0-9;]*m//g' "$run/server.log" | grep -a -E 'selected slot|saving prompt|better prompt|cache state|context checkpoint|prompt eval time'
 ```
 
-`serve.sh` explains `--slot-prompt-similarity 0.5`. Measured 2026-11-03 with two sessions: at the default 0.1, a returning 34k-token session was processed again in full when switching slots would have kept 92% of the other session's cache; at 0.5 it was restored from RAM and each session kept its own slot. A new session still takes an occupied slot (~0.1 s to save the other to RAM), and a turn that more than doubles a conversation moves it to the other slot and is processed in full.
+`serve.sh` explains `--slot-prompt-similarity 0.5`. Measured 2026-11-06 with one slot and qwen3.8: a 29k-token conversation returning after a short request from another session took 40 s at the default 0.1, which processed 23k tokens again, and 78 ms at 0.5, restored from RAM. That was a synthetic test; a real session the same day wasn't restored (see `docs/backlog.md`). A turn that more than doubles a conversation keeps its cache, so only the new tokens are processed. Measured 2026-11-03 with two slots and two sessions: at the default 0.1, a returning 34k-token session was processed again in full when switching slots would have kept 92% of the other session's cache; at 0.5 it was restored from RAM and each session kept its own slot. A new session still takes an occupied slot (~0.1 s to save the other to RAM), and a turn that more than doubles a conversation moves it to the other slot and is processed in full.
 
 ## Verify
 
@@ -53,13 +55,15 @@ Run from the repo root while the server is up. The server ignores the `model` fi
 auth="Authorization: Bearer $(cat ~/.config/ltd/llama-api-key)"
 ```
 
-1. Startup settings and memory. Expect `n_slots = 2, n_ctx_slot = 262144, kv_unified = 'false'` and no line about preserving reasoning (one appears only if it's off or unsupported; check 6 tests it). `--list-devices` shows the GPU's memory limit (110100 MiB on a 128 GB Mac); its "free" figure ignores the running server. In `footprint`, "Untagged" is mostly the KV cache (~10 GB for qwen3.6, ~32 GB for qwen3.8) and "mapped file" the weights (~34 GB, ~27 GB). Activity Monitor counts only the first.
+1. Startup settings and memory. Expect `n_slots = 1, n_ctx_slot = 131072, kv_unified = 'false'` and no line about preserving reasoning (one appears only if it's off or unsupported; check 6 tests it). `--list-devices` shows the GPU's memory limit (110100 MiB on a 128 GB Mac); its "free" figure ignores the running server. `rss`, in KiB, is everything the process has resident and the best figure for comparing models: ~26 GB for qwen3.8 and ~22 GB for qwen3.6 when idle. In `footprint`, "Untagged" is mostly the KV cache (~8.3 GB, ~2.6 GB) and "mapped file" the weights (~18 GB, ~19 GB). Activity Monitor counts only the first. `phys_footprint_peak` is the high-water mark of everything but the weights: ~8.6 GB and ~2.9 GB when idle, rising with checkpoints and the RAM cache. Add the weights for the session's real peak, and read it before stopping the server. `In use system memory` is what the GPU holds across the whole Mac, in bytes. That includes ~2.7 GB from everything else, so it moves with other apps, and it falls to that baseline about 4 minutes after the last request, so read it while the model is busy.
 
    ```sh
    run=$(ls -td logs/llama-server/* | head -1)
    grep -E 'n_ctx_slot|preserving reasoning' "$run/server.log"
    llama-server --list-devices
-   footprint -p "$(pgrep -x llama-server)" | grep -E 'Untagged|mapped file|TOTAL'
+   ps -o rss= -p "$(pgrep -x llama-server)"
+   footprint -p "$(pgrep -x llama-server)" | grep -E 'Untagged|mapped file|TOTAL|phys_footprint'
+   ioreg -r -c AGXAccelerator -d 1 -w 0 | grep -aoE '"In use system memory"=[0-9]+'
    ```
 
 2. Health and the key. Expect `ok`, `401` without the key, `200` with it, then the model name. A `401` with the key usually means `auth` isn't set in this shell.
@@ -134,6 +138,6 @@ auth="Authorization: Bearer $(cat ~/.config/ltd/llama-api-key)"
 9. Speed, with the server stopped; each run takes several minutes. `pp` is prefill tokens/s, which dominates agent latency on a cache miss; `tg` is generation; `d` is context already loaded.
 
    ```sh
-   llama-bench -hf ggml-org/Qwen3.6-35B-A3B-GGUF:Q8_0 -p 4096 -n 128 -d 0,32768 -r 2
-   llama-bench -hf ggml-org/Qwen3.8-27B-GGUF:Q8_0 -p 4096 -n 128 -d 0,32768 -r 2
+   llama-bench -hf ggml-org/Qwen3.6-35B-A3B-GGUF:Q4_K_M -p 4096 -n 128 -d 0,32768 -r 2
+   llama-bench -hf ggml-org/Qwen3.8-27B-GGUF:Q4_K_M -p 4096 -n 128 -d 0,32768 -r 2
    ```
