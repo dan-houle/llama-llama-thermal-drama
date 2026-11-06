@@ -22,7 +22,7 @@ These are the targeted principles of the project. Wherever a principle is aspira
 8. (Aspirational, partially supported) The agent must not be able to make any authenticated requests on behalf of the user, or have access to any credentials (i.e. GitHub, AWS, npm).
 9. The agent should be able to safely run unsupervised without requiring permission prompts in the sandbox. We should focus effort on building a firm boundary around the agent sandbox rather than requiring approval of every tool call the agent makes.
 10. Project tools must not accept requests from outside the machine or from web pages.
-11. This project must assume that coding agents and associated dependencies are high priority targets for malicious actors. Dependencies should be chosen thoughtfully, be kept to a minimum, be built from or verified against original source, and be locked to a known safe version where practical. New versions should be review by a maintainer before being adopted, and should wait a few days after release to mitigate risk of supply chain attacks.
+11. This project must assume that coding agents and associated dependencies are high priority targets for malicious actors. Dependencies should be chosen thoughtfully, be kept to a minimum, be built from or verified against original source, and be locked to a known safe version where practical. New versions should be reviewed by a maintainer before being adopted, and should wait a few days after release to mitigate risk of supply chain attacks.
 
 ## Developer Experience and Workflow
 
