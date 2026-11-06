@@ -83,7 +83,7 @@ The gateway buffers each request body whole with no limit, so a huge body hits t
 
 ### Make bypass the default
 
-The principles say to trust the sandbox rather than approve every tool call. Bypass is opt-in for now (`agent/README.md`, "Run"), because approval prompts are still what shows you writes to the shared config dir and to files the Mac runs. Change the default in `claude-local.sh` once priorities 1 and 4 are done. If that comes after the allowlist, settle open decisions 2 and 3 in `egress-control.md` first, because bypass plus a route out removes the human check on what leaves.
+The principles say to trust the sandbox rather than approve every tool call. The default is `acceptEdits` and bypass is opt-in (`agent/README.md`, "Run"), because approval prompts are still the human check on commands that run code and on writes to the shared config dir. Change the default in `claude-local.sh` once priorities 1 and 4 are done. If that comes after the allowlist, settle open decisions 2 and 3 in `egress-control.md` first, because bypass plus a route out removes the human check on what leaves.
 
 ### Explore a named Docker volume per project for the config dir
 

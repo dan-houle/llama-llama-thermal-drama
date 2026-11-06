@@ -42,11 +42,11 @@ claude_args=(
   --tools "Bash,Read,Edit,Write,Glob,Grep"
   # Only MCP servers passed with --mcp-config, which is none.
   --strict-mcp-config
-  # Ask before anything that isn't read-only. Launching with
-  # --dangerously-skip-permissions skips the prompts. This flag beats
-  # defaultMode in the settings file, which the agent can write, so a session
-  # can't turn bypass on for later ones.
-  --permission-mode manual
+  # Accept edits in the project, and ask before commands that run code and
+  # anything outside it. Launching with --dangerously-skip-permissions skips
+  # the prompts. This flag beats defaultMode in the settings file, which the
+  # agent can write, so a session can't turn bypass on for later ones.
+  --permission-mode acceptEdits
   # Ignore the project's .claude/settings.json and settings.local.json, so a
   # repo can't set env values or commands (statusLine, for one) for the
   # session. The user layer is ~/.claude-sandbox/settings.json; managed

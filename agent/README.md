@@ -19,7 +19,8 @@ cd <project>
 
 - `PROMPT` picks the system prompt variant: `simple` (default), `default` or `bare`.
 - `MODEL` is the name Claude Code and the logs show (default `qwen3.6`); the server ignores it. Set `MODEL=qwen3.8` when serving `qwen3.8`.
-- `--dangerously-skip-permissions` turns off approval prompts for that launch. The default stays `manual`, and a session can't change that for later ones. Until the gaps under "What the sandbox doesn't cover" are closed, use it only on repos you trust.
+- Permissions default to `acceptEdits`. Edits and file commands such as `touch`, `mv` and `sed -i` inside the project run without asking. Commands that run code, anything outside the project, `.claude`, `.vscode`, `.git`, `.husky`, `.envrc`, `.mcp.json` and `.npmrc` ask.
+- `--dangerously-skip-permissions` turns off those prompts for that launch. A session can't change the default for later ones. Until the gaps under "What the sandbox doesn't cover" are closed, use it only on repos you trust.
 
 **Editor:** Ctrl+G opens your prompt in vim. It's for you, not the agent, whose tool calls have no terminal. Modelines are off, and swap files go to `/tmp`.
 
@@ -43,11 +44,12 @@ The read-only `.git` means the agent can read history but can't commit, stage, s
 
 ### What the sandbox doesn't cover
 
-With `--dangerously-skip-permissions`, nothing shows you the writes in the last two items as they happen.
+Project edits don't ask, so nothing shows you writes to files the Mac runs as they happen, and gitignored ones such as `.env` and `node_modules` don't appear in `git diff` afterwards either. With `--dangerously-skip-permissions`, the same goes for the shared config dir.
 
 - **Everything in the directory is readable**, including `.env` files, `.npmrc`, `.envrc`, `.git/config` and history, and can end up in the model's context and the logs. Keep production keys out of local env files, and start the sandbox only in directories whose contents you'd show the model.
 - **Files the Mac runs**, beyond the overlays. In this repo: `sandbox.sh`, `model/serve.sh`, `monitor.sh`, `compose.yaml` and `compose.base.yaml`, a `.env` or `compose.override.yaml` beside them, which `docker compose up` loads (`.env` is gitignored, so `git diff` won't show it), and the gateway's image, rebuilt from `gateway/` at each start. In any project: `package.json` scripts, `.pnpmfile.cjs`, `.yarnrc.yml`, Makefiles, and `node_modules`, which `git diff` doesn't show. Accepted: run tests in the container, review diffs before anything runs on the Mac, and treat `node_modules` as untrusted after a session (`npm ci` restores it). Installs can't run in the container until the egress allowlist exists, so run them on the Mac before a session.
 - **The shared config dir.** Every session can read and change every other project's transcripts and prompt history, including file contents read there. It can also change what `~/.claude-sandbox` configures for later sessions. The managed settings lock hooks, permission rules, auto mode and every `env` key they set, but not other `env` keys, settings that run a command (such as `statusLine`), or instructions in `rules`, `skills`, `agents` and `commands`. Those run inside the container but without asking you, so look over changes there now and then. Never point a Claude Code outside the container at `~/.claude-sandbox`. Tracked in `docs/backlog.md`.
+- **Approved commands run what the agent wrote.** Edits don't ask, so `npm test` runs whatever `package.json` and the tests say by then, and that code can write to the shared config dir without the prompt a direct write gets. Check the diff before approving a command that runs project code.
 
 ### Updates
 
@@ -74,10 +76,10 @@ JSON can't hold comments, so the groups are explained here, in file order.
 - **A stable start of the prompt,** so the KV cache stays valid, from `CLAUDE_CODE_ATTRIBUTION_HEADER` through `CLAUDE_CODE_DISABLE_TERMINAL_TITLE`: no attribution block; no thinking or effort fields (the server would turn effort into a preamble at the top, and the model still reasons because its template turns that on); no pre-release request fields; no tool search, which changes the tool list mid-session; no auto memory; no skill list (the Skill tool is off); no title-generation request. To set effort, use `--reasoning-effort` on the server, so it stays fixed for a run.
 - **Context size:** `CLAUDE_CODE_MAX_CONTEXT_TOKENS` is the server slot, 262144 tokens. Claude Code compacts at `CLAUDE_CODE_AUTO_COMPACT_WINDOW` minus a ~33k buffer, so 229376 compacts at ~196k. The compaction request (conversation, ~1.6k instruction, up to 32k summary: ~230k) then leaves ~32k for what one turn adds after the check. At 262144 it could overflow the slot, which fails with a server error rather than cutting anything. `/context` shows the window and the buffer.
 - **Timeouts:** `API_TIMEOUT_MS` and `API_FORCE_IDLE_TIMEOUT` are `0`, since a cache miss on a long context can take minutes before the first token.
-- **`permissions`:** `disableAutoMode` rules out auto mode, which would have a classifier (here the local model) approve actions, so anything that isn't read-only asks you unless you opt into bypass (see Run). The `deny` rules block `aws`, `terraform`, `gh`, database clients and git commands that change state. They still apply under bypass, but only to the command as written, so `sh -c '...'` gets past them: they aren't a boundary.
+- **`permissions`:** `disableAutoMode` rules out auto mode, which would have a classifier (here the local model) approve actions. The `deny` rules block `aws`, `terraform`, `gh`, database clients and git commands that change state. They still apply under bypass, but only to the command as written, so `sh -c '...'` gets past them: they aren't a boundary.
 - **`allowManagedPermissionRulesOnly`, `allowManagedHooksOnly`:** only this file's permission rules and hooks apply. It has no allow rules and no hooks, so a project can't pre-approve tools or add hooks.
 - **`includeGitInstructions: false`** drops the commit and PR instructions from the system prompt: the agent can't commit, and they'd add to every prompt.
-- **`plansDirectory`** puts plan files in the project's writable `.claude/plans` rather than the config dir shared by all projects. Tested with 2.1.316 against a stub server.
+- **`plansDirectory`** puts plan files in the project's writable `.claude/plans` rather than the config dir shared by all projects. A direct write there still asks, because Claude Code protects `.claude`. Tested with 2.1.316 against a stub server.
 - **`syncClaudeAiPlugins`, `syncClaudeAiSkills`, `feedbackSurveyRate`, `remoteControlAtStartup`** are off, since each would otherwise reach Anthropic.
 
 ## Sizing
@@ -127,7 +129,7 @@ auth="Authorization: Bearer ltd-sandbox-placeholder"
 
 2. The settings loaded. `/memory` lists your `CLAUDE.md`, and `/permissions` shows the deny rules, which only the managed settings hold.
 
-3. A small task works. Ask for a function plus a test, approve each step, and note any tool call that fails or comes out malformed.
+3. A small task works. Ask for a function plus a test, approve what it asks, and note any tool call that fails or comes out malformed.
 
 4. No attribution block at the top of the system prompt. Expect `0`.
 
@@ -172,4 +174,4 @@ auth="Authorization: Bearer ltd-sandbox-placeholder"
    docker run --rm --env ANTHROPIC_AUTH_TOKEN=x ltd-agent
    ```
 
-9. Bypass stays opt-in. Ask the agent to run `touch probe`. A plain launch should ask first, and `sandbox.sh --dangerously-skip-permissions` shouldn't. A plain launch with `{"permissions": {"defaultMode": "bypassPermissions"}}` in `~/.claude-sandbox/settings.json` should still ask; remove that setting afterwards. Use a command that writes, because read-only commands such as `echo` never ask. Tested headless with 2.1.316 against a stub server.
+9. Bypass stays opt-in. Ask the agent to run `node -e 1`. A plain launch should ask first, and `sandbox.sh --dangerously-skip-permissions` shouldn't. A plain launch with `{"permissions": {"defaultMode": "bypassPermissions"}}` in `~/.claude-sandbox/settings.json` should still ask; remove that setting afterwards. Use a command that runs code, because read-only commands and file commands such as `touch` in the project never ask. Tested headless with 2.1.316 against a stub server.
