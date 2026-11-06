@@ -2,7 +2,7 @@
 
 This project is a set of tools to run an agentic coding stack fully on-device with opinionated defaults. This project was motivated by a desire to use agentic coding tools without sending proprietary or sensitive information to commercial LLM providers like OpenAI and Anthropic that they use to train their models.
 
-Capable and dedicated people have already created the foundational building blocks for all of this, notably [llama.cpp](https://github.com/ggml-org/llama.cpp) and [Claude Code](https://github.com/anthropics/claude-code/) (despite being maintained by Anthropic, Claude Code can be configured to point at local models and have all telemetry disabled. Furthermore, we don't have to trust these configurations because the agent's only path to the internet will be through an egress proxy maintained in this project). This project just wires things together in a way that conforms to the project's [principles](./docs/principles.md).
+Capable and dedicated people have already created the foundational building blocks for all of this, notably [llama.cpp](https://github.com/ggml-org/llama.cpp) and [Claude Code](https://github.com/anthropics/claude-code/) ([more on using it without Anthropic](#using-claude-code-without-anthropic)). This project just wires things together in a way that conforms to the project's [principles](./docs/principles.md).
 
 The project name is a reference to Anna Dewdney's excellent Llama Llama children's book series. Head to your local bookshop and buy a copy of one of these books for a kiddo in your life. The borderline copyright-infringing "illustration" is from Gemini/Nano Banana (if you know an artist who would like to draw something for some \$\$, replacing this is on my todo list).
 
@@ -52,6 +52,10 @@ flowchart LR
 | [`agent/`](agent/README.md)     | Coding agent described in (3) above.                                                                      |
 | [`docs/`](docs/)                | Docs, open issues, backlog.                                                                               |
 | `logs/`                         | `.gitignore`-d log output. These logs will contain your prompts, code, and anything else the agent reads. |
+
+## Using Claude Code without Anthropic
+
+Despite being maintained by Anthropic, Claude Code can be configured to point at local models and have all telemetry disabled, which is what [`agent/managed-settings.json`](agent/managed-settings.json) does. Furthermore, we don't have to trust these configurations, because the agent has no route to the internet: the gateway is the only thing it can reach. The planned [egress proxy](docs/egress-control.md) will open an allowlist of hosts, and Anthropic's won't be on it. You can confirm this yourself with the [network checks](docs/egress-control.md#verify).
 
 ## AI Disclaimer
 
