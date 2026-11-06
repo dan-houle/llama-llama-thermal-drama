@@ -7,7 +7,7 @@
 #   CACHE_DEBUG=1       log the tokens around the point where each request
 #                       stops matching its slot's cache (see model/README.md)
 #   CACHE_DEBUG_TOKENS  tokens shown per side (default 40)
-# See model/README.md for the one-time model downloads and verification steps.
+# See model/README.md.
 set -euo pipefail
 
 # The run directory's name and anything llama-server prints are in UTC,

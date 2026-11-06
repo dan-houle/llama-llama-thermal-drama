@@ -1,7 +1,5 @@
-# Settings every container extends: no Linux capabilities, no privilege
-# escalation, and a read-only root filesystem. A service that adds to one of
-# the lists keeps these values; only setting read_only or init itself replaces
-# them.
+# Hardening every container extends. A service that adds to a list keeps these
+# values; only setting read_only or init itself replaces them.
 services:
   hardened:
     # Node doesn't act on SIGTERM as PID 1, so without this Ctrl-C would wait

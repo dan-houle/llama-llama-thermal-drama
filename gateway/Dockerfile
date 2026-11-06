@@ -1,7 +1,5 @@
-# Image for the gateway: Node and the files it runs. No dependencies, so no
-# install step. compose.yaml runs it with a read-only root filesystem, no
-# capabilities, and the logs directory mounted. The base image matches the
-# agent's, so the two share layers.
+# Node and the gateway's files. No dependencies, so no install step. The base
+# image matches the agent's, so the two share layers.
 FROM node:24-trixie-slim
 
 # server.ts finds the logs directory from its own path, so /app stands in for

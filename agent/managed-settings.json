@@ -176,6 +176,7 @@
   "allowManagedPermissionRulesOnly": true,
   "allowManagedHooksOnly": true,
   "includeGitInstructions": false,
+  "plansDirectory": ".claude/plans",
   "syncClaudeAiPlugins": false,
   "syncClaudeAiSkills": false,
   "feedbackSurveyRate": 0,

@@ -1,15 +1,11 @@
 #!/usr/bin/env bash
-# Run Claude Code in a Docker container against the local llama-server
-# (model/serve.sh), through the gateway on the closed network (gateway/). Only
-# the current directory is visible, plus Claude Code's config dir. This script
-# does what depends on where you start it; compose.yaml holds the container's
-# settings, and the image (agent/Dockerfile) holds Claude Code, its settings,
-# and how it starts (agent/claude-local.sh).
+# Run Claude Code in a Docker container, with only the current directory and
+# its config dir visible. This script does what depends on where you start it;
+# compose.yaml holds the container's settings, and the image holds the rest.
 # Usage: cd <project> && <this repo>/agent/sandbox.sh [extra claude flags]
-#   MODEL   name sent to the server (default qwen3.6). The server serves one
-#           model and ignores it, but it shows up in Claude Code and the logs.
+#   MODEL   name shown in Claude Code and the logs (default qwen3.6).
 #   PROMPT  system prompt variant: simple (default), default or bare.
-# See agent/README.md for setup and verification steps.
+# See agent/README.md.
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -18,14 +14,12 @@ repo_root="$(cd "$(dirname "$0")/.." && pwd)"
 # Docker Desktop's file-sharing list is the only check on it (README, Setup).
 workdir="$(pwd -P)"
 
-# Parts of the project that the Mac runs or trusts, mounted read-only over
-# the rest so an agent can't change what runs outside the container: git
-# hooks and config (the agent can still read history, but not commit or
-# stage), Claude Code and VS Code project settings, husky hooks, and direnv,
-# MCP, npm and pnpm config. .claude and .vscode are created empty if missing,
-# so the agent can't create them either; .claude/plans stays writable for plan
-# files. The rest are protected only if they exist, since an empty .git or
-# .mcp.json would change how tools on the Mac behave.
+# Parts of the project that the Mac runs or trusts, mounted read-only over the
+# rest. .claude and .vscode are created empty if missing, so the agent can't
+# create them either; .claude/plans stays writable for plan files
+# (plansDirectory in the managed settings). The rest are protected only if they
+# exist, since an empty .git or .mcp.json would change how tools on the Mac
+# behave.
 mkdir -p "$workdir/.claude/plans" "$workdir/.vscode"
 project_read_only=(.claude .vscode)
 for name in .git .husky .envrc .mcp.json .npmrc pnpm-workspace.yaml; do
@@ -34,9 +28,7 @@ for name in .git .husky .envrc .mcp.json .npmrc pnpm-workspace.yaml; do
   fi
 done
 
-# Claude Code's config dir, shared by every sandboxed session and mounted
-# read-write: transcripts, prompt history and onboarding flags, plus any
-# settings, rules or skills you keep there. The agent can change all of it,
+# Claude Code's config dir, shared by every session and writable by the agent,
 # so never use it as the config dir of a Claude Code outside the container.
 # What must hold is in the image's managed settings, which outrank it.
 config_dir="$HOME/.claude-sandbox"
@@ -58,8 +50,7 @@ fi
 # which an agent working in this repo could write.
 compose=(docker compose --file "$repo_root/compose.yaml" --env-file /dev/null)
 
-# Build the image, checking Docker Hub for a newer node:24-trixie-slim (Node
-# and Debian security fixes); a quick cache hit when nothing changed.
+# Checks Docker Hub for a newer base image; quick if nothing changed.
 "${compose[@]}" build --quiet agent
 
 # What the agent can see of the project, and where it starts.

@@ -8,18 +8,16 @@ Starts `llama-server` natively on the Mac (containers on macOS can't use the Met
 | `qwen3.8`           | `ggml-org/Qwen3.8-27B-GGUF:Q8_0`          | 28.6 GB  | ~60 GB    | Dense, slower, stronger at agent work                                      |
 | `qwen3.8-flash`     | `ggml-org/Qwen3.8-Flash-Next-GGUF:IQ4_NL` | 102.0 GB | ~85 GB    | Flash-Next, 177B MoE; its 28.8 GB n-gram table is read from disk on demand |
 
-"In memory" is GPU memory at the `serve.sh` settings: weights, KV cache for both slots and compute buffers, per `llama-fit-params`. The RAM prompt cache adds up to 8 GB. Files come from `ggml-org`, the llama.cpp project's own org, to keep the supply chain short. Q8_0 rules out quantization error while debugging. `serve.sh` maps each name to its file.
+"In memory" is GPU memory at the `serve.sh` settings: weights, KV cache for both slots and compute buffers, per `llama-fit-params`. The RAM prompt cache adds up to 8 GB. Files come from `ggml-org`, the llama.cpp project's own org, to keep the supply chain short. Q8_0 rules out quantization error while debugging.
 
 ## Setup
 
+The [root README](../README.md#setup) creates the API key at `~/.config/ltd/llama-api-key`, which the server requires, and downloads the default model. Download the others only if you'll use them:
+
 ```sh
-mkdir -p ~/.config/ltd && openssl rand -hex 32 > ~/.config/ltd/llama-api-key && chmod 600 ~/.config/ltd/llama-api-key
-llama download -hf ggml-org/Qwen3.6-35B-A3B-GGUF:Q8_0 --no-mmproj
 llama download -hf ggml-org/Qwen3.8-27B-GGUF:Q8_0 --no-mmproj
 llama download -hf ggml-org/Qwen3.8-Flash-Next-GGUF:IQ4_NL --no-mmproj
 ```
-
-The server requires the key; `serve.sh` and the gateway read it from that path. Download only the models you'll use.
 
 ## Run
 
@@ -45,7 +43,7 @@ Each `selected slot` line shows `f_sim` (share of the new prompt that matches th
 LC_ALL=C sed -E 's/\x1b\[[0-9;]*m//g' "$run/server.log" | grep -a -E 'selected slot|saving prompt|better prompt|cache state|context checkpoint|prompt eval time'
 ```
 
-Why `--slot-prompt-similarity 0.5` (the reasoning is in `serve.sh`): measured 2026-11-03 with two sessions at the default 0.1, a returning 34k-token session was restored from RAM in 76 ms when switching slots would have kept 32% of the other session's cache, but processed again in full at 92%. At 0.5 it was restored from RAM (25 tokens processed) and each session kept its own slot. Remaining costs: a new session still takes an occupied slot (~0.1 s to save the other to RAM), and a turn that more than doubles a conversation moves it to the other slot and is processed in full (7.7k to 17.7k tokens, 7.1 s).
+`serve.sh` explains `--slot-prompt-similarity 0.5`. Measured 2026-11-03 with two sessions: at the default 0.1, a returning 34k-token session was processed again in full when switching slots would have kept 92% of the other session's cache; at 0.5 it was restored from RAM and each session kept its own slot. A new session still takes an occupied slot (~0.1 s to save the other to RAM), and a turn that more than doubles a conversation moves it to the other slot and is processed in full.
 
 ## Verify
 

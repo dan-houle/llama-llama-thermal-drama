@@ -1,17 +1,13 @@
 # The project's containers. `docker compose up`, from the repo root, runs the
-# gateway in the foreground: one console line per request, and Ctrl-C stops it.
-# agent/sandbox.sh runs the agent, on demand, in the project you start it from.
+# gateway; agent/sandbox.sh runs the agent in the project you start it from.
 #   GATEWAY_PORT         port published on the Mac's loopback (default 9930)
 #   UPSTREAM_PORT        llama-server's port (default 9931)
 #   GATEWAY_FOLD_SYSTEM  set to 0 to forward system messages unchanged
-# See gateway/README.md for verification steps.
 name: ltd
 
 services:
   gateway:
-    # Rebuild at every start, checking Docker Hub for a newer
-    # node:24-trixie-slim (Node and Debian security fixes); a quick cache hit
-    # when nothing changed.
+    # Rebuilt at every start, checking Docker Hub for a newer base image.
     build:
       context: gateway
       pull: true
@@ -21,8 +17,8 @@ services:
     extends:
       file: compose.base.yaml
       service: hardened
-    # Measured under far more load than a session brings: ~140 MiB, 20
-    # processes, never throttled at 1 CPU.
+    # Measured far above a session's load: ~140 MiB, 20 processes, never
+    # throttled at 1 CPU.
     mem_limit: 1g
     cpus: 1
     pids_limit: 256
@@ -35,9 +31,8 @@ services:
       # llama-server stays on the Mac's loopback, which Docker Desktop exposes
       # under this name.
       - UPSTREAM_HOST=host.docker.internal
-      # What the agent sends in place of the server's key, which only this
-      # container holds. It isn't a secret, so it lives here, and it must match
-      # the agent's ANTHROPIC_AUTH_TOKEN below.
+      # What the agent sends in place of the server's key. It isn't a secret,
+      # and it must match the agent's ANTHROPIC_AUTH_TOKEN below.
       - GATEWAY_CLIENT_TOKEN=ltd-sandbox-placeholder
       - GATEWAY_KEY_FILE=/run/llama-api-key
       # Passed through only if set; the gateway has the defaults.
@@ -63,9 +58,8 @@ services:
     # adds what depends on where you start it, such as the project's mounts.
     profiles:
       - agent
-    # Built from the repo root; agent/Dockerfile.dockerignore limits what the
-    # build sees. pull checks Docker Hub for a newer base image even if a copy
-    # is in the local image store, which Docker would otherwise use as is.
+    # agent/Dockerfile.dockerignore limits what the build sees. pull checks
+    # Docker Hub for a newer base image rather than using the local copy.
     build:
       context: .
       dockerfile: agent/Dockerfile
@@ -75,7 +69,7 @@ services:
       file: compose.base.yaml
       service: hardened
     # Scratch space, since the root filesystem is read-only. It counts against
-    # mem_limit. ./monitor.sh shows what real work uses.
+    # mem_limit.
     tmpfs:
       - /tmp:rw,exec,size=2g
       - /home/agent:rw,exec,size=2g,uid=1001,gid=1001
@@ -95,9 +89,8 @@ services:
       - ANTHROPIC_AUTH_TOKEN=ltd-sandbox-placeholder
       - MODEL
       - PROMPT
-      # The terminal's type and name, so Claude Code adapts to it: colors, key
-      # hints (such as which key to hold for a native selection), and which
-      # features it probes for.
+      # The terminal's type and name, so Claude Code adapts its colors, key
+      # hints and feature probes.
       - TERM
       - COLORTERM
       - TERM_PROGRAM

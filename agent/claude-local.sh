@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
-# Starts Claude Code for a local session, inside the ltd-agent image (it's
-# the image's entrypoint): the tool list, permission mode, model and prompt
-# variant. Claude Code's settings are in /etc/claude-code/managed-settings.json
-# (from agent/managed-settings.json); the sandbox around it is set up on the
-# Mac by sandbox.sh. Arguments are passed on to claude.
+# The ltd-agent image's entrypoint: starts Claude Code with its tool list,
+# permission mode, model and prompt variant. Arguments go on to claude.
 #   MODEL   name sent to the server (default qwen3.6).
 #   PROMPT  system prompt variant: simple (default), default or bare.
 #   ANTHROPIC_AUTH_TOKEN  a placeholder from compose.yaml, which the gateway
@@ -26,10 +23,9 @@ if ! timeout 3 bash -c '< /dev/tcp/ltd-gateway/9930' 2> /dev/null; then
   exit 1
 fi
 
-# Every alias Claude Code uses (main model, opus, sonnet, haiku for
-# background requests, subagents) points at the one served model. These
-# depend on MODEL, so they're set here; the same names in the settings file's
-# env block would override them.
+# Every alias Claude Code uses points at the one served model. These depend on
+# MODEL, so they're set here; the same names in the settings file's env block
+# would override them.
 export ANTHROPIC_MODEL="$MODEL"
 export ANTHROPIC_DEFAULT_OPUS_MODEL="$MODEL"
 export ANTHROPIC_DEFAULT_SONNET_MODEL="$MODEL"
@@ -46,11 +42,10 @@ claude_args=(
   --tools "Bash,Read,Edit,Write,Glob,Grep"
   # Only MCP servers passed with --mcp-config, which is none.
   --strict-mcp-config
-  # Ask before anything that isn't read-only ("Manual"). To skip the prompts,
-  # launch with --dangerously-skip-permissions. This flag also stops a session
-  # turning bypass on for later ones: it beats defaultMode in the settings
-  # file, which the agent can write. Auto mode is disabled in the managed
-  # settings.
+  # Ask before anything that isn't read-only. Launching with
+  # --dangerously-skip-permissions skips the prompts. This flag beats
+  # defaultMode in the settings file, which the agent can write, so a session
+  # can't turn bypass on for later ones.
   --permission-mode manual
   # Ignore the project's .claude/settings.json and settings.local.json, so a
   # repo can't set env values or commands (statusLine, for one) for the
