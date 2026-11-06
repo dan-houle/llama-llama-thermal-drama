@@ -6,14 +6,16 @@ Ranked 2026-11-05 against `principles.md`. Details are in the items below, or in
 
 1. **Isolate the config dir** ("The sandbox's config dir is shared and writable by the agent"). A direct break of the Agent Isolation principles. It comes before the allowlist: today a bad session can read every project's transcripts but has nowhere to send them, and the allowlist reopens a route.
 2. **Egress allowlist.** Without it the agent can't install packages, so it can't do real work, and it's how web traffic gets logged. Settle open decision 3 in `egress-control.md` first, since it can change the choice of proxy.
-3. **48 GB stock config** ("Server sizing", "Container limits"). A stated principle. It needs monitor data from real work, so it follows the allowlist.
-4. **Make gitignored writes visible** ("The agent can write files git doesn't show"). This and priority 1 block "Make bypass the default".
-5. **Harden and test the gateway** ("The gateway has no limit on request size or log volume", "Tests and CI for the boundary").
-6. **One-command startup.**
-7. **Per-project Node versions.**
-8. **Log controls** ("Feature flag to turn logging off", "Script to prune old logs").
-9. **Cache and prompt work.** The open issues on tool-call rewrites, message order, compaction and checkpoints each cost seconds. Compaction matters more with the smaller slots of a 48 GB Mac.
-10. **Housekeeping** ("Follow Claude Code's stable tag", "Prompt tuning", "TS dev tooling").
+3. **48 GB server sizing** ("Server sizing"). A stated principle, and it needs no monitor data. Test it on a real 48 GB Mac.
+4. **Make gitignored writes visible** ("The agent can write files git doesn't show"). This and priority 1 block "Make bypass the default". Its `node_modules` volume needs installs in the container, so it follows the allowlist.
+5. **Log controls** ("Feature flag to turn logging off", "Script to prune old logs"). Opting out is a must in the principles, and following the allowlist lets the switch cover the egress proxy's logs.
+6. **Harden and test the gateway** ("The gateway has no limit on request size or log volume", "Tests and CI for the boundary").
+7. **Make bypass the default.** The goal of Security principle 9. It follows priority 6 because nobody watches an unattended session, which can fill the disk until the gateway's log limit exists.
+8. **`ltd` CLI.** After the egress proxy (decided 2026-11-05). Nothing is blocked on it, but the slot size is set in two places until it lands ("Server sizing").
+9. **Container limits.** It needs monitor data from real work, so it follows the allowlist.
+10. **Per-project Node versions.** Pick the design during priority 2, since one option needs an allowlist entry.
+11. **Cache and prompt work.** The open issues on tool-call rewrites, message order, compaction and checkpoints each cost seconds. Compaction matters more with the smaller slots of a 48 GB Mac.
+12. **Housekeeping** ("Follow Claude Code's stable tag", "Advisory checks", "Prompt tuning", "TS dev tooling").
 
 Later: TLS interception, a second enforcement layer, and the web search and fetch tools (`egress-control.md`).
 
@@ -73,7 +75,7 @@ Installs have to write `node_modules` somewhere, so how to meet the rule is open
 - **A report of changed gitignored files after each session.** It covers everything, but it detects rather than prevents, has to cope with faked timestamps, and means `sandbox.sh` can't end in `exec`.
 - **Working on a copy,** with changes coming back as a patch. It covers everything, but it's the biggest workflow change and loses live edits in your editor.
 
-**Proposed:** a volume for `node_modules` first, then the report for everything else.
+**Proposed:** a volume for `node_modules` first, then the report for everything else. The volume needs installs in the container, so it can't land before the allowlist, and it ends the workaround of installing on the Mac before a session (reasoning, not a test).
 
 ### The gateway has no limit on request size or log volume
 
@@ -83,7 +85,7 @@ The gateway buffers each request body whole with no limit, so a huge body hits t
 
 ### Make bypass the default
 
-The principles say to trust the sandbox rather than approve every tool call. The default is `acceptEdits` and bypass is opt-in (`agent/README.md`, "Run"), because approval prompts are still the human check on commands that run code and on writes to the shared config dir. Change the default in `claude-local.sh` once priorities 1 and 4 are done. If that comes after the allowlist, settle open decisions 2 and 3 in `egress-control.md` first, because bypass plus a route out removes the human check on what leaves.
+The principles say to trust the sandbox rather than approve every tool call. The default is `acceptEdits` and bypass is opt-in (`agent/README.md`, "Run"), because approval prompts are still the human check on commands that run code and on writes to the shared config dir. Change the default in `claude-local.sh` once priorities 1 and 4 are done. That comes after the allowlist, so settle open decisions 2 and 3 in `egress-control.md` first, because bypass plus a route out removes the human check on what leaves.
 
 ### Explore a named Docker volume per project for the config dir
 
@@ -95,19 +97,49 @@ An alternative to `~/.claude-sandbox/<project>/` for priority 1, as in Claude Co
 
 ### Per-project Node versions in the sandbox
 
-The image has only Node 24, but most projects pin an exact Node version in `package.json`'s `volta` field, and the agent has to check its work with that version. Parked 2026-11-03. Volta itself is unmaintained. Its maintainers recommend mise, which as far as we found doesn't read `volta`, so projects would need another pin or a small step that passes `volta.node` to mise. The versions could be baked into the image from a list in the repo (~150–200 MB each), kept in a persistent volume, or downloaded every session.
+The image has only Node 24, but most projects pin an exact Node version in `package.json`'s `volta` field, and the agent has to check its work with that version.
+
+Tested 2026-11-04 in Linux containers: neither mise nor pnpm's `node` shim reads `volta` pins. The shim silently gave Node 24 to a project pinned to 18.16.0, and with no network it failed or hung on every pinned project, even for versions baked into the image. Volta itself is unmaintained.
+
+Two designs came out of that:
+
+- **Baked versions.** The launcher reads the project's pin, including `volta.node`, and puts that version first on PATH. It needs no network and can fail loudly if the version isn't in the image. Four versions took the image from 1.05 GB to 1.72 GB.
+- **Download each session.** It needs `nodejs.org` on the allowlist and pnpm working through the egress proxy (untested). Images stay small and any version works.
 
 ### TS dev tooling
 
 Better `tsconfig`, linting and a Prettier config for `gateway/`.
 
-### One-command startup (unified launcher)
+### `ltd` CLI
 
-The Developer Experience principles say an engineer shouldn't need to know how this is put together. Starting it takes three terminals (`model/serve.sh`, `docker compose up`, `sandbox.sh`), and setup includes several Docker Desktop file-sharing entries by hand. Next step: one command that starts what isn't running and waits for the model. It's also where the server's slot size would be set once for the server and the agent (see "Server sizing").
+The Developer Experience principles say an engineer shouldn't need to know how this is put together. Starting it takes three terminals (`model/serve.sh`, `docker compose up`, `sandbox.sh`), and setup includes several Docker Desktop file-sharing entries by hand.
+
+Decided 2026-11-04: a root-level `ltd` built with Commander and clack, in a `cli/` workspace member. `bin/ltd` is a small bash launcher that runs the repo's own `node`, and `ltd init` symlinks it onto your PATH. `serve.sh` and `sandbox.sh` keep their flags and still run directly: the CLI only orchestrates them. `llama-server` stays a native background process, since containers can't use Metal.
+
+```text
+ltd init                  one-time setup, including the PATH symlink
+ltd up [--model qwen3.8]  start model and gateway in the background, wait until ready
+ltd down                  stop both
+ltd status                what's running, which model, memory used
+ltd logs [gateway|model]  follow logs
+ltd agent [claude flags]  run the sandbox in the current directory
+ltd pull [model]          download weights
+ltd config                view and change settings
+```
+
+Build `init` through `agent` first, then `pull` with one model list shared with `serve.sh`, then `config`. `ltd agent` sets `MODEL`, so it can't drift from what's being served, and `ltd config` is where the slot size gets set once for the server and the agent (see "Server sizing"). Settings go in `~/.config/ltd/`, out of the agent's reach.
+
+**Open:** whether `ltd agent` starts the stack if it's down (proposed: yes), whether the settings are model, slots, context per slot, quant, RAM cache, prompt variant and cache debug, and whether PATH needs an option besides the symlink.
 
 ### Follow Claude Code's stable tag
 
 `agent/package.json` pins exact 2.1.316. The aim is to follow the `stable` npm tag once it reaches 2.1.314 or later, the release that fixed settings excluded by `--setting-sources` still applying, which `claude-local.sh` relies on. Check with `npm view @anthropic-ai/claude-code dist-tags.stable`.
+
+### Advisory checks
+
+Nothing tells you when a dependency has a security fix: no bot or CI watches advisories. `pnpm audit` checks on demand and could run in `ltd status` or a future `ltd doctor`. It sends dependency names and versions to the registry, which is why the image build skips it.
+
+A fix newer than the 3-day delay needs an exclude. For Claude Code, list both `@anthropic-ai/claude-code` and `@anthropic-ai/claude-code-*` under `minimumReleaseAgeExclude`, without versions, and remove them once the fix is 3 days old (tested 2026-11-04 with 2.1.318).
 
 ### Prompt tuning
 
@@ -125,7 +157,7 @@ Not scoped yet. It includes the TODO in `agent/claude-local.sh` to add back Ente
 
 **Proposed:** settings for slot count, context per slot, quant and RAM cache size, with today's values as defaults, e.g. `SLOTS=1 CONTEXT=131072 QUANT=Q4_K_M model/serve.sh qwen3.8`. The quant goes into `--alias` and the log directory name, so runs stay comparable.
 
-**Coupled to the agent:** `CLAUDE_CODE_MAX_CONTEXT_TOKENS` and `CLAUDE_CODE_AUTO_COMPACT_WINDOW` in the managed settings assume a 262144-token slot and are baked into the image. They'd move to `claude-local.sh` and follow the server's slot size from one source (see "One-command startup"). Claude Code compacts at the window minus a ~33k buffer (fixed between 196k and 229k windows, unverified below that), and the compaction request then adds up to a 32k summary. With today's 32k of slack, a 128k slot compacts at ~65k; a 64k slot would have to compact at ~30k with no slack at all, so one 128k slot is likely the better small-machine default. With one slot, side requests land in the main conversation's slot, and the RAM cache restores it (76 ms for 34k tokens, measured).
+**Coupled to the agent:** `CLAUDE_CODE_MAX_CONTEXT_TOKENS` and `CLAUDE_CODE_AUTO_COMPACT_WINDOW` in the managed settings assume a 262144-token slot and are baked into the image. They'd move to `claude-local.sh` and follow the server's slot size from one source (see "`ltd` CLI"). Sizing lands first, so until the CLI exists the slot size is set twice, for `serve.sh` and for `sandbox.sh`. Claude Code compacts at the window minus a ~33k buffer (fixed between 196k and 229k windows, unverified below that), and the compaction request then adds up to a 32k summary. With today's 32k of slack, a 128k slot compacts at ~65k; a 64k slot would have to compact at ~30k with no slack at all, so one 128k slot is likely the better small-machine default. With one slot, side requests land in the main conversation's slot, and the RAM cache restores it (76 ms for 34k tokens, measured).
 
 ### Container limits
 

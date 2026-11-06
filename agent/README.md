@@ -15,7 +15,7 @@ cd <project>
 <ltd>/agent/sandbox.sh
 ```
 
-`<ltd>` is this repo's folder. The launcher creates `.claude/plans` and an empty `.vscode` in the project if they're missing.
+`<ltd>` is this repo's folder. Don't start the sandbox in it: nothing protects the compose files, `sandbox.sh` or `managed-settings.json`, and an agent's edits to them apply at the next launch. The launcher creates `.claude/plans` and an empty `.vscode` in the project if they're missing.
 
 - `PROMPT` picks the system prompt variant: `simple` (default), `default` or `bare`.
 - `MODEL` is the name Claude Code and the logs show (default `qwen3.6`); the server ignores it. Set `MODEL=qwen3.8` when serving `qwen3.8`.
