@@ -1,10 +1,10 @@
 # Llama Llama Thermal Drama 🌡️ 💻
 
-This project is set of tools to run an agentic coding stack fully on-device with opinionated defaults. This project was motivated by a desire to use agentic coding tools without sending proprietary or sensitive information to commercial LLM providers like OpenAI and Anthropic that they use to train their models.
+This project is a set of tools to run an agentic coding stack fully on-device with opinionated defaults. This project was motivated by a desire to use agentic coding tools without sending proprietary or sensitive information to commercial LLM providers like OpenAI and Anthropic that they use to train their models.
 
-Capable and dedicated people have already created the foundational building blocks for all of this, notably [llama.cpp](https://github.com/ggml-org/llama.cpp) and [Claude Code](https://github.com/anthropics/claude-code/) (more on resolving the tension between avoiding Anthorpic and using their agent later), this project just wires things together in a way that conforms to the project's [principles](./docs/principles.md).
+Capable and dedicated people have already created the foundational building blocks for all of this, notably [llama.cpp](https://github.com/ggml-org/llama.cpp) and [Claude Code](https://github.com/anthropics/claude-code/) (despite being maintained by Anthropic, Claude Code can be configured to point at local models and have all telemetry disabled. Furthermore, we don't have to trust these configurations because the agent's only path to the internet will be through an egress proxy maintained in this project). This project just wires things together in a way that conforms to the project's [principles](./docs/principles.md).
 
-The project name is a reference to Anna Dewdney's excellent Llama Llama children's book seres, head to your local bookshop and buy a copy of one of these books for a kiddo in your life. The borderline copyright-infringing "illustration" is from Gemini/Nano Banana (if you know an artist who would like to draw something for some \$\$ that's on my todo list).
+The project name is a reference to Anna Dewdney's excellent Llama Llama children's book series. Head to your local bookshop and buy a copy of one of these books for a kiddo in your life. The borderline copyright-infringing "illustration" is from Gemini/Nano Banana (if you know an artist who would like to draw something for some \$\$, replacing this is on my todo list).
 
 ![Llama Llama](./images/llama-llama.png)
 
@@ -15,7 +15,7 @@ The basic idea is to:
 1. Run a capable open weight model using [llama.cpp](https://github.com/ggml-org/llama.cpp) configured with sane defaults for commonly available Apple Silicon hardware.
 2. Run a reverse proxy in front of `llama-server` to:
    1. be the agent's only path to the model
-   2. log model requests for audit and debugging and
+   2. log model requests for audit and debugging, and
    3. handle transforming certain requests where agents send prompts that are incompatible with model templates.
 3. Run a coding agent (using Claude Code for now) in an isolated sandbox where it can work on a specific project but not gain access to the host machine. Block all network and internet access except to the model gateway and the agent egress proxy.
 4. (Planned) Run an egress proxy between the coding agent and the internet to limit and log all access to the public internet to protect against prompt injection.
@@ -45,19 +45,19 @@ flowchart LR
 
 ## Repository Layout
 
-| Directory                       | Contents                                                                                                               |
-| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| [`model/`](model/README.md)     | Llama.cpp launcher described in (1) above.                                                                             |
-| [`gateway/`](gateway/README.md) | Reverse proxy gateway described in (2) above.                                                                          |
-| [`agent/`](agent/README.md)     | Coding agent described in (3) above.                                                                                   |
-| [`docs/`](docs/)                | Docs, open issues, backlog.                                                                                            |
-| `logs/`                         | `.gitignore`-d log output. These logs will contain your prompts, code, and anything else you prompt the agent to read. |
+| Directory                       | Contents                                                                                                  |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| [`model/`](model/README.md)     | Llama.cpp launcher described in (1) above.                                                                |
+| [`gateway/`](gateway/README.md) | Reverse proxy gateway described in (2) above.                                                             |
+| [`agent/`](agent/README.md)     | Coding agent described in (3) above.                                                                      |
+| [`docs/`](docs/)                | Docs, open issues, backlog.                                                                               |
+| `logs/`                         | `.gitignore`-d log output. These logs will contain your prompts, code, and anything else the agent reads. |
 
 ## AI Disclaimer
 
-Most of this project was built by Claude with human guidance and review. If you are uncomfortable using tooling built by AI coding agents, this project probably isn't for you. If you have those reservations, please do reach out if you're interested in a chat, I (Dan) share those reservations and spend quite a bit of time grappling with this as well. That said, code committed to this project is always carefully reviewed by a human, especially in areas that impact the project's [principles](./docs/principles.md).
+Most of this project was built by Claude with human guidance and review. If you are uncomfortable using tooling built by AI coding agents, this project probably isn't for you. If you have those reservations, please do reach out if you're interested in a chat: I (Dan) share them and spend quite a bit of time grappling with this as well. That said, code committed to this project is always carefully reviewed by a human, especially in areas that impact the project's [principles](./docs/principles.md).
 
-I (Dan) will also do my best to write docs and comments mostly by hand so you don't need to wade through slop, however this is not true in the project's current state, most of the docs beyond this README and the [principles](./docs/principles.md) were also written by Claude. So please be patient while I get around to properly documenting things 🙏.
+I (Dan) will also do my best to write docs and comments mostly by hand so you don't need to wade through slop, but that isn't true yet: most of the docs beyond this README and the [principles](./docs/principles.md) were also written by Claude. So please be patient while I get around to properly documenting things 🙏.
 
 ## Getting Started
 
@@ -72,8 +72,8 @@ I (Dan) will also do my best to write docs and comments mostly by hand so you do
 1. Clone this repo.
 
    ```sh
-   git clone https://github.com/dan-houle/llama-llama-thermal-drama.git
-   cd llama-llama-thermal-drama
+   git clone git@github.com:dan-houle/llama-llama-thermal-drama.git ltd
+   cd ltd
    ```
 
 2. Install the dependencies and download the default model. Model downloads are saved at `~/.cache/huggingface/hub/` by default.
@@ -112,9 +112,9 @@ I (Dan) will also do my best to write docs and comments mostly by hand so you do
    cd <project> && <path-to-this-repo>/agent/sandbox.sh
    ```
 
-You should see a Claude Code session open. It will ask whether you trust the directory, and may ask you to set preferences like your theme. Send a `hello` prompt or ask something simple and you should get a response. [The gateway logs](./logs/gateway/) shows what reached the gateway, what it passed to `llama-server`, and the model's response.
+You should see a Claude Code session open. It will ask whether you trust the directory, and may ask you to set preferences like your theme. Send a `hello` prompt or ask something simple and you should get a response. [The gateway logs](./logs/gateway/) show what reached the gateway, what it passed to `llama-server`, and the model's response.
 
-The first response after the `llama-server` and/or a new agent session starts will be significantly slower than subsequent prompts, because the model has to process the whole prompt, including several thousand tokens of system prompts, tool definitions, and project instructions. On the next prompt, even though the whole session is sent to the model again, `llama-server` uses its prompt cache and only processes the new tokens. If you experience every prompt being very slow, there could be something wrong with your cache configuration causing `llama-server` reprocess prompts every time. See the [model README](./model/README.md) for more information debug steps, as well as benchmark performance for a few different models on a few different machines.
+The first response after llama-server starts will be significantly slower than subsequent prompts, because the model has to process the whole prompt, including several thousand tokens of system prompts, tool definitions, and project instructions. On the next prompt, even though the whole session is sent to `llama-server` again, it uses its prompt cache and only processes the new tokens. A new agent session benefits from this too, since it shares much of its prompt with earlier sessions. If every prompt is very slow, there could be something wrong with your cache configuration causing `llama-server` to reprocess prompts every time. See the [model README](./model/README.md) for debug steps and how to benchmark different models.
 
 The agent can only reach the gateway, so package installs and web requests fail inside it until the [egress proxy](docs/egress-control.md) exists.
 
