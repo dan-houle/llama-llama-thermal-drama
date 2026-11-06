@@ -46,8 +46,10 @@ claude_args=(
   --tools "Bash,Read,Edit,Write,Glob,Grep"
   # Only MCP servers passed with --mcp-config, which is none.
   --strict-mcp-config
-  # Ask before each tool use ("Manual"). Auto and bypass modes are disabled
-  # in the settings file.
+  # Ask before each tool use ("Manual"). To skip the prompts, launch with
+  # --dangerously-skip-permissions. This flag also stops a session turning
+  # bypass on for later ones: it beats defaultMode in the settings file, which
+  # the agent can write. Auto mode is disabled in the managed settings.
   --permission-mode manual
   # Ignore the project's .claude/settings.json and settings.local.json, so a
   # repo can't set env values or commands (statusLine, for one) for the

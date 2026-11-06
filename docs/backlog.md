@@ -4,10 +4,10 @@
 
 Ranked 2026-11-05 against `docs/principles.md`. Details are in the items below, or in `egress-control.md` for the allowlist.
 
-1. **Isolate the config dir.** The one direct break of the Agent Isolation principles. It comes before the allowlist: today a bad session can read every project's transcripts but has nowhere to send them, and the allowlist reopens a route. See "The sandbox's config dir is shared and writable by the agent". Until the allowlist exists, run installs on the Mac before a session.
+1. **Isolate the config dir.** A direct break of the Agent Isolation principles. It comes before the allowlist: today a bad session can read every project's transcripts but has nowhere to send them, and the allowlist reopens a route. See "The sandbox's config dir is shared and writable by the agent". Until the allowlist exists, run installs on the Mac before a session.
 2. **Egress allowlist.** Without it the agent can't install packages, so it can't do real work, and it's how web traffic gets logged. Settle open decision 7 in `egress-control.md` first. It can change the choice of proxy.
 3. **48 GB stock config.** A stated principle. See "Server sizing" and "Container limits". It needs monitor data from real work, so it follows the allowlist.
-4. **Decide what the write rule means for gitignored files.** See "The agent can write files git doesn't show".
+4. **Make gitignored writes visible.** The write rule covers generated and gitignored files, and how to meet it is open. See "The agent can write files git doesn't show". This and priority 1 block "Make bypass the default".
 5. **Harden and test the gateway.** See "The gateway has no limit on request size or log volume" and "Tests and CI for the boundary".
 6. **One-command startup.** See "One-command startup (unified launcher)".
 7. **Per-project Node versions.** See "Per-project Node versions in the sandbox".
@@ -74,17 +74,27 @@ Two fixes, either or both. (a) Mount `settings.json` read-only over itself in `s
 
 ### The agent can write files git doesn't show
 
-The Agent Isolation principles say the agent may only write project files that git can audit and that can't change its permissions. Today it can write anything in the project outside the read-only overlays, including gitignored paths such as `node_modules`, `dist` and `.env`. `agent/README.md`, "What the sandbox doesn't cover", lists what that reaches: files the Mac runs, which is how the project directory is a way back onto the Mac.
+The principles say anything the agent writes that can alter its permissions, or that the host will run, must be visible in review, including generated and gitignored files. Today it can write anything in the project outside the read-only overlays, including gitignored paths such as `node_modules`, `dist` and `.env`. `agent/README.md`, "What the sandbox doesn't cover", lists what that reaches: files the Mac runs, which is how the project directory is a way back onto the Mac.
 
 In this repo, it also means a `.env` or `compose.override.yaml` beside `compose.yaml`, which `docker compose up` loads. `sandbox.sh` ignores a `.env` there, but `docker compose up` doesn't, and because `.env` is gitignored, `git status` won't show it. Adding `!/.env` to `.gitignore` would make it visible.
 
-**Decide first:** whether the principle covers generated files. Installs have to write `node_modules` somewhere, so the options are to narrow the principle to files the Mac runs, or to keep generated directories in a volume the Mac can't see.
+**Decided 2026-11-05:** the principle covers generated files. Installs have to write `node_modules` somewhere, so how to meet it is still open. None of these options are tested:
+
+- **A Docker volume over generated folders.** This is the same mechanism as the overlays in `sandbox.sh`. The Mac and the agent stop sharing a `node_modules`, so they also stop sharing Linux and macOS builds of native modules. It needs a folder list per ecosystem and misses files like `.env`.
+- **A report of changed gitignored files after each session.** It covers everything, but it detects rather than prevents, has to cope with an agent faking timestamps, and means `sandbox.sh` can't end in `exec`.
+- **Working on a copy,** with changes coming back as a patch. It covers everything, but it's the biggest workflow change and loses live edits in your editor.
+
+**Proposed:** a volume for `node_modules` first, then the report for everything else.
 
 ### The gateway has no limit on request size or log volume
 
 The gateway is part of the boundary, and it trusts its one client too much. It buffers each request body whole with no limit, so a huge body hits the container's 1 GB limit and kills it, which drops every session but fails closed. Nothing limits what it writes either: refused requests are logged with their bodies, so a session can fill the disk. Next step: refuse bodies over a limit well above the largest real request (262144 tokens is about 1 MB of text; the largest record so far is 542 KB), and cap or drop logged bodies for refused requests.
 
 ## Improvements
+
+### Make bypass the default
+
+The principles say to trust the sandbox rather than approve every tool call. Bypass is opt-in for now (`--dangerously-skip-permissions`, see `agent/README.md`, "Run"), because approval prompts are still what shows you writes to the shared config dir and to files the Mac runs. Change the default in `claude-local.sh` once priorities 1 and 4 are done. If that comes after the allowlist, settle open decisions 3 and 7 in `egress-control.md` first, because bypass plus a route out removes the human check on what leaves.
 
 ### Explore a named Docker volume per project for the config dir
 

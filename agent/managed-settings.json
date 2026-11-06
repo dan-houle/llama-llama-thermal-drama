@@ -52,7 +52,6 @@
     "API_FORCE_IDLE_TIMEOUT": "0"
   },
   "permissions": {
-    "disableBypassPermissionsMode": "disable",
     "disableAutoMode": "disable",
     "deny": [
       "Bash(aws *)",
