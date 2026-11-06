@@ -28,7 +28,7 @@ model/serve.sh            # qwen3.6
 model/serve.sh qwen3.8
 ```
 
-Extra arguments go to `llama-server`, e.g. `model/serve.sh qwen3.8 --verbose`. Each run logs to `logs/llama-server/<timestamp>-<model>/`: `version.txt`, `server.log`, and `prompts/` with each request's fully rendered prompt.
+Extra arguments go to `llama-server`, e.g. `model/serve.sh qwen3.8 --verbose`. `PORT` changes the port from 9931; set the gateway's `UPSTREAM_PORT` to match. Each run logs to `logs/llama-server/<timestamp>-<model>/`: `version.txt`, `server.log`, and `prompts/` with each request's fully rendered prompt.
 
 ## Debugging cache misses
 

@@ -74,7 +74,7 @@ Two fixes, either or both. (a) Mount `settings.json` read-only over itself in `s
 
 ### The agent can write files git doesn't show
 
-The principles say anything the agent writes that can alter its permissions, or that the host will run, must be visible in review, including generated and gitignored files. Today it can write anything in the project outside the read-only overlays, including gitignored paths such as `node_modules`, `dist` and `.env`. `agent/README.md`, "What the sandbox doesn't cover", lists what that reaches: files the Mac runs, which is how the project directory is a way back onto the Mac.
+Security principles 6 and 7 require anything the agent writes to be reviewable in a git diff, and reviewed before it can alter the agent's permissions or run on the host. That includes generated and gitignored files. Today it can write anything in the project outside the read-only overlays, including gitignored paths such as `node_modules`, `dist` and `.env`. `agent/README.md`, "What the sandbox doesn't cover", lists what that reaches: files the Mac runs, which is how the project directory is a way back onto the Mac.
 
 In this repo, it also means a `.env` or `compose.override.yaml` beside `compose.yaml`, which `docker compose up` loads. `sandbox.sh` ignores a `.env` there, but `docker compose up` doesn't, and because `.env` is gitignored, `git status` won't show it. Adding `!/.env` to `.gitignore` would make it visible.
 
@@ -114,7 +114,7 @@ Better `tsconfig`, linting and a Prettier config for `gateway/`.
 
 ### One-command startup (unified launcher)
 
-The Developer Experience principles say an engineer shouldn't need to know how this is put together. Starting it takes three terminals (`model/serve.sh`, `docker compose up`, `sandbox.sh`), and setup includes three Docker Desktop file-sharing entries by hand. Next step: one command that starts what isn't running and waits for the model. It's also where the server's slot size would be set once for the server and the agent (see "Server sizing").
+The Developer Experience principles say an engineer shouldn't need to know how this is put together. Starting it takes three terminals (`model/serve.sh`, `docker compose up`, `sandbox.sh`), and setup includes several Docker Desktop file-sharing entries by hand. Next step: one command that starts what isn't running and waits for the model. It's also where the server's slot size would be set once for the server and the agent (see "Server sizing").
 
 ### Follow Claude Code's stable tag
 
@@ -130,7 +130,7 @@ The gateway writes every request and response to `logs/gateway/`, and `serve.sh`
 
 **Proposed:** one switch per process, with today's behavior as the default. For the gateway, `GATEWAY_LOG=full|meta|off`: `full` as today; `meta` keeps the record but drops `request.body`, `forwarded_body` and `response.body`, so method, path, redacted headers, status, timings and the folded indexes remain, enough for the console line and for matching against llama-server's logs; `off` writes no files and doesn't create the run directory. The startup line prints the mode next to `fold on/off`. For the server, `LOG_PROMPTS=0 model/serve.sh` leaves out `--log-prompts-dir`; `server.log` stays, since at the default level it holds timings and slot choices rather than text (`CACHE_DEBUG=1` is the exception, and its comment says so). Header redaction stays the same in every mode.
 
-**Depends on full logs, so must say so:** the Verify sections in `agent/README.md` and `gateway/README.md`, and the cache inspector. About 20 lines in `server.ts` and 5 in `serve.sh`.
+**Depends on full logs, so must say so:** the Verify sections in `agent/README.md`, `gateway/README.md` and `model/README.md`. About 20 lines in `server.ts` and 5 in `serve.sh`.
 
 ### Server sizing: slots, context length and quantization
 
@@ -144,7 +144,7 @@ The gateway writes every request and response to `logs/gateway/`, and `serve.sh`
 
 The agent's 8 CPUs and 8 GB date from the first commit, with no recorded reason. Held there on 2026-11-05 until `./monitor.sh` shows what real work needs (`agent/README.md`, "Sizing"), since running on a 48 GB Mac means squeezing Docker, not growing it.
 
-Measured 2026-11-05 on Docker Desktop 29.9.2, whose VM has 18 CPUs and 23.4 GiB. A headless turn of Claude Code, a native binary, peaks at 107 to 129 MiB of process memory, and 363 MiB with the binary in file cache on a cold start; long sessions are unmeasured. The limit isn't the only thing to watch: `/tmp` and `/home/agent` count against it, so full scratch space leaves 4 GB of the 8. Node's heap limit is 2,240 MiB from 4 GB to 14 GB and 4,288 MiB from 15 GB, as on the Mac, so 8 GB gives a single Node process no more than 4 GB does. Under `--cpus 8`, `os.availableParallelism()` reports 8 but `nproc` and `os.cpus()` report 18, so tools sizing a worker pool from those start too many and get throttled.
+Measured 2026-11-05 on Docker Engine 29.9.2, whose VM has 18 CPUs and 23.4 GiB. A headless turn of Claude Code, a native binary, peaks at 107 to 129 MiB of process memory, and 363 MiB with the binary in file cache on a cold start; long sessions are unmeasured. The limit isn't the only thing to watch: `/tmp` and `/home/agent` count against it, so full scratch space leaves 4 GB of the 8. Node's heap limit is 2,240 MiB from 4 GB to 14 GB and 4,288 MiB from 15 GB, as on the Mac, so 8 GB gives a single Node process no more than 4 GB does. Under `--cpus 8`, `os.availableParallelism()` reports 8 but `nproc` and `os.cpus()` report 18, so tools sizing a worker pool from those start too many and get throttled.
 
 The gateway was measured under 60 back-to-back 3 MB requests, over 5 times the largest real record: 124 MiB of process memory, 143 MiB with page cache, 20 processes, no throttling at 1 CPU, and streaming gaps the same as at 2. It also ran at 256 MB, but there Node's heap limit (259 MiB) is above the container's, so running out would get it killed rather than fail cleanly.
 

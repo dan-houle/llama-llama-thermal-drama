@@ -50,7 +50,7 @@ ENV LANG=C.UTF-8
 
 # After all software is installed: remove setuid and setgid bits (su, mount,
 # passwd, ...), so nothing in the image can gain privileges, even if it's run
-# without the launcher's no-new-privileges.
+# without no-new-privileges.
 RUN find / -xdev -perm /6000 -type f -exec chmod a-s {} +
 
 # Claude Code's managed settings, its highest-precedence settings layer: no

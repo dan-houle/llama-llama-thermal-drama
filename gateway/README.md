@@ -3,7 +3,7 @@
 A logging proxy between Claude Code and `llama-server`: every request and response is on record.
 
 ```
-Claude Code ──► gateway (Docker) 127.0.0.1:9930 ──► llama-server 127.0.0.1:9931
+Claude Code (Docker) ──► ltd-gateway:9930 (Docker) ──► llama-server 127.0.0.1:9931 (Mac)
 ```
 
 Responses stream through as they arrive. The gateway holds `llama-server`'s key and forwards only what its gate allows, unchanged except for the fold rule. No npm dependencies: Node 24 runs the TypeScript directly.

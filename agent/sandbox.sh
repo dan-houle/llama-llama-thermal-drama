@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run Claude Code in a Docker container against the local llama-server
-# (model/serve.sh), through the gateway's published port (gateway/). Only the
-# current directory is visible, plus Claude Code's config dir. This script
+# (model/serve.sh), through the gateway on the closed network (gateway/). Only
+# the current directory is visible, plus Claude Code's config dir. This script
 # does what depends on where you start it; compose.yaml holds the container's
 # settings, and the image (agent/Dockerfile) holds Claude Code, its settings,
 # and how it starts (agent/claude-local.sh).
