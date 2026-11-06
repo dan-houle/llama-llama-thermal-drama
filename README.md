@@ -14,11 +14,11 @@ The basic idea is to:
 
 1. Run a capable open weight model using [llama.cpp](https://github.com/ggml-org/llama.cpp) configured with sane defaults for commonly available Apple Silicon hardware.
 2. Run a reverse proxy in front of `llama-server` to:
-   1. ensure traffic only gets to the model from the gateway
+   1. be the agent's only path to the model
    2. log model requests for audit and debugging and
    3. handle transforming certain requests where agents send prompts that are incompatible with model templates.
 3. Run a coding agent (using Claude Code for now) in an isolated sandbox where it can work on a specific project but not gain access to the host machine. Block all network and internet access except to the model gateway and the agent egress proxy.
-4. Run an egress proxy between the coding agent and the internet to limit and log all access to the public internet to protect against prompt injection.
+4. (Planned) Run an egress proxy between the coding agent and the internet to limit and log all access to the public internet to protect against prompt injection.
 
 ```mermaid
 flowchart LR
@@ -43,15 +43,15 @@ flowchart LR
     class egress planned
 ```
 
-## Table of Contents
+## Repository Layout
 
-| Directory                       | Contents                                      |
-| ------------------------------- | --------------------------------------------- |
-| [`model/`](model/README.md)     | Llama.cpp launcher described in (1) above.    |
-| [`gateway/`](gateway/README.md) | Reverse proxy gateway described in (2) above. |
-| [`agent/`](agent/README.md)     | Coding agent described in (3) above.          |
-| [`docs/`](docs/)                | Docs, open issues, backlog.                   |
-| `logs/`                         | `.gitignore`-d log output.                    |
+| Directory                       | Contents                                                                                                               |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| [`model/`](model/README.md)     | Llama.cpp launcher described in (1) above.                                                                             |
+| [`gateway/`](gateway/README.md) | Reverse proxy gateway described in (2) above.                                                                          |
+| [`agent/`](agent/README.md)     | Coding agent described in (3) above.                                                                                   |
+| [`docs/`](docs/)                | Docs, open issues, backlog.                                                                                            |
+| `logs/`                         | `.gitignore`-d log output. These logs will contain your prompts, code, and anything else you prompt the agent to read. |
 
 ## AI Disclaimer
 
@@ -63,29 +63,34 @@ I (Dan) will also do my best to write docs and comments mostly by hand so you do
 
 ### Requirements
 
-- Apple Silicon Mac with about 60 GB of free memory and 37 GB of disk for the default model. Larger models are in [`model/README.md`](model/README.md).
+- Apple Silicon Mac with about 60 GB of free memory and 37 GB of disk for the default model. Other models are described in [`model/README.md`](model/README.md).
 - [Homebrew](https://brew.sh)
-- [pnpm](https://pnpm.io/installation)
 - [Docker Desktop](https://www.docker.com/products/docker-desktop/) (or your preferred docker engine for mac, but be aware that only Docker Desktop has been tested).
 
 ### Setup
 
-1. Install the dependencies and download the default model. Model downloads are saved at `~/.cache/huggingface/hub/` by default.
+1. Clone this repo.
+
+   ```sh
+   git clone https://github.com/dan-houle/llama-llama-thermal-drama.git
+   cd llama-llama-thermal-drama
+   ```
+
+2. Install the dependencies and download the default model. Model downloads are saved at `~/.cache/huggingface/hub/` by default.
 
    ```sh
    brew install llama.cpp jq
-   pnpm install --filter '!ltd-agent'
    llama download -hf ggml-org/Qwen3.6-35B-A3B-GGUF:Q8_0 --no-mmproj
    ```
 
-2. Create the API key and the agent's config directory.
+3. Create the API key and the agent's config directory.
 
    ```sh
    mkdir -p ~/.config/ltd ~/.claude-sandbox
    openssl rand -hex 32 > ~/.config/ltd/llama-api-key && chmod 600 ~/.config/ltd/llama-api-key
    ```
 
-3. In Docker Desktop, under Settings, Resources, File sharing, share: this repo, any project directories that you'd like the agent to work in, `~/.claude-sandbox` and `~/.config/ltd`. Docker Desktop adds `/Users` and several other directories by default, choose your own adventure but it's probably a good idea to delete the defaults and only share exactly what you need.
+4. In Docker Desktop, under Settings, Resources, File sharing, share: this repo, any project directories that you'd like the agent to work in, `~/.claude-sandbox` and `~/.config/ltd`. Docker Desktop adds `/Users` and several other directories by default, choose your own adventure but it's probably a good idea to delete the defaults and only share exactly what you need.
 
 ### Run
 
@@ -101,11 +106,15 @@ I (Dan) will also do my best to write docs and comments mostly by hand so you do
    docker compose up
    ```
 
-3. In a third terminal, start the agent in a project directory, where `<ltd>` is this repo's folder. This could take a few seconds to start the first time you run it because the launcher script builds the image. Subsequent runs will use the cached build.
+3. In a third terminal, start the agent in a project directory. This could take a little while (under a minute) to start the first time you run it because the launcher script builds the image. Subsequent runs will use the cached build.
 
    ```sh
-   cd <project> && <ltd>/agent/sandbox.sh
+   cd <project> && <path-to-this-repo>/agent/sandbox.sh
    ```
+
+You should see a Claude Code session open. It will ask whether you trust the directory, and may ask you to set preferences like your theme. Send a `hello` prompt or ask something simple and you should get a response. [The gateway logs](./logs/gateway/) shows what reached the gateway, what it passed to `llama-server`, and the model's response.
+
+The first response after the `llama-server` and/or a new agent session starts will be significantly slower than subsequent prompts, because the model has to process the whole prompt, including several thousand tokens of system prompts, tool definitions, and project instructions. On the next prompt, even though the whole session is sent to the model again, `llama-server` uses its prompt cache and only processes the new tokens. If you experience every prompt being very slow, there could be something wrong with your cache configuration causing `llama-server` reprocess prompts every time. See the [model README](./model/README.md) for more information debug steps, as well as benchmark performance for a few different models on a few different machines.
 
 The agent can only reach the gateway, so package installs and web requests fail inside it until the [egress proxy](docs/egress-control.md) exists.
 

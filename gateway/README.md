@@ -61,9 +61,10 @@ Each file holds:
 
 ## Development
 
-From the repo root:
+From the repo root, with [pnpm](https://pnpm.io/installation) installed:
 
 ```sh
+pnpm install --filter '!ltd-agent'
 pnpm check   # tsc, type check only
 pnpm test    # node --test
 ```
