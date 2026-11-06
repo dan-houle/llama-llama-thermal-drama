@@ -67,7 +67,7 @@ I (Dan) will also do my best to write docs and comments mostly by hand so you do
 
 ### Requirements
 
-- Apple Silicon Mac with about 60 GB of free memory and 37 GB of disk for the default model. Other models are described in [`model/README.md`](model/README.md).
+- Apple Silicon Mac with about 35 GB of free memory and 19 GB of disk for the default model. Other models are described in [`model/README.md`](model/README.md).
 - [Homebrew](https://brew.sh)
 - [Docker Desktop](https://www.docker.com/products/docker-desktop/) (or your preferred docker engine for mac, but be aware that only Docker Desktop has been tested).
 
@@ -84,7 +84,7 @@ I (Dan) will also do my best to write docs and comments mostly by hand so you do
 
    ```sh
    brew install llama.cpp jq
-   llama download -hf ggml-org/Qwen3.6-35B-A3B-GGUF:Q8_0 --no-mmproj
+   llama download -hf ggml-org/Qwen3.8-27B-GGUF:Q4_K_M --no-mmproj
    ```
 
 3. Create the API key and the agent's config directory.

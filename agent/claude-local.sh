@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # The ltd-agent image's entrypoint: starts Claude Code with its tool list,
 # permission mode, model and prompt variant. Arguments go on to claude.
-#   MODEL   name sent to the server (default qwen3.6).
+#   MODEL   name sent to the server (default qwen3.8).
 #   PROMPT  system prompt variant: simple (default) or default.
 #   ANTHROPIC_AUTH_TOKEN  a placeholder from compose.yaml, which the gateway
 #                         swaps for the server's key.
 set -euo pipefail
 
-MODEL="${MODEL:-qwen3.6}"
+MODEL="${MODEL:-qwen3.8}"
 PROMPT="${PROMPT:-simple}"
 : "${ANTHROPIC_AUTH_TOKEN:?not set; start the container with sandbox.sh}"
 
