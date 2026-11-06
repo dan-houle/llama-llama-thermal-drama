@@ -4,7 +4,7 @@
 # compose.yaml holds the container's settings, and the image holds the rest.
 # Usage: cd <project> && <this repo>/agent/sandbox.sh [extra claude flags]
 #   MODEL   name shown in Claude Code and the logs (default qwen3.6).
-#   PROMPT  system prompt variant: simple (default), default or bare.
+#   PROMPT  system prompt variant: simple (default) or default.
 # See agent/README.md.
 set -euo pipefail
 
@@ -34,14 +34,20 @@ done
 config_dir="$HOME/.claude-sandbox"
 mkdir -p "$config_dir"
 
-# A fresh copy of your global CLAUDE.md at each launch, so a session's edits
-# don't carry over and ~/.claude itself is never shared with Docker. Removed
-# first, whatever a session left in its place: a symlink isn't followed, and
-# a directory doesn't abort the launch. Keep sandbox-only instructions in
-# $config_dir/rules/, which this leaves alone.
-rm -rf "$config_dir/CLAUDE.md"
+# These load by themselves in every later session, so they're read-only: a
+# session can't leave settings or instructions for later ones. Each must exist
+# first, or Docker creates a directory in its place.
+mkdir -p "$config_dir/rules"
+if [[ ! -f "$config_dir/settings.json" ]]; then
+  echo '{}' > "$config_dir/settings.json"
+fi
+
+# A fresh copy of your global CLAUDE.md at each launch, so ~/.claude itself is
+# never shared with Docker. Keep sandbox-only instructions in $config_dir/rules/.
 if [[ -f "$HOME/.claude/CLAUDE.md" ]]; then
   cp "$HOME/.claude/CLAUDE.md" "$config_dir/CLAUDE.md"
+else
+  : > "$config_dir/CLAUDE.md"
 fi
 
 # This runs inside a project the agent can write to, and compose reads config
@@ -53,12 +59,15 @@ compose=(docker compose --file "$repo_root/compose.yaml" --env-file /dev/null)
 # Checks Docker Hub for a newer base image; quick if nothing changed.
 "${compose[@]}" build --quiet agent
 
-# What the agent can see of the project, and where it starts.
+# What the agent can see, and where it starts.
 run_args=(
   run --rm
   --volume "$workdir:$workdir"
   --workdir "$workdir"
   --volume "$workdir/.claude/plans:$workdir/.claude/plans"
+  --volume "$config_dir/CLAUDE.md:$config_dir/CLAUDE.md:ro"
+  --volume "$config_dir/settings.json:$config_dir/settings.json:ro"
+  --volume "$config_dir/rules:$config_dir/rules:ro"
 )
 for name in "${project_read_only[@]}"; do
   run_args+=(--volume "$workdir/$name:$workdir/$name:ro")

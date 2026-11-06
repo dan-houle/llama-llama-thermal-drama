@@ -4,18 +4,17 @@
 
 Ranked 2026-11-05 against `principles.md`. Details are in the items below, or in `egress-control.md` for the allowlist.
 
-1. **Isolate the config dir** ("The sandbox's config dir is shared and writable by the agent"). A direct break of the Agent Isolation principles. It comes before the allowlist: today a bad session can read every project's transcripts but has nowhere to send them, and the allowlist reopens a route.
-2. **Egress allowlist.** Without it the agent can't install packages, so it can't do real work, and it's how web traffic gets logged. Settle open decision 3 in `egress-control.md` first, since it can change the choice of proxy.
-3. **48 GB server sizing** ("Server sizing"). A stated principle, and it needs no monitor data. Test it on a real 48 GB Mac.
-4. **Make gitignored writes visible** ("The agent can write files git doesn't show"). This and priority 1 block "Make bypass the default". Its `node_modules` volume needs installs in the container, so it follows the allowlist.
-5. **Log controls** ("Feature flag to turn logging off", "Script to prune old logs"). Opting out is a must in the principles, and following the allowlist lets the switch cover the egress proxy's logs.
-6. **Harden and test the gateway** ("The gateway has no limit on request size or log volume", "Tests and CI for the boundary").
-7. **Make bypass the default.** The goal of Security principle 9. It follows priority 6 because nobody watches an unattended session, which can fill the disk until the gateway's log limit exists.
-8. **`ltd` CLI.** After the egress proxy (decided 2026-11-05). Nothing is blocked on it, but the slot size is set in two places until it lands ("Server sizing").
-9. **Container limits.** It needs monitor data from real work, so it follows the allowlist.
-10. **Per-project Node versions.** Pick the design during priority 2, since one option needs an allowlist entry.
-11. **Cache and prompt work.** The open issues on tool-call rewrites, message order, compaction and checkpoints each cost seconds. Compaction matters more with the smaller slots of a 48 GB Mac.
-12. **Housekeeping** ("Follow Claude Code's stable tag", "Advisory checks", "Prompt tuning", "TS dev tooling").
+1. **Egress allowlist.** Without it the agent can't install packages, so it can't do real work, and it's how web traffic gets logged. Settle open decision 3 in `egress-control.md` first, since it can change the choice of proxy.
+2. **48 GB server sizing** ("Server sizing"). A stated principle, and it needs no monitor data. Test it on a real 48 GB Mac.
+3. **Make gitignored writes visible** ("The agent can write files git doesn't show"). This blocks "Make bypass the default". Its `node_modules` volume needs installs in the container, so it follows the allowlist.
+4. **Log controls** ("Feature flag to turn logging off", "Script to prune old logs"). Opting out is a must in the principles, and following the allowlist lets the switch cover the egress proxy's logs.
+5. **Harden and test the gateway** ("The gateway has no limit on request size or log volume", "Tests and CI for the boundary").
+6. **Make bypass the default.** The goal of Security principle 9. It follows priority 5 because nobody watches an unattended session, which can fill the disk until the gateway's log limit exists.
+7. **`ltd` CLI.** After the egress proxy (decided 2026-11-05). Nothing is blocked on it, but the slot size is set in two places until it lands ("Server sizing").
+8. **Container limits.** It needs monitor data from real work, so it follows the allowlist.
+9. **Per-project Node versions.** Pick the design during priority 1, since one option needs an allowlist entry.
+10. **Cache and prompt work.** The open issues on tool-call rewrites, message order, compaction and checkpoints each cost seconds. Compaction matters more with the smaller slots of a 48 GB Mac.
+11. **Housekeeping** ("Follow Claude Code's stable tag", "Advisory checks", "Prompt tuning", "TS dev tooling").
 
 Later: TLS interception, a second enforcement layer, and the web search and fetch tools (`egress-control.md`).
 
@@ -49,21 +48,9 @@ Seen 2026-11-03 with `-lv 5` (qwen3.6, llama.cpp build 11960): each request crea
 
 ### The sandbox's config dir is shared and writable by the agent
 
-`~/.claude-sandbox` is mounted read-write into every session. Any session can read and change every project's transcripts, prompt history and `file-history/` checkpoints, and can change what that dir configures for later sessions. The managed settings pin the main proxy and telemetry keys. Still open, from an audit of the 2.1.317 binary on 2026-11-03:
+Accepted 2026-11-06. `~/.claude-sandbox` is mounted read-write into every session, so any session can read and change every project's transcripts, prompt history and `file-history/` checkpoints. `.claude.json`, `skills`, `agents` and `commands` are writable too. `sandbox.sh` mounts `settings.json`, `rules/` and `CLAUDE.md` read-only, which stops a session leaving settings or instructions that load by themselves. What's left is a leak across projects if the allowlist has a hole, not a route to the Mac.
 
-- **Telemetry content:** `OTEL_LOG_USER_PROMPTS`, `OTEL_LOG_TOOL_CONTENT`, `OTEL_LOG_ASSISTANT_RESPONSES`, `OTEL_LOG_RAW_API_BODIES` and the signal-specific `OTEL_EXPORTER_OTLP_*` endpoints.
-- **Commands run without approval:** `apiKeyHelper`, `statusLine`, `awsAuthRefresh`, `awsCredentialExport`, and `EDITOR` and `VISUAL`, which run on Ctrl+G.
-- **Code loaded at startup:** `enabledPlugins`, `extraKnownMarketplaces`, `CLAUDE_CODE_PLUGIN_DIRS`, `CLAUDE_CODE_MARKETPLACE_URL`. A plugin's MCP server starts before any approval; whether `--strict-mcp-config` covers it is untested.
-- **Instructions** in `rules`, `skills`, `agents` and `commands`.
-
-**To isolate it:** use one config dir per project outside the project (`~/.claude-sandbox/<project>/`), with shared instructions in the image as a managed `CLAUDE.md` (`/etc/claude-code/CLAUDE.md`, which 2.1.316 reads; not yet tested). Don't put the config dir inside the project: a repo could ship one, and its `settings.json` would load as user settings.
-
-**To lock it,** either or both:
-
-- Mount `settings.json` read-only over itself in `sandbox.sh`, which closes the whole class for that file. `/config`, `/theme` and onboarding then can't write it, and it must exist before launch or Docker creates a directory in its place. `rules/`, `skills/`, `agents/` and `commands/` could get the same treatment.
-- Pin the env keys above to `""` in the managed `env`, and add `"strictKnownMarketplaces": []`, which blocks marketplace installs in the sandbox. A local OTel collector would then need the managed value changed.
-
-Untested: whether `apiKeyHelper` runs when only `ANTHROPIC_AUTH_TOKEN` is set, and whether a managed `"apiKeyHelper": ""` wins the merge or is treated as a command to run.
+A disposable config dir with per-project history closed more of this and was tested on 2026-11-06, but it was dropped. It needed a seeded `.claude.json`, a list of paths to keep and a launcher guard, for limited benefit.
 
 ### The agent can write files git doesn't show
 
@@ -85,11 +72,11 @@ The gateway buffers each request body whole with no limit, so a huge body hits t
 
 ### Make bypass the default
 
-The principles say to trust the sandbox rather than approve every tool call. The default is `acceptEdits` and bypass is opt-in (`agent/README.md`, "Run"), because approval prompts are still the human check on commands that run code and on writes to the shared config dir. Change the default in `claude-local.sh` once priorities 1 and 4 are done. That comes after the allowlist, so settle open decisions 2 and 3 in `egress-control.md` first, because bypass plus a route out removes the human check on what leaves.
+The principles say to trust the sandbox rather than approve every tool call. The default is `acceptEdits` and bypass is opt-in (`agent/README.md`, "Run"), because approval prompts are still the human check on commands that run code. Change the default in `claude-local.sh` once priority 3 is done. That comes after the allowlist, so settle open decisions 2 and 3 in `egress-control.md` first, because bypass plus a route out removes the human check on what leaves.
 
 ### Explore a named Docker volume per project for the config dir
 
-An alternative to `~/.claude-sandbox/<project>/` for priority 1, as in Claude Code's dev container. The config would stay off the Mac, and `~/.claude-sandbox` could leave Docker Desktop's file sharing. To work out: reading transcripts from the Mac, getting preferences and the `CLAUDE.md` copy in, and a prune deleting the volumes. A session can still change its own project's settings, so this doesn't replace mounting `settings.json` read-only.
+An alternative to the shared dir, as in Claude Code's dev container. Each project's config would stay off the Mac and out of other sessions' reach, and `~/.claude-sandbox` could leave Docker Desktop's file sharing. To work out: reading transcripts from the Mac, getting preferences and the `CLAUDE.md` copy in, and a prune deleting the volumes.
 
 ### Tests and CI for the boundary
 

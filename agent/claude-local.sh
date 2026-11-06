@@ -2,7 +2,7 @@
 # The ltd-agent image's entrypoint: starts Claude Code with its tool list,
 # permission mode, model and prompt variant. Arguments go on to claude.
 #   MODEL   name sent to the server (default qwen3.6).
-#   PROMPT  system prompt variant: simple (default), default or bare.
+#   PROMPT  system prompt variant: simple (default) or default.
 #   ANTHROPIC_AUTH_TOKEN  a placeholder from compose.yaml, which the gateway
 #                         swaps for the server's key.
 set -euo pipefail
@@ -44,13 +44,12 @@ claude_args=(
   --strict-mcp-config
   # Accept edits in the project, and ask before commands that run code and
   # anything outside it. Launching with --dangerously-skip-permissions skips
-  # the prompts. This flag beats defaultMode in the settings file, which the
-  # agent can write, so a session can't turn bypass on for later ones.
+  # the prompts. This flag beats defaultMode in the settings file.
   --permission-mode acceptEdits
   # Ignore the project's .claude/settings.json and settings.local.json, so a
   # repo can't set env values or commands (statusLine, for one) for the
-  # session. The user layer is ~/.claude-sandbox/settings.json; managed
-  # settings always load and outrank it.
+  # session. The user layer is ~/.claude-sandbox/settings.json, read-only here;
+  # managed settings always load and outrank it.
   --setting-sources user
 )
 
@@ -64,16 +63,8 @@ case "$PROMPT" in
     # Claude Code picks the short one for models it doesn't recognize.
     export CLAUDE_CODE_SIMPLE_SYSTEM_PROMPT=0
     ;;
-  bare)
-    # Minimal prompt; no hooks, CLAUDE.md, memory or system reminders. It
-    # reads only ANTHROPIC_API_KEY, and freezes the system prompt only if
-    # asked.
-    export ANTHROPIC_API_KEY="$ANTHROPIC_AUTH_TOKEN"
-    unset ANTHROPIC_AUTH_TOKEN
-    claude_args+=(--bare --system-prompt-snapshot on)
-    ;;
   *)
-    echo "unknown PROMPT '$PROMPT' (expected simple, default or bare)" >&2
+    echo "unknown PROMPT '$PROMPT' (expected simple or default)" >&2
     exit 1
     ;;
 esac
