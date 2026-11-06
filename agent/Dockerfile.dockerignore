@@ -6,3 +6,4 @@
 !agent/package.json
 !agent/managed-settings.json
 !agent/claude-local.sh
+!agent/vimrc.local

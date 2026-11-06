@@ -1,0 +1,107 @@
+# The project's containers. `docker compose up`, from the repo root, runs the
+# gateway; agent/sandbox.sh runs the agent in the project you start it from.
+#   GATEWAY_PORT         port published on the Mac's loopback (default 9930)
+#   UPSTREAM_PORT        llama-server's port (default 9931)
+#   GATEWAY_FOLD_SYSTEM  set to 0 to forward system messages unchanged
+name: ltd
+
+services:
+  gateway:
+    # Rebuilt at every start, checking Docker Hub for a newer base image.
+    build:
+      context: gateway
+      pull: true
+    pull_policy: build
+    image: ltd-gateway
+    container_name: ltd-gateway
+    extends:
+      file: compose.base.yaml
+      service: hardened
+    # Measured far above a session's load: ~140 MiB, 20 processes, never
+    # throttled at 1 CPU.
+    mem_limit: 1g
+    cpus: 1
+    pids_limit: 256
+    # The address must be explicit: Docker Desktop otherwise publishes on every
+    # interface, and it ignores "ip" in daemon.json.
+    ports:
+      - "127.0.0.1:${GATEWAY_PORT:-9930}:9930"
+    environment:
+      - GATEWAY_HOST=0.0.0.0
+      # llama-server stays on the Mac's loopback, which Docker Desktop exposes
+      # under this name.
+      - UPSTREAM_HOST=host.docker.internal
+      # What the agent sends in place of the server's key. It isn't a secret,
+      # and it must match the agent's ANTHROPIC_AUTH_TOKEN below.
+      - GATEWAY_CLIENT_TOKEN=ltd-sandbox-placeholder
+      - GATEWAY_KEY_FILE=/run/llama-api-key
+      # Passed through only if set; the gateway has the defaults.
+      - UPSTREAM_PORT
+      - GATEWAY_FOLD_SYSTEM
+    volumes:
+      - ./logs/gateway:/app/logs/gateway
+      # Needs ~/.config/ltd in Docker Desktop's file sharing. Without
+      # create_host_path: false, a missing key file would leave a directory in
+      # its place, which breaks model/serve.sh too.
+      - type: bind
+        source: ${HOME}/.config/ltd/llama-api-key
+        target: /run/llama-api-key
+        read_only: true
+        bind:
+          create_host_path: false
+    networks:
+      - ltd-bridge
+      - ltd-internal
+
+  agent:
+    # On demand only: plain `docker compose up` leaves it out. agent/sandbox.sh
+    # adds what depends on where you start it, such as the project's mounts.
+    profiles:
+      - agent
+    # agent/Dockerfile.dockerignore limits what the build sees. pull checks
+    # Docker Hub for a newer base image rather than using the local copy.
+    build:
+      context: .
+      dockerfile: agent/Dockerfile
+      pull: true
+    image: ltd-agent
+    extends:
+      file: compose.base.yaml
+      service: hardened
+    # Scratch space, since the root filesystem is read-only. It counts against
+    # mem_limit.
+    tmpfs:
+      - /tmp:rw,exec,size=2g
+      - /home/agent:rw,exec,size=2g,uid=1001,gid=1001
+    mem_limit: 8g
+    cpus: 8
+    pids_limit: 1024
+    # The only network it's on, so the gateway is all it can reach.
+    networks:
+      - ltd-internal
+    # Claude Code's config dir, at the same path as on the Mac.
+    volumes:
+      - ${HOME}/.claude-sandbox:${HOME}/.claude-sandbox
+    environment:
+      - CLAUDE_CONFIG_DIR=${HOME}/.claude-sandbox
+      # Read by the image's entrypoint. MODEL and PROMPT pass through only if
+      # set; the entrypoint has the defaults.
+      - ANTHROPIC_AUTH_TOKEN=ltd-sandbox-placeholder
+      - MODEL
+      - PROMPT
+      # The terminal's type and name, so Claude Code adapts its colors, key
+      # hints and feature probes.
+      - TERM
+      - COLORTERM
+      - TERM_PROGRAM
+      - TERM_PROGRAM_VERSION
+
+networks:
+  # For the gateway: its published port, and its way to llama-server.
+  ltd-bridge:
+    name: ltd-bridge
+  # No gateway and no masquerading: containers on it reach each other and
+  # nothing else, neither the Mac nor the internet.
+  ltd-internal:
+    name: ltd-internal
+    internal: true

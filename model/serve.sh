@@ -2,10 +2,17 @@
 # Start llama-server on localhost for local coding agents.
 # Usage: model/serve.sh [qwen3.6|qwen3.8|qwen3.8-flash]
 #          [extra llama-server flags]
-#   CACHE_DEBUG=1  log the tokens around the point where each request stops
-#                  matching its slot's cache (see model/README.md)
-# See model/README.md for the one-time model downloads and verification steps.
+#   PORT                port to listen on (default 9931); set the gateway's
+#                       UPSTREAM_PORT to match
+#   CACHE_DEBUG=1       log the tokens around the point where each request
+#                       stops matching its slot's cache (see model/README.md)
+#   CACHE_DEBUG_TOKENS  tokens shown per side (default 40)
+# See model/README.md.
 set -euo pipefail
+
+# The run directory's name and anything llama-server prints are in UTC,
+# matching the gateway.
+export TZ=UTC
 
 model="qwen3.6"
 if [[ $# -gt 0 && "$1" != -* ]]; then
@@ -76,7 +83,7 @@ args=(
   --cors-origins localhost
   --no-ui
   # Require the key (Authorization: Bearer or X-Api-Key) on everything but
-  # /health, so other local processes and web pages can't use the server.
+  # /health, so web pages can't use the server.
   --api-key-file "$key_file"
 
   # Slots: two, so Claude Code's side requests can land in a different slot
@@ -91,11 +98,11 @@ args=(
   # Slot choice: a request goes to the slot whose cache matches the largest
   # fraction of its prompt, if that's over this threshold; otherwise to the
   # least recently used slot. Every Claude Code session starts with the same
-  # ~4.7k tokens (system prompt and tools), so at the default 0.1 a long
-  # conversation still matches another session's slot and lands on it. If that
-  # slot's own cache is short, the server keeps it and skips the RAM cache, and
-  # the conversation is processed again in full. At 0.5 it goes to the least
-  # recently used slot instead, where the RAM cache can restore it.
+  # ~4.7k tokens (system prompt, tools, CLAUDE.md), so at the default 0.1 a
+  # long conversation still matches another session's slot and lands on it. If
+  # that slot's own cache is short, the server keeps it and skips the RAM cache,
+  # and the conversation is processed again in full. At 0.5 it goes to the
+  # least recently used slot instead, where the RAM cache can restore it.
   --slot-prompt-similarity 0.5
   # Already the default, stated so it stays that way: a request over the
   # slot size fails with an error rather than silently losing the start of

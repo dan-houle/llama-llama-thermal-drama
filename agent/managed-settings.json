@@ -1,11 +1,25 @@
 {
   "env": {
-    "ANTHROPIC_BASE_URL": "http://host.docker.internal:9930",
+    "ANTHROPIC_BASE_URL": "http://ltd-gateway:9930",
     "CLAUDE_CODE_GATEWAY_HINT_HEADERS": "1",
     "CLAUDE_CODE_USE_BEDROCK": "",
     "CLAUDE_CODE_USE_VERTEX": "",
     "CLAUDE_CODE_USE_FOUNDRY": "",
     "CLAUDE_CODE_USE_MANTLE": "",
+
+    "HTTP_PROXY": "",
+    "HTTPS_PROXY": "",
+    "ALL_PROXY": "",
+    "NO_PROXY": "ltd-gateway",
+    "CLAUDE_CODE_PROXY_URL": "",
+    "CLAUDE_CODE_HTTP_PROXY": "",
+    "CLAUDE_CODE_HTTPS_PROXY": "",
+    "NODE_USE_ENV_PROXY": "",
+    "CLAUDE_CODE_ENABLE_TELEMETRY": "",
+    "OTEL_EXPORTER_OTLP_ENDPOINT": "",
+    "OTEL_LOGS_EXPORTER": "",
+    "OTEL_METRICS_EXPORTER": "",
+    "OTEL_TRACES_EXPORTER": "",
 
     "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
     "DISABLE_TELEMETRY": "1",
@@ -38,7 +52,6 @@
     "API_FORCE_IDLE_TIMEOUT": "0"
   },
   "permissions": {
-    "disableBypassPermissionsMode": "disable",
     "disableAutoMode": "disable",
     "deny": [
       "Bash(aws *)",
@@ -163,6 +176,7 @@
   "allowManagedPermissionRulesOnly": true,
   "allowManagedHooksOnly": true,
   "includeGitInstructions": false,
+  "plansDirectory": ".claude/plans",
   "syncClaudeAiPlugins": false,
   "syncClaudeAiSkills": false,
   "feedbackSurveyRate": 0,

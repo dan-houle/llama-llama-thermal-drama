@@ -1,9 +1,8 @@
 // The fold rule (README.md explains why): each role "system" entry inside
 // `messages` becomes a user message in the same position, wrapped in
-// <system-reminder> tags, the way Claude Code formats reminders for older
-// models. Nothing is merged or moved, so earlier history renders identically
-// on every request and the server's prompt cache stays valid. Entries whose
-// content is neither text nor blocks are left as they are.
+// <system-reminder> tags. Nothing moves, so earlier history renders identically
+// on every request and the prompt cache stays valid. Entries whose content is
+// neither text nor blocks are left as they are.
 
 export type ContentBlock = { type: string; text?: string; [key: string]: unknown };
 export type Message = {

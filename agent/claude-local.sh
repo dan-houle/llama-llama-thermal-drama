@@ -1,22 +1,31 @@
 #!/usr/bin/env bash
-# Starts Claude Code for a local session, inside the ltd-agent image (it's
-# the image's entrypoint): the tool list, permission mode, model and prompt
-# variant. Claude Code's settings are in /etc/claude-code/managed-settings.json
-# (from agent/managed-settings.json); the sandbox around it is set up on the
-# Mac by sandbox.sh. Arguments are passed on to claude.
+# The ltd-agent image's entrypoint: starts Claude Code with its tool list,
+# permission mode, model and prompt variant. Arguments go on to claude.
 #   MODEL   name sent to the server (default qwen3.6).
 #   PROMPT  system prompt variant: simple (default), default or bare.
-#   ANTHROPIC_AUTH_TOKEN  the server's API key, passed in by sandbox.sh.
+#   ANTHROPIC_AUTH_TOKEN  a placeholder from compose.yaml, which the gateway
+#                         swaps for the server's key.
 set -euo pipefail
 
 MODEL="${MODEL:-qwen3.6}"
 PROMPT="${PROMPT:-simple}"
 : "${ANTHROPIC_AUTH_TOKEN:?not set; start the container with sandbox.sh}"
 
-# Every alias Claude Code uses (main model, opus, sonnet, haiku for
-# background requests, subagents) points at the one served model. These
-# depend on MODEL, so they're set here; the same names in the settings file's
-# env block would override them.
+# Refuse to start outside the sandbox it was built for. A default route means
+# the container isn't on the closed network, and checking for one sends nothing
+# anywhere. The gateway check only opens a connection, so it adds no log record.
+if awk '$2 == "00000000" { found = 1 } END { exit !found }' /proc/net/route; then
+  echo "claude-local: this container has a route out, so its network isn't closed; not starting" >&2
+  exit 1
+fi
+if ! timeout 3 bash -c '< /dev/tcp/ltd-gateway/9930' 2> /dev/null; then
+  echo "claude-local: can't reach the gateway; start it with docker compose up in the repo root" >&2
+  exit 1
+fi
+
+# Every alias Claude Code uses points at the one served model. These depend on
+# MODEL, so they're set here; the same names in the settings file's env block
+# would override them.
 export ANTHROPIC_MODEL="$MODEL"
 export ANTHROPIC_DEFAULT_OPUS_MODEL="$MODEL"
 export ANTHROPIC_DEFAULT_SONNET_MODEL="$MODEL"
@@ -33,9 +42,11 @@ claude_args=(
   --tools "Bash,Read,Edit,Write,Glob,Grep"
   # Only MCP servers passed with --mcp-config, which is none.
   --strict-mcp-config
-  # Ask before each tool use ("Manual"). Auto and bypass modes are disabled
-  # in the settings file.
-  --permission-mode manual
+  # Accept edits in the project, and ask before commands that run code and
+  # anything outside it. Launching with --dangerously-skip-permissions skips
+  # the prompts. This flag beats defaultMode in the settings file, which the
+  # agent can write, so a session can't turn bypass on for later ones.
+  --permission-mode acceptEdits
   # Ignore the project's .claude/settings.json and settings.local.json, so a
   # repo can't set env values or commands (statusLine, for one) for the
   # session. The user layer is ~/.claude-sandbox/settings.json; managed

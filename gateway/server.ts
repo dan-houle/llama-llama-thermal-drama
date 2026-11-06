@@ -1,26 +1,45 @@
-// Logging proxy between Claude Code and llama-server. Forwards every request,
+// Logging proxy between Claude Code and llama-server, and the only way to it
+// from the agent. Forwards what gate.ts allows, adding the server's key,
 // streams each response back as it arrives, and writes one JSON record per
-// request to logs/gateway/<run>/. One rewrite: mid-conversation system
-// messages become user messages (see fold-system.ts), and the record says so.
-// Usage: pnpm --filter ltd-gateway start
+// request to logs/gateway/<run>/, refused ones included. One rewrite:
+// mid-conversation system messages become user messages (see fold-system.ts),
+// and the record says so.
+// Usage: docker compose up, or pnpm --filter ltd-gateway start without Docker
+//   GATEWAY_HOST         address to listen on (default 127.0.0.1)
 //   GATEWAY_PORT         port to listen on (default 9930)
+//   UPSTREAM_HOST        llama-server's host (default 127.0.0.1)
 //   UPSTREAM_PORT        llama-server's port (default 9931)
 //   GATEWAY_FOLD_SYSTEM  set to 0 to forward system messages unchanged
+//   GATEWAY_CLIENT_TOKEN the token clients must send (required)
+//   GATEWAY_KEY_FILE     llama-server's key
+//                        (default ~/.config/ltd/llama-api-key)
 import { createServer, request as upstreamRequest } from "node:http";
 import type {
   IncomingHttpHeaders,
   IncomingMessage,
   ServerResponse,
 } from "node:http";
-import { mkdirSync, writeFile } from "node:fs";
+import { mkdirSync, readFileSync, writeFile } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { foldSystemMessages, isMessage } from "./fold-system.ts";
+import { refusalFor, withServerKey } from "./gate.ts";
 
+const listenHost = process.env.GATEWAY_HOST ?? "127.0.0.1";
 const listenPort = Number(process.env.GATEWAY_PORT ?? 9930);
-const upstreamHost = "127.0.0.1";
+const upstreamHost = process.env.UPSTREAM_HOST ?? "127.0.0.1";
 const upstreamPort = Number(process.env.UPSTREAM_PORT ?? 9931);
 const foldEnabled = process.env.GATEWAY_FOLD_SYSTEM !== "0";
+const clientToken = process.env.GATEWAY_CLIENT_TOKEN ?? "";
+const keyFile =
+  process.env.GATEWAY_KEY_FILE ?? join(homedir(), ".config/ltd/llama-api-key");
+
+if (clientToken === "") {
+  console.error("gateway: GATEWAY_CLIENT_TOKEN is not set");
+  process.exit(1);
+}
+const serverKey = readServerKey();
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 // Created with the first record, so a gateway that served no requests leaves
@@ -45,6 +64,8 @@ type ExchangeRecord = {
     headers: IncomingHttpHeaders;
     body: unknown;
   };
+  // Present only when the gate refused the request.
+  refused?: boolean;
   // Present only when the fold rule changed the request.
   folded?: number[];
   forwarded_body?: unknown;
@@ -81,13 +102,13 @@ const server = createServer((req, res) => {
 });
 
 server.on("error", (err) => {
-  console.error(`gateway: cannot listen on 127.0.0.1:${listenPort}: ${err.message}`);
+  console.error(`gateway: cannot listen on ${listenHost}:${listenPort}: ${err.message}`);
   process.exit(1);
 });
 
-server.listen(listenPort, "127.0.0.1", () => {
+server.listen(listenPort, listenHost, () => {
   console.log(
-    `gateway: 127.0.0.1:${listenPort} -> ${upstreamHost}:${upstreamPort}, ` +
+    `gateway: ${listenHost}:${listenPort} -> ${upstreamHost}:${upstreamPort}, ` +
       `fold ${foldEnabled ? "on" : "off"}, logging to ${runDir}`,
   );
 });
@@ -121,11 +142,29 @@ function forward(
     writeRecord(record);
   };
 
+  const refusal = refusalFor(
+    record.request.method,
+    record.request.path,
+    req.headers,
+    clientToken,
+  );
+  if (refusal) {
+    const answer = JSON.stringify({
+      error: { type: "gateway_error", message: refusal.message },
+    });
+    res.writeHead(refusal.status, { "content-type": "application/json" });
+    res.end(answer);
+    record.refused = true;
+    record.response = { status: refusal.status, headers: {}, body: answer };
+    finish();
+    return;
+  }
+
   const forwardBody = foldRequest(record, body);
 
   // The body is forwarded as one buffer, so send its exact length rather than
   // whatever framing the client used.
-  const headers = { ...req.headers };
+  const headers = withServerKey(req.headers, serverKey);
   delete headers["transfer-encoding"];
   headers["content-length"] = String(forwardBody.length);
 
@@ -254,18 +293,36 @@ function writeRecord(record: ExchangeRecord): void {
   const seconds = ((record.timings_ms.end ?? 0) / 1000).toFixed(1);
   const status = record.response?.status ?? "---";
   const folds = record.folded ? ` folded=${record.folded.join(",")}` : "";
+  const refused = record.refused ? " refused" : "";
   const error = record.error ? ` error: ${record.error}` : "";
   console.log(
     `${name.slice(0, 4)} ${requestClass} ${record.request.method} ` +
-      `${record.request.path} ${status} ${seconds}s${folds}${error}`,
+      `${record.request.path} ${status} ${seconds}s${refused}${folds}${error}`,
   );
 }
 
-// Local time as YYYYMMDD-HHMMSS, matching the llama-server log dirs.
+// llama-server's key, read once at startup. It only ever goes in the headers
+// of an upstream request, never in a record.
+function readServerKey(): string {
+  let key = "";
+  try {
+    key = readFileSync(keyFile, "utf8").trim();
+  } catch (err) {
+    console.error(`gateway: cannot read ${keyFile}: ${(err as Error).message}`);
+    process.exit(1);
+  }
+  if (key === "") {
+    console.error(`gateway: ${keyFile} is empty`);
+    process.exit(1);
+  }
+  return key;
+}
+
+// UTC as YYYYMMDD-HHMMSS, matching the llama-server log dirs.
 function timestamp(d: Date): string {
   const p = (n: number) => String(n).padStart(2, "0");
   return (
-    `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-` +
-    `${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`
+    `${d.getUTCFullYear()}${p(d.getUTCMonth() + 1)}${p(d.getUTCDate())}-` +
+    `${p(d.getUTCHours())}${p(d.getUTCMinutes())}${p(d.getUTCSeconds())}`
   );
 }
