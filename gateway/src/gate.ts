@@ -1,6 +1,6 @@
-// What the gateway lets through to llama-server. The agent holds a fixed
-// placeholder rather than the server's key, so this is what keeps a client to
-// the Messages API, and the gateway adds the real key only after it passes.
+// What the gateway lets through to llama-server. Clients hold a fixed
+// placeholder, not the server's key, so this keeps them to the Messages API;
+// the real key is added only after a request passes.
 import type { IncomingHttpHeaders } from "node:http";
 
 // The only requests Claude Code sends. Compared as whole strings, so nothing
@@ -12,10 +12,9 @@ const allowedPaths = new Set([
   "/v1/messages/count_tokens?beta=true",
 ]);
 
-// The names the gateway is reached by: from the agent, and on the Mac. A page
-// using DNS rebinding reaches the published port under its own domain, and
-// the browser sends that domain here, so this keeps websites out now that the
-// placeholder, which anyone can read, is all a request needs.
+// The names the gateway is reached by. A page using DNS rebinding reaches the
+// published port under its own domain, so this keeps websites out: the
+// placeholder is public.
 const allowedHostnames = new Set(["ltd-gateway", "127.0.0.1", "localhost"]);
 
 export type Refusal = { status: number; message: string };

@@ -1,28 +1,30 @@
 # gateway
 
-A logging proxy between Claude Code and `llama-server`: every request and response is on record.
+A logging proxy between Claude Code and `llama-server`: it forwards only what its gate allows, adds `llama-server`'s key, and records every request and response.
 
 ```
 Claude Code (Docker) ──► ltd-gateway:9930 (Docker) ──► llama-server 127.0.0.1:9931 (Mac)
 ```
 
-Responses stream through as they arrive. The gateway holds `llama-server`'s key and forwards only what its gate allows, unchanged except for the fold rule. No npm dependencies: Node 24 runs the TypeScript directly.
+Responses stream through as they arrive, and requests go unchanged except for the fold rule. No runtime npm dependencies.
 
 ## Run
 
-`docker compose up`, from the repo root, runs it in the foreground with one console line per request. Each start checks Docker Hub for a newer `node:24-trixie-slim`, so starting needs Docker Hub, as launching the agent does.
+`docker compose up`, from the repo root, runs it with one console line per request. Each start rebuilds the image, so it needs Docker Hub, and the npm registry when dependencies or the base image change.
 
-`GATEWAY_PORT` sets the port published on the Mac's loopback (default 9930), which the agent doesn't use. `UPSTREAM_PORT` sets `llama-server`'s port (default 9931). `GATEWAY_FOLD_SYSTEM=0` turns the fold rule off.
+`GATEWAY_PORT` sets the port published on `127.0.0.1` (default 9930); the agent doesn't use it. `UPSTREAM_PORT` sets `llama-server`'s port (default 9931). `GATEWAY_FOLD_SYSTEM=0` turns the fold rule off.
 
 ## The container
 
-`compose.yaml` runs the image as the non-root `node` user (uid 1000) with no capabilities, `no-new-privileges`, no setuid or setgid programs, a read-only root filesystem, and limits of 1 CPU, 1 GB and 256 processes. It mounts `logs/gateway/` read-write and the key file read-only, so this repo and `~/.config/ltd` have to be shared with Docker Desktop; if the key file is missing, the container doesn't start.
+The image holds only the compiled JavaScript and `package.json`. Its build stage installs the build tools from `pnpm-lock.yaml` and runs `pnpm build`; pnpm's store stays in Docker's build cache, so a reinstall downloads only what's new.
 
-`llama-server` stays on the Mac, since containers there can't use the Metal GPU. The gateway reaches it at `host.docker.internal`, which Docker Desktop routes to the Mac's `127.0.0.1`. It's on two networks: `ltd-bridge` for that route and its port, published on `127.0.0.1` only, and `ltd-internal`, the only network the agent is on.
+`compose.yaml` runs it as `node` (uid 1000) with no capabilities, `no-new-privileges`, a read-only root filesystem, and limits of 1 CPU, 1 GB and 256 processes. It mounts `logs/gateway/` read-write and the key file read-only, so this repo and `~/.config/ltd` must be shared with Docker Desktop. Without the key file the container doesn't start.
+
+`llama-server` runs on the Mac for the Metal GPU, and the gateway reaches it at `host.docker.internal`. The gateway is on `ltd-bridge`, for that route and its published port, and on `ltd-internal`, the agent's only network.
 
 ## The gate
 
-The agent holds a fixed placeholder, `ltd-sandbox-placeholder`, rather than `llama-server`'s key, which only this container has. `gate.ts` decides what goes upstream, in this order:
+The agent holds a fixed placeholder, `ltd-sandbox-placeholder`, instead of `llama-server`'s key. `src/gate.ts` checks, in order:
 
 | The request needs                                                                     | Otherwise |
 | ------------------------------------------------------------------------------------- | --------- |
@@ -30,21 +32,21 @@ The agent holds a fixed placeholder, `ltd-sandbox-placeholder`, rather than `lla
 | `POST` to `/v1/messages` or `/v1/messages/count_tokens`, with or without `?beta=true` | `404`     |
 | The placeholder, as `Authorization: Bearer <placeholder>` or `x-api-key`              | `401`     |
 
-A request that passes has its token replaced by the real key. Everything else, including `/slots` and `/health`, stays out of reach, and a token from elsewhere can't use the gateway. The placeholder isn't a secret, so the `Host` check is what keeps websites out: a page using DNS rebinding reaches the published port under its own domain, and the browser sends that domain here. A browser's cross-origin preflight is an `OPTIONS`, which gets `404`. The rebinding attack is reasoning, not a test; the unit tests send the `Host` such a page would.
+A request that passes gets the real key in place of the placeholder. Nothing else is reachable, `/slots` and `/health` included. The placeholder isn't secret, so the `Host` check is what keeps websites out: a page using DNS rebinding reaches the port under its own domain, which the browser sends as `Host`, and its cross-origin preflight, an `OPTIONS`, gets `404`. The unit tests send that `Host`; the attack itself is untested.
 
 Bodies aren't inspected: `llama-server` runs with `--offline` and no vision projector, so nothing in a body can make it fetch.
 
 ## The fold rule
 
-Claude Code doesn't recognize the model, so it sends some reminders, starting with the environment details on the first request, as `role: "system"` entries inside `messages`. Qwen's templates accept a system message only at the start, so `llama-server` answers `500` ("System message must be at the beginning") and Claude Code retries until it gives up.
+Claude Code doesn't recognize the model, so it sends some reminders, starting with the environment details, as `role: "system"` entries inside `messages`. Qwen's templates accept a system message only at the start, so `llama-server` answers `500` and Claude Code retries until it gives up.
 
-On `POST /v1/messages` and `/v1/messages/count_tokens`, `fold-system.ts` turns each such entry into a `role: "user"` message in the same position, wrapped in `<system-reminder>` tags unless it already is. Nothing moves, so earlier history renders the same on every request and the prompt cache stays valid. It doesn't append to the previous user message because `llama-server` renders a message's text before its tool results, which would put the reminder ahead of the output it followed.
+On both Messages paths, `src/fold-system.ts` turns each such entry into a `role: "user"` message in the same position, wrapped in `<system-reminder>` tags unless it already is. Nothing moves, so earlier history renders the same and the prompt cache stays valid. Appending to the previous user message instead would put the reminder ahead of that message's tool results, since `llama-server` renders text first.
 
 ## Logs
 
-Each run writes one JSON file per request to `logs/gateway/<timestamp>/`, named in UTC like `llama-server`'s and created with the first request. The startup line shows it as `/app/logs/gateway/<timestamp>`, its path in the container. Files are named `<seq>-<class>.json`, e.g. `0007-main.json`. The class is Claude Code's `x-claude-code-request-class` header (`main`, `subagent`, `compaction`, or `auxiliary` for side requests); requests without it get `none`.
+Each run writes one JSON file per request to `logs/gateway/<timestamp>/`, in UTC and created with the first request; the startup line shows its path in the container. Files are named `<seq>-<class>.json`, e.g. `0007-main.json`, after Claude Code's `x-claude-code-request-class` header (`main`, `subagent`, `compaction` or `auxiliary`), or `none`.
 
-Each file holds `seq`, `started_at`, `timings_ms`, `request` and `response`, as sent and as received. `folded` and `forwarded_body` appear when the fold rule changed the request, `refused` when the gate refused it, and `error` if the upstream was unreachable or the client left early.
+Each file holds `seq`, `started_at`, `timings_ms`, `request` and `response`, as sent and received. `folded` and `forwarded_body` appear when the fold rule changed the request, `refused` when the gate refused it, and `error` when the upstream was unreachable or the client left early.
 
 `authorization`, `x-api-key`, `proxy-authorization` and `cookie` are logged as `<redacted>`. Everything else is logged as sent, including your code and prompts, which is why `logs/` is gitignored. The console prints one line per request, e.g. `0007 main POST /v1/messages 200 1.8s folded=1`.
 
@@ -54,11 +56,14 @@ From the repo root, with [pnpm](https://pnpm.io/installation) installed:
 
 ```sh
 pnpm install --filter '!ltd-agent'
-pnpm check   # tsc, type check only
-pnpm test    # node --test
+pnpm check          # type check
+pnpm test
+pnpm lint
+pnpm format         # or pnpm format:check
+pnpm build          # compiles to dist/, as the image does
 ```
 
-`pnpm --filter ltd-gateway start` runs the gateway on the Mac without Docker. `GATEWAY_CLIENT_TOKEN` is required; the header of `server.ts` lists every variable.
+`pnpm --filter ltd-gateway start` runs it without Docker. It needs `GATEWAY_CLIENT_TOKEN`; `src/server.ts` lists every variable.
 
 ## Verify
 

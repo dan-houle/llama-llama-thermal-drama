@@ -1,18 +1,20 @@
-// The fold rule (README.md explains why): each role "system" entry inside
+// The fold rule (README.md explains why): each role "system" entry in
 // `messages` becomes a user message in the same position, wrapped in
-// <system-reminder> tags. Nothing moves, so earlier history renders identically
-// on every request and the prompt cache stays valid. Entries whose content is
-// neither text nor blocks are left as they are.
+// <system-reminder> tags. Nothing moves, so earlier history renders the same
+// on every request and the prompt cache stays valid.
 
-export type ContentBlock = { type: string; text?: string; [key: string]: unknown };
+export type ContentBlock = {
+  type: string;
+  text?: string;
+  [key: string]: unknown;
+};
 export type Message = {
   role: string;
   content?: string | ContentBlock[];
   [key: string]: unknown;
 };
 
-// True for an object with a string role. The gateway checks each entry of an
-// incoming body with this before folding.
+// True for an object with a string role.
 export function isMessage(value: unknown): value is Message {
   return (
     typeof value === "object" &&

@@ -9,7 +9,8 @@ services:
   gateway:
     # Rebuilt at every start, checking Docker Hub for a newer base image.
     build:
-      context: gateway
+      context: .
+      dockerfile: gateway/Dockerfile
       pull: true
     pull_policy: build
     image: ltd-gateway

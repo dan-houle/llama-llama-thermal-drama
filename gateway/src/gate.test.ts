@@ -111,7 +111,10 @@ test("answers 403 to any other host, as a rebinding page would send", () => {
 });
 
 test("answers 403 when there's no Host header", () => {
-  assert.equal(statusOf("/v1/messages", { authorization: `Bearer ${token}` }), 403);
+  assert.equal(
+    statusOf("/v1/messages", { authorization: `Bearer ${token}` }),
+    403,
+  );
 });
 
 test("checks the host first, then the path, then the token", () => {
@@ -140,5 +143,8 @@ test("sends only one credential when the client used x-api-key", () => {
 test("leaves the headers it was given unchanged, since they go in the log", () => {
   const client = { authorization: `Bearer ${token}`, "x-api-key": token };
   withServerKey(client, "server-key");
-  assert.deepEqual(client, { authorization: `Bearer ${token}`, "x-api-key": token });
+  assert.deepEqual(client, {
+    authorization: `Bearer ${token}`,
+    "x-api-key": token,
+  });
 });

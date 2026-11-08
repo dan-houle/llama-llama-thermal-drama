@@ -84,7 +84,7 @@ An alternative to the shared dir, as in Claude Code's dev container. Each projec
 
 ### Tests and CI for the boundary
 
-`gateway/gate.ts` has unit tests, but nothing checked in covers `server.ts`: that a refused request stops there, that the key reaches upstream and never a record, or that the compose network holds. There's no CI, so `pnpm check` and `pnpm test` only run by hand. Next step: a test that starts `server.ts` against a fake upstream, then CI for those commands. The network checks need Docker, so they stay in Verify for now.
+`gateway/src/gate.ts` has unit tests, but nothing checked in covers `server.ts`: that a refused request stops there, that the key reaches upstream and never a record, or that the compose network holds. There's no CI, so `pnpm check` and `pnpm test` only run by hand. Next step: a test that starts `server.ts` against a fake upstream, then CI for those commands. The network checks need Docker, so they stay in Verify for now.
 
 ### Per-project Node versions in the sandbox
 
@@ -97,9 +97,9 @@ Two designs came out of that:
 - **Baked versions.** The launcher reads the project's pin, including `volta.node`, and puts that version first on PATH. It needs no network and can fail loudly if the version isn't in the image. Four versions took the image from 1.05 GB to 1.72 GB.
 - **Download each session.** It needs `nodejs.org` on the allowlist and pnpm working through the egress proxy (untested). Images stay small and any version works.
 
-### TS dev tooling
+### TypeScript 7
 
-Better `tsconfig`, linting and a Prettier config for `gateway/`.
+`gateway/` uses TypeScript 6.0 because typescript-eslint supports only TypeScript below 6.1, as of 2026-11-08. Move it to 7 once typescript-eslint supports 7. oxlint, built on TypeScript 7's compiler, was the alternative to ESLint.
 
 ### `ltd` CLI
 

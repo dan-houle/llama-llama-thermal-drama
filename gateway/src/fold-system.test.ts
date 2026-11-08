@@ -49,7 +49,7 @@ test("keeps each entry in place, after assistant and tool-result turns", () => {
     ["user", "assistant", "user", "user", "user"],
   );
   assert.equal(
-    result.messages[3].content,
+    result.messages[3]?.content,
     "<system-reminder>\nfile changed\n</system-reminder>",
   );
   assert.deepEqual(result.messages.slice(0, 3), messages.slice(0, 3));
@@ -59,8 +59,8 @@ test("keeps each entry in place, after assistant and tool-result turns", () => {
 test("does not wrap a reminder twice", () => {
   const already = "<system-reminder>\nnote\n</system-reminder>";
   const result = foldSystemMessages([{ role: "system", content: already }]);
-  assert.equal(result.messages[0].content, already);
-  assert.equal(result.messages[0].role, "user");
+  assert.equal(result.messages[0]?.content, already);
+  assert.equal(result.messages[0]?.role, "user");
 });
 
 test("wraps block content without dropping any block", () => {
@@ -69,7 +69,7 @@ test("wraps block content without dropping any block", () => {
     { type: "text", text: "b", cache_control: { type: "ephemeral" } },
   ];
   const result = foldSystemMessages([{ role: "system", content: blocks }]);
-  assert.deepEqual(result.messages[0].content, [
+  assert.deepEqual(result.messages[0]?.content, [
     { type: "text", text: "<system-reminder>\n" },
     ...blocks,
     { type: "text", text: "\n</system-reminder>" },
@@ -98,7 +98,11 @@ test("earlier history folds identically as the conversation grows", () => {
 test("leaves a system entry without text or block content as it is", () => {
   const odd = { role: "system", content: 42 } as unknown as Message;
   const empty: Message = { role: "system" };
-  const result = foldSystemMessages([{ role: "user", content: "go" }, odd, empty]);
+  const result = foldSystemMessages([
+    { role: "user", content: "go" },
+    odd,
+    empty,
+  ]);
   assert.equal(result.messages[1], odd);
   assert.equal(result.messages[2], empty);
   assert.deepEqual(result.folded, []);
@@ -107,7 +111,15 @@ test("leaves a system entry without text or block content as it is", () => {
 test("isMessage accepts only objects with a string role", () => {
   assert.equal(isMessage({ role: "user", content: "hi" }), true);
   assert.equal(isMessage({ role: "system" }), true);
-  for (const bad of [null, undefined, "user", 1, [], { content: "x" }, { role: 1 }]) {
+  for (const bad of [
+    null,
+    undefined,
+    "user",
+    1,
+    [],
+    { content: "x" },
+    { role: 1 },
+  ]) {
     assert.equal(isMessage(bad), false, `accepted ${JSON.stringify(bad)}`);
   }
 });

@@ -1,10 +1,7 @@
-// Logging proxy between Claude Code and llama-server, and the only way to it
-// from the agent. Forwards what gate.ts allows, adding the server's key,
-// streams each response back as it arrives, and writes one JSON record per
-// request to logs/gateway/<run>/, refused ones included. One rewrite:
-// mid-conversation system messages become user messages (see fold-system.ts),
-// and the record says so.
-// Usage: docker compose up, or pnpm --filter ltd-gateway start without Docker
+// Logging proxy between Claude Code and llama-server. Forwards what gate.ts
+// allows with the server's key, streams each response back, and writes one
+// JSON record per request to logs/gateway/<run>/, refused ones included.
+// Mid-conversation system messages become user messages (fold-system.ts).
 //   GATEWAY_HOST         address to listen on (default 127.0.0.1)
 //   GATEWAY_PORT         port to listen on (default 9930)
 //   UPSTREAM_HOST        llama-server's host (default 127.0.0.1)
@@ -26,14 +23,15 @@ import { fileURLToPath } from "node:url";
 import { foldSystemMessages, isMessage } from "./fold-system.ts";
 import { refusalFor, withServerKey } from "./gate.ts";
 
-const listenHost = process.env.GATEWAY_HOST ?? "127.0.0.1";
-const listenPort = Number(process.env.GATEWAY_PORT ?? 9930);
-const upstreamHost = process.env.UPSTREAM_HOST ?? "127.0.0.1";
-const upstreamPort = Number(process.env.UPSTREAM_PORT ?? 9931);
-const foldEnabled = process.env.GATEWAY_FOLD_SYSTEM !== "0";
-const clientToken = process.env.GATEWAY_CLIENT_TOKEN ?? "";
+const listenHost = process.env["GATEWAY_HOST"] ?? "127.0.0.1";
+const listenPort = Number(process.env["GATEWAY_PORT"] ?? 9930);
+const upstreamHost = process.env["UPSTREAM_HOST"] ?? "127.0.0.1";
+const upstreamPort = Number(process.env["UPSTREAM_PORT"] ?? 9931);
+const foldEnabled = process.env["GATEWAY_FOLD_SYSTEM"] !== "0";
+const clientToken = process.env["GATEWAY_CLIENT_TOKEN"] ?? "";
 const keyFile =
-  process.env.GATEWAY_KEY_FILE ?? join(homedir(), ".config/ltd/llama-api-key");
+  process.env["GATEWAY_KEY_FILE"] ??
+  join(homedir(), ".config/ltd/llama-api-key");
 
 if (clientToken === "") {
   console.error("gateway: GATEWAY_CLIENT_TOKEN is not set");
@@ -41,7 +39,8 @@ if (clientToken === "") {
 }
 const serverKey = readServerKey();
 
-const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
+// The repo root, two levels up from this file.
+const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 // Created with the first record, so a gateway that served no requests leaves
 // nothing behind.
 const runDir = join(repoRoot, "logs", "gateway", timestamp(new Date()));
@@ -90,19 +89,25 @@ const server = createServer((req, res) => {
     } catch (err) {
       // One bad request must not take the gateway down: every session's
       // requests go through this process.
-      console.error(`gateway: request ${seq} failed: ${(err as Error).message}`);
+      console.error(
+        `gateway: request ${seq} failed: ${(err as Error).message}`,
+      );
       if (!res.headersSent) {
         res.writeHead(500, { "content-type": "application/json" });
       }
       res.end(
-        JSON.stringify({ error: { type: "gateway_error", message: "gateway failed" } }),
+        JSON.stringify({
+          error: { type: "gateway_error", message: "gateway failed" },
+        }),
       );
     }
   });
 });
 
 server.on("error", (err) => {
-  console.error(`gateway: cannot listen on ${listenHost}:${listenPort}: ${err.message}`);
+  console.error(
+    `gateway: cannot listen on ${listenHost}:${listenPort}: ${err.message}`,
+  );
   process.exit(1);
 });
 
@@ -181,7 +186,8 @@ function forward(
       res.writeHead(upRes.statusCode ?? 502, upRes.headers);
       const responseChunks: Buffer[] = [];
       upRes.on("data", (chunk: Buffer) => {
-        if (responseChunks.length === 0) record.timings_ms.first_byte = elapsed();
+        if (responseChunks.length === 0)
+          record.timings_ms.first_byte = elapsed();
         responseChunks.push(chunk);
         res.write(chunk);
       });
@@ -208,13 +214,15 @@ function forward(
       res.writeHead(502, { "content-type": "application/json" });
     }
     res.end(
-      JSON.stringify({ error: { type: "gateway_error", message: err.message } }),
+      JSON.stringify({
+        error: { type: "gateway_error", message: err.message },
+      }),
     );
     finish();
   });
 
-  // If the client goes away mid-response (e.g. you interrupt Claude Code),
-  // drop the upstream connection too, so llama-server stops generating.
+  // If the client leaves mid-response, drop the upstream connection too, so
+  // llama-server stops generating.
   res.on("close", () => {
     if (!res.writableFinished) {
       record.error = "client closed the connection before the response ended";
@@ -226,10 +234,10 @@ function forward(
   upstream.end(forwardBody);
 }
 
-// Applies the fold rule to Messages API requests (including count_tokens,
-// which renders the same template). Returns the body to forward: the
-// original bytes unless something was folded. A body whose `messages` isn't
-// an array of messages is forwarded as it is, for llama-server to reject.
+// Applies the fold rule to Messages requests, count_tokens included, and
+// returns the body to forward: the original bytes unless something was
+// folded. A body whose `messages` isn't a list of messages goes as it is, for
+// llama-server to reject.
 function foldRequest(record: ExchangeRecord, body: Buffer): Buffer {
   if (
     !foldEnabled ||
@@ -279,16 +287,19 @@ function writeRecord(record: ExchangeRecord): void {
     .replace(/[^a-z0-9-]/gi, "_")
     .slice(0, 40);
   const name = `${String(record.seq).padStart(4, "0")}-${requestClass}.json`;
-  // The write runs in the background, so a large record doesn't hold up the
-  // other slot's stream while it goes to disk. Serializing it still does.
+  // Written in the background, so a large record doesn't stall other
+  // streams. Serializing it still does.
   try {
     mkdirSync(runDir, { recursive: true });
     const text = JSON.stringify(record, null, 2) + "\n";
     writeFile(join(runDir, name), text, (err) => {
-      if (err) console.error(`gateway: could not write ${name}: ${err.message}`);
+      if (err)
+        console.error(`gateway: could not write ${name}: ${err.message}`);
     });
   } catch (err) {
-    console.error(`gateway: could not write ${name}: ${(err as Error).message}`);
+    console.error(
+      `gateway: could not write ${name}: ${(err as Error).message}`,
+    );
   }
   const seconds = ((record.timings_ms.end ?? 0) / 1000).toFixed(1);
   const status = record.response?.status ?? "---";
