@@ -4,7 +4,7 @@
 
 Ranked 2026-11-05 against `principles.md`. Details are in the items below, or in `egress-control.md` for the allowlist.
 
-1. **Egress allowlist.** Without it the agent can't install packages, so it can't do real work, and it's how web traffic gets logged. Settle open decision 3 in `egress-control.md` first, since it can change the choice of proxy.
+1. **Egress allowlist.** Without it the agent can't install packages, so it can't do real work, and it's how web traffic gets logged. The design is settled in `egress-control.md`.
 2. **48 GB server sizing** ("Server sizing"). A stated principle, and it needs no monitor data. Test it on a real 48 GB Mac.
 3. **Make gitignored writes visible** ("The agent can write files git doesn't show"). This blocks "Make bypass the default". Its `node_modules` volume needs installs in the container, so it follows the allowlist.
 4. **Log controls** ("Feature flag to turn logging off", "Script to prune old logs"). Opting out is a must in the principles, and following the allowlist lets the switch cover the egress proxy's logs.
@@ -16,7 +16,7 @@ Ranked 2026-11-05 against `principles.md`. Details are in the items below, or in
 10. **Cache and prompt work.** The open issues on tool-call rewrites, message order, compaction and checkpoints each cost seconds. Compaction matters more with the smaller slots of a 48 GB Mac.
 11. **Housekeeping** ("Follow Claude Code's stable tag", "Advisory checks", "Prompt tuning", "TS dev tooling").
 
-Later: TLS interception, a second enforcement layer, and the web search and fetch tools (`egress-control.md`).
+Later: a second enforcement layer, and the web search and fetch tools (`egress-control.md`).
 
 ## Open issues
 
@@ -76,7 +76,7 @@ The gateway buffers each request body whole with no limit, so a huge body hits t
 
 ### Make bypass the default
 
-The principles say to trust the sandbox rather than approve every tool call. The default is `acceptEdits` and bypass is opt-in (`agent/README.md`, "Run"), because approval prompts are still the human check on commands that run code. Change the default in `claude-local.sh` once priority 3 is done. That comes after the allowlist, so settle open decisions 2 and 3 in `egress-control.md` first, because bypass plus a route out removes the human check on what leaves.
+The principles say to trust the sandbox rather than approve every tool call. The default is `acceptEdits` and bypass is opt-in (`agent/README.md`, "Run"), because approval prompts are still the human check on commands that run code. Change the default in `claude-local.sh` once priority 3 is done. That comes after the allowlist, so decide the tripwire again first (`egress-control.md`, decision 2), because bypass plus a route out removes the human check on what leaves.
 
 ### Explore a named Docker volume per project for the config dir
 
@@ -95,11 +95,11 @@ Tested 2026-11-04 in Linux containers: neither mise nor pnpm's `node` shim reads
 Two designs came out of that:
 
 - **Baked versions.** The launcher reads the project's pin, including `volta.node`, and puts that version first on PATH. It needs no network and can fail loudly if the version isn't in the image. Four versions took the image from 1.05 GB to 1.72 GB.
-- **Download each session.** It needs `nodejs.org` on the allowlist and pnpm working through the egress proxy (untested). Images stay small and any version works.
+- **Download each session.** It needs `nodejs.org` on the allowlist. `pnpm add` worked through a test proxy on 2026-11-06, but a Node download through it is untested. Images stay small and any version works.
 
 ### TypeScript 7
 
-`gateway/` uses TypeScript 6.0 because typescript-eslint supports only TypeScript below 6.1, as of 2026-11-08. Move it to 7 once typescript-eslint supports 7. oxlint, built on TypeScript 7's compiler, was the alternative to ESLint.
+`gateway/` and `egress/` use TypeScript 6.0 because typescript-eslint supports only TypeScript below 6.1, as of 2026-11-08. Move both to 7 once it supports 7. oxlint, built on TypeScript 7's compiler, was the alternative to ESLint.
 
 ### `ltd` CLI
 
@@ -140,7 +140,7 @@ Not scoped yet. It includes the TODO in `agent/claude-local.sh` to add back Ente
 
 `logs/gateway/` and `logs/llama-server/<run>/prompts/` hold, in plaintext, every file the agent read and everything the model wrote. That's the point while debugging the cache, but not every session is for debugging.
 
-**Proposed:** `GATEWAY_LOG=full|meta|off` for the gateway, where `meta` drops the bodies and keeps the rest of the record, and `LOG_PROMPTS=0 model/serve.sh` to leave out `--log-prompts-dir`. `server.log` stays, since at the default level it holds timings and slot choices rather than text. Today's behavior stays the default, and header redaction is the same in every mode. The Verify sections in `agent/README.md`, `gateway/README.md` and `model/README.md` depend on full logs, so they must say so.
+**Proposed:** `GATEWAY_LOG=full|meta|off` for the gateway, where `meta` drops the bodies and keeps the rest of the record, `EGRESS_LOG` with the same values for the egress proxy, and `LOG_PROMPTS=0 model/serve.sh` to leave out `--log-prompts-dir`. `server.log` stays, since at the default level it holds timings and slot choices rather than text. Today's behavior stays the default, and header redaction is the same in every mode. The Verify sections in `agent/README.md`, `gateway/README.md` and `model/README.md` depend on full logs, so they must say so.
 
 ### Server sizing: slots, context length and quantization
 
