@@ -36,6 +36,12 @@ export class ForwardedRequest {
   // than whatever framing the client used.
   send(): void {
     const { request: sent, body, signal } = this.forwarding;
+    // A listener added to a signal already aborted never fires, so a request
+    // whose body arrived as the gateway stopped is cut here instead.
+    if (signal.aborted) {
+      this.cut("the gateway stopped before the request was sent");
+      return;
+    }
     const headers = forwardedHeaders(sent.headers, this.options.serverKey);
     headers["content-length"] = String(body.length);
     const outbound = request({
@@ -127,12 +133,17 @@ export class ForwardedRequest {
 
   // Ends the exchange early: answers 502 if the client has had nothing yet,
   // or cuts its response off, and drops the upstream request. Cleaning up can
-  // fire the other handlers, so only the first call does anything.
+  // fire the other handlers, so only the first call does anything. If even
+  // the 502 can't be written, the client's connection is dropped instead.
   private abandon(error: string, message: string): void {
     if (this.finished) return;
     const answered = this.res.headersSent;
     if (!answered) {
-      this.returned = Buffer.byteLength(sendError(this.res, 502, message));
+      try {
+        this.returned = Buffer.byteLength(sendError(this.res, 502, message));
+      } catch {
+        this.res.destroy();
+      }
     }
     this.finish(error, answered ? this.res.statusCode : 502);
     this.outbound?.destroy();

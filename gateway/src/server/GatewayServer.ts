@@ -28,6 +28,9 @@ export class GatewayServer {
   private readonly logger = getLogger(["gateway"]);
   // Aborted when the gateway stops, so open exchanges end with a record.
   private readonly stopping = new AbortController();
+  // Answers in progress, so close() can wait for the requests still reading
+  // their bodies to log that they were dropped.
+  private readonly answering = new Set<Promise<void>>();
   private lastSeq = 0;
 
   constructor(options: GatewayServerOptions) {
@@ -42,12 +45,17 @@ export class GatewayServer {
   }
 
   // Open exchanges end first, each logging that the gateway stopped, then
-  // every connection closes.
+  // every connection closes, and requests still reading their bodies log
+  // that they were dropped.
   async close(): Promise<void> {
+    // Listening before anything closes: with no connections open, the close
+    // event comes on the next tick, ahead of any await below.
+    const closed = once(this.server, "close");
     this.stopping.abort();
     this.server.close();
     this.server.closeAllConnections();
-    await once(this.server, "close");
+    await Promise.all(this.answering);
+    await closed;
   }
 
   private readonly onRequest = (
@@ -59,11 +67,13 @@ export class GatewayServer {
       startedAt: new Date(),
       started: performance.now(),
     };
-    void this.answer(req, res, arrival);
+    const answering = this.answer(req, res, arrival);
+    this.answering.add(answering);
+    void answering.finally(() => this.answering.delete(answering));
   };
 
   // The gate decides from the headers, so a refused request's body is never
-  // read, and the body limit refuses one that's too big once it has passed.
+  // kept, and the body limit refuses one that's too big once it has passed.
   private async answer(
     req: IncomingMessage,
     res: ServerResponse,
@@ -144,7 +154,7 @@ export class GatewayServer {
 
   // Answers a refusal and logs its record. The body wasn't kept, so the record
   // has none: received is its size when the limit refused it, and 0 when the
-  // gate did, since the body was never read.
+  // gate did, since it refused before the body was read.
   private refuse(
     res: ServerResponse,
     arrival: Arrival,

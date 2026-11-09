@@ -25,8 +25,9 @@ let url = "";
 let seq = 0;
 // Stands in for the gateway stopping: a test aborts it, then replaces it.
 let stopping = new AbortController();
-// Makes the gateway's next writeHead throw, as one rejecting a header would.
-let failRelay = false;
+// Makes the gateway's writeHead throw, as one rejecting a header would: once,
+// or every time.
+let failRelay: "never" | "once" | "always" = "never";
 // Makes the client's response emit an error once the request is on its way.
 let failClient = false;
 
@@ -39,10 +40,13 @@ async function forward(
   const chunks: Buffer[] = [];
   for await (const chunk of req) chunks.push(chunk as Buffer);
   const body = Buffer.concat(chunks);
-  if (failRelay) {
-    mock.method(res, "writeHead").mock.mockImplementationOnce(() => {
+  if (failRelay !== "never") {
+    const writeHead = mock.method(res, "writeHead").mock;
+    const throwing = (): never => {
       throw new Error("bad header");
-    });
+    };
+    if (failRelay === "once") writeHead.mockImplementationOnce(throwing);
+    else writeHead.mockImplementation(throwing);
   }
   new ForwardedRequest(
     {
@@ -180,7 +184,7 @@ test("answers 502 when llama-server can't be reached, and logs an error", async 
 });
 
 test("answers 502 when relaying the response throws, and logs an error", async () => {
-  failRelay = true;
+  failRelay = "once";
   try {
     const response = await fetch(url + "/v1/messages", {
       method: "POST",
@@ -196,7 +200,41 @@ test("answers 502 when relaying the response throws, and logs an error", async (
     assert.equal(summary.level, "error");
     assert.equal(summary.properties["status"], 502);
   } finally {
-    failRelay = false;
+    failRelay = "never";
+  }
+});
+
+test("drops the connection when even the 502 can't be written, instead of crashing", async () => {
+  failRelay = "always";
+  try {
+    await assert.rejects(
+      fetch(url + "/v1/messages", { method: "POST", body: "{}" }),
+    );
+    const record = await logs.recordFor(seq);
+    assert.equal(record.error, "gateway: bad header");
+    assert.equal(record.bytes.returned, 0);
+    assert.equal((await logs.summaryFor(seq)).properties["status"], 502);
+  } finally {
+    failRelay = "never";
+  }
+});
+
+test("cuts a request whose signal was aborted before it was sent", async () => {
+  stopping.abort();
+  try {
+    const reached = llama.requests.length;
+    await assert.rejects(
+      fetch(url + "/v1/messages", { method: "POST", body: "{}" }),
+    );
+    const record = await logs.recordFor(seq);
+    assert.equal(
+      record.error,
+      "the gateway stopped before the request was sent",
+    );
+    assert.equal((await logs.summaryFor(seq)).properties["status"], 499);
+    assert.equal(llama.requests.length, reached);
+  } finally {
+    stopping = new AbortController();
   }
 });
 

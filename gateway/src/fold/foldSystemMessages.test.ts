@@ -101,6 +101,17 @@ test("earlier history folds identically as the conversation grows", () => {
   assert.deepEqual(foldedNext.slice(0, foldedN.length), foldedN);
 });
 
+test("wraps a block whose text isn't a string, for llama-server to reject", () => {
+  const odd = { role: "system", content: [{ type: "text", text: 123 }] };
+  const result = foldSystemMessages([odd as unknown as Message]);
+  assert.deepEqual(result.folded, [0]);
+  assert.deepEqual(result.messages[0]?.content, [
+    { type: "text", text: "<system-reminder>\n" },
+    { type: "text", text: 123 },
+    { type: "text", text: "\n</system-reminder>" },
+  ]);
+});
+
 test("leaves a system entry without text or block content as it is", () => {
   const odd = { role: "system", content: 42 } as unknown as Message;
   const empty: Message = { role: "system" };

@@ -138,6 +138,7 @@ auth="Authorization: Bearer $(cat ~/.config/ltd/llama-api-key)"
 9. Speed, with the server stopped; each run takes several minutes. `pp` is prefill tokens/s, which dominates agent latency on a cache miss; `tg` is generation; `d` is context already loaded.
 
    ```sh
-   llama-bench -hf ggml-org/Qwen3.6-35B-A3B-GGUF:Q4_K_M -p 4096 -n 128 -d 0,32768 -r 2
-   llama-bench -hf ggml-org/Qwen3.8-27B-GGUF:Q4_K_M -p 4096 -n 128 -d 0,32768 -r 2
+   llama-bench --offline -hf ggml-org/Qwen3.6-35B-A3B-GGUF:Q4_K_M -p 4096 -n 128 -d 0,32768 -r 2
+   llama-bench --offline -hf ggml-org/Qwen3.8-27B-GGUF:Q4_K_M -p 4096 -n 128 -d 0,32768 -r 2
+   llama-bench --offline -hf ggml-org/Qwen3.8-Flash-Next-GGUF:IQ4_NL -p 4096 -n 128 -d 0,32768 -r 2
    ```

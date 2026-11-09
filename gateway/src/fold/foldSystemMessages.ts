@@ -40,7 +40,11 @@ function wrap(content: string | ContentBlock[]): string | ContentBlock[] {
     return `${openTag}\n${content}${newline}${closeTag}`;
   }
   const first = content[0];
-  if (first?.type === "text" && first.text?.trimStart().startsWith(openTag)) {
+  if (
+    first?.type === "text" &&
+    typeof first.text === "string" &&
+    first.text.trimStart().startsWith(openTag)
+  ) {
     return content;
   }
   return [

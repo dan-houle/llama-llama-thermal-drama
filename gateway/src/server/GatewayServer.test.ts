@@ -194,6 +194,25 @@ test("drops a request whose client leaves before sending its body, with a debug 
   );
 });
 
+test("logs a request still reading its body as dropped before close returns", async () => {
+  const closing = await new GatewayServerUnderTest(true).start();
+  const logged = logs.entries.length;
+  const req = request(closing.url + "/v1/messages", {
+    method: "POST",
+    headers: { "content-length": "100", "x-api-key": CLIENT_TOKEN },
+  });
+  req.on("error", ignore);
+  req.write("partial");
+  await sleep(50);
+  await closing.stop();
+  const entry = logs.entries.slice(logged).find((e) => e.level === "debug");
+  assert.match(
+    String(entry?.message.join("")),
+    /dropped: the gateway stopped before its body ended$/,
+  );
+  req.destroy();
+});
+
 test("aborts open exchanges' signal when it closes", async () => {
   const held = await new GatewayServerUnderTest(true).start();
   held.upstream.holding = true;
