@@ -4,8 +4,8 @@ Starts `llama-server` natively on the Mac (containers on macOS can't use the Met
 
 | Name                | Hugging Face file                         | Download | In memory | Use                                                                        |
 | ------------------- | ----------------------------------------- | -------- | --------- | -------------------------------------------------------------------------- |
-| `qwen3.8` (default) | `ggml-org/Qwen3.8-27B-GGUF:Q4_K_M`        | 19.0 GB  | ~26 GB    | Dense, slower, stronger at agent work                                      |
-| `qwen3.6`           | `ggml-org/Qwen3.6-35B-A3B-GGUF:Q4_K_M`    | 20.4 GB  | ~22 GB    | Fast MoE (~3B active per token)                                            |
+| `qwen3.6` (default) | `ggml-org/Qwen3.6-35B-A3B-GGUF:Q4_K_M`    | 20.4 GB  | ~22 GB    | Fast MoE (~3B active per token)                                            |
+| `qwen3.8`           | `ggml-org/Qwen3.8-27B-GGUF:Q4_K_M`        | 19.0 GB  | ~26 GB    | Dense, slower, stronger at agent work                                      |
 | `qwen3.8-flash`     | `ggml-org/Qwen3.8-Flash-Next-GGUF:IQ4_NL` | 102.0 GB | ~76 GB    | Flash-Next, 177B MoE; its 28.8 GB n-gram table is read from disk on demand |
 
 "In memory" is what a loaded model holds at the `serve.sh` settings, before any requests: weights, KV cache for the one slot of 131072 tokens and compute buffers, measured with `rss` on 2026-11-06. A session adds more in CPU memory, which looks like context checkpoints: ~2 GB on `qwen3.6` after 15 requests, and ~2 GB on `qwen3.8` after 3 requests and still growing. `qwen3.8-flash` reached ~85 GB in a 25-request session, partly n-gram rows that macOS can drop again. The RAM prompt cache adds up to 8 GB once another session takes over the slot, including a new session started after the last one ended. That puts the worst case at an estimated ~38 GB for `qwen3.8` and ~32 GB for `qwen3.6`, not yet measured. Files come from `ggml-org`, the llama.cpp project's own org, to keep the supply chain short. `qwen3.8` and `qwen3.6` both run at Q4_K_M, the baseline for everyday use.
@@ -72,15 +72,15 @@ Memory was read 75 s after the last request, with the GPU still holding the mode
 The [root README](../README.md#setup) creates the API key at `~/.config/ltd/llama-api-key`, which the server requires, and downloads the default model. Download the others only if you'll use them:
 
 ```sh
-llama download -hf ggml-org/Qwen3.6-35B-A3B-GGUF:Q4_K_M --no-mmproj
+llama download -hf ggml-org/Qwen3.8-27B-GGUF:Q4_K_M --no-mmproj
 llama download -hf ggml-org/Qwen3.8-Flash-Next-GGUF:IQ4_NL --no-mmproj
 ```
 
 ## Run
 
 ```sh
-model/serve.sh            # qwen3.8
-model/serve.sh qwen3.6
+model/serve.sh            # qwen3.6
+model/serve.sh qwen3.8
 ```
 
 Extra arguments go to `llama-server`, e.g. `model/serve.sh qwen3.8 --verbose`. `PORT` changes the port from 9931; set the gateway's `UPSTREAM_PORT` to match. Each run logs to `logs/llama-server/<timestamp>-<model>/`: `version.txt`, `server.log`, and `prompts/` with each request's fully rendered prompt.

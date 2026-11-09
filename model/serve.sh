@@ -14,7 +14,7 @@ set -euo pipefail
 # matching the gateway.
 export TZ=UTC
 
-model="qwen3.8"
+model="qwen3.6"
 if [[ $# -gt 0 && "$1" != -* ]]; then
   model="$1"
   shift
@@ -32,7 +32,7 @@ fi
 # full-attention layer, and only the full-attention layers keep a KV cache.
 case "$model" in
   qwen3.6)
-    # 35B MoE, ~3B active per token: fast, for iterating. KV ~20 KiB/token.
+    # 35B MoE, ~3B active per token: fast, the default. KV ~20 KiB/token.
     model_args=(-hf ggml-org/Qwen3.6-35B-A3B-GGUF:Q4_K_M)
     ;;
   qwen3.8)
