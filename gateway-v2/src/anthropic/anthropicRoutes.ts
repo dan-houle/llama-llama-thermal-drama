@@ -3,9 +3,9 @@ import {
   TypeBoxValidatorCompiler,
   type FastifyPluginAsyncTypebox,
 } from "@fastify/type-provider-typebox";
-import { ClaudeCodeCountTokensBody } from "./schemas/claudeCode/ClaudeCodeCountTokensBody.ts";
+import { MessageCountTokensParamsSchema } from "./schemas/claudeCode/ClaudeCodeCountTokensBody.ts";
 import { MessageCreateParamsSchema } from "./schemas/claudeCode/MessageCreateParams.ts";
-import { MessageCreateQuerySchema } from "./schemas/MessageCreateQuery.ts";
+import { MessageBaseQuerySchema } from "./schemas/MessageCreateQuery.ts";
 
 // The Anthropic API's routes, taking only what Claude Code sends. buildApp
 // registers them under /anthropic.
@@ -15,7 +15,7 @@ export const anthropicRoutes: FastifyPluginAsyncTypebox = async (app) => {
     "/v1/messages",
     {
       schema: {
-        querystring: MessageCreateQuerySchema,
+        querystring: MessageBaseQuerySchema,
         body: MessageCreateParamsSchema,
       },
     },
@@ -25,8 +25,8 @@ export const anthropicRoutes: FastifyPluginAsyncTypebox = async (app) => {
     "/v1/messages/count_tokens",
     {
       schema: {
-        querystring: MessageCreateQuerySchema,
-        body: ClaudeCodeCountTokensBody,
+        querystring: MessageBaseQuerySchema,
+        body: MessageCountTokensParamsSchema,
       },
     },
     echoBody,
