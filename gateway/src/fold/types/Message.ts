@@ -1,7 +1,7 @@
 import type { ContentBlock } from "./ContentBlock.ts";
 
 export type Message = {
-  role: string;
-  content?: string | ContentBlock[];
-  [key: string]: unknown;
+  readonly role: string;
+  readonly content?: string | ContentBlock[];
+  readonly [key: string]: unknown;
 };

@@ -67,7 +67,11 @@ export class MockLlamaServer {
       res.on("close", this.onResponseClose);
       return;
     }
-    res.writeHead(200, { "content-type": "application/json" });
+    // proxy-connection is hop-by-hop: the gateway mustn't pass it on.
+    res.writeHead(200, {
+      "content-type": "application/json",
+      "proxy-connection": "keep-alive",
+    });
     if (this.mode === "answer") {
       res.end('{"ok":true}');
       return;

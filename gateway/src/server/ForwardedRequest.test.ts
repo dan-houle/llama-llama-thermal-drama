@@ -12,23 +12,23 @@ import {
 import type { AddressInfo } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
 import { LogCapture } from "../log/configureLogging.mock.ts";
-import type { ExchangeRecord } from "../log/types/ExchangeRecord.ts";
+import { requestRecord } from "../log/requestRecord.ts";
 import { ForwardedRequest } from "./ForwardedRequest.ts";
 import { MockLlamaServer } from "./LlamaServer.mock.ts";
-import type { LlamaUpstreamOptions } from "./types/LlamaUpstreamOptions.ts";
 
 const llama = new MockLlamaServer();
 const logs = new LogCapture();
-const options: LlamaUpstreamOptions = {
-  host: "127.0.0.1",
-  port: 0,
-  serverKey: "server-key",
-};
+// Changed by the tests, so not typed as the read-only options.
+const options = { host: "127.0.0.1", port: 0, serverKey: "server-key" };
 const gateway = createServer(forward);
 let url = "";
 let seq = 0;
+// Stands in for the gateway stopping: a test aborts it, then replaces it.
+let stopping = new AbortController();
 // Makes the gateway's next writeHead throw, as one rejecting a header would.
 let failRelay = false;
+// Makes the client's response emit an error once the request is on its way.
+let failClient = false;
 
 function ignore(): void {}
 
@@ -39,31 +39,36 @@ async function forward(
   const chunks: Buffer[] = [];
   for await (const chunk of req) chunks.push(chunk as Buffer);
   const body = Buffer.concat(chunks);
-  const record: ExchangeRecord = {
-    seq: ++seq,
-    started_at: new Date().toISOString(),
-    timings_ms: {},
-    bytes: { received: body.length, forwarded: 0, returned: 0 },
-    request: {
-      method: req.method ?? "",
-      path: req.url ?? "",
-      headers: {},
-      body: null,
-    },
-  };
   if (failRelay) {
     mock.method(res, "writeHead").mock.mockImplementationOnce(() => {
       throw new Error("bad header");
     });
   }
-  const forwarding = {
-    res,
-    record,
-    started: performance.now(),
-    headers: req.headers,
-    body,
-  };
-  new ForwardedRequest(forwarding, options).send();
+  new ForwardedRequest(
+    {
+      res,
+      arrival: {
+        seq: ++seq,
+        startedAt: new Date(),
+        started: performance.now(),
+      },
+      request: requestRecord(
+        req.method ?? "",
+        req.url ?? "",
+        req.headers,
+        body,
+      ),
+      received: body.length,
+      fold: null,
+      body,
+      signal: stopping.signal,
+    },
+    options,
+  ).send();
+  if (failClient) {
+    await sleep(20);
+    res.emit("error", new Error("boom"));
+  }
 }
 
 before(async () => {
@@ -81,13 +86,16 @@ after(async () => {
   await logs.stop();
 });
 
-test("sends the request with the server's key and the body's exact length", async () => {
+test("sends the request with the server's key, its own Host and framing, and no hop-by-hop headers", async () => {
   // No content-length, so the client sends the body chunked.
   const req = request(url + "/v1/messages?beta=true", {
     method: "POST",
     headers: {
       "x-api-key": "client-token",
       "content-type": "application/json",
+      "proxy-connection": "keep-alive",
+      connection: "x-hop",
+      "x-hop": "1",
     },
   });
   req.write('{"a":');
@@ -101,23 +109,31 @@ test("sends the request with the server's key and the body's exact length", asyn
   assert.equal(sent.body, '{"a":1}');
   assert.equal(sent.headers.authorization, "Bearer server-key");
   assert.equal(sent.headers["x-api-key"], undefined);
+  assert.equal(sent.headers.host, `127.0.0.1:${options.port}`);
   assert.equal(sent.headers["content-length"], "7");
   assert.equal(sent.headers["transfer-encoding"], undefined);
+  assert.equal(sent.headers["proxy-connection"], undefined);
+  assert.equal(sent.headers["x-hop"], undefined);
+  assert.equal(sent.headers["content-type"], "application/json");
   const record = await logs.recordFor(seq);
   assert.ok(!JSON.stringify(record).includes(options.serverKey));
 });
 
-test("streams the response back and logs it at info", async () => {
+test("streams the response back without its hop-by-hop headers, and logs it at info", async () => {
   const response = await fetch(url + "/v1/messages", {
     method: "POST",
     body: "{}",
   });
   assert.equal(response.status, 200);
+  assert.equal(response.headers.get("content-type"), "application/json");
+  assert.equal(response.headers.get("proxy-connection"), null);
   assert.equal(await response.text(), '{"ok":true}');
   const record = await logs.recordFor(seq);
   assert.equal(record.response?.status, 200);
   assert.equal(record.response?.body, '{"ok":true}');
+  // As received, hop-by-hop headers included.
   assert.equal(record.response?.headers["content-type"], "application/json");
+  assert.equal(record.response?.headers["proxy-connection"], "keep-alive");
   for (const timing of ["headers", "first_byte", "end"] as const) {
     assert.equal(typeof record.timings_ms[timing], "number", timing);
   }
@@ -174,6 +190,8 @@ test("answers 502 when relaying the response throws, and logs an error", async (
     assert.match(await response.text(), /gateway failed/);
     const record = await logs.recordFor(seq);
     assert.equal(record.error, "gateway: bad header");
+    // What llama-server sent, though the client was answered 502.
+    assert.equal(record.response?.status, 200);
     const summary = await logs.summaryFor(seq);
     assert.equal(summary.level, "error");
     assert.equal(summary.properties["status"], 502);
@@ -194,8 +212,9 @@ test(
       await once(req, "response");
       req.destroy();
       const record = await logs.recordFor(seq);
-      assert.match(record.error ?? "", /^client closed/);
+      assert.match(record.error ?? "", /^the client closed/);
       assert.equal(record.bytes.returned, 1); // the one chunk sent
+      assert.equal(record.response?.body, "{"); // as far as it got
       assert.equal((await logs.summaryFor(seq)).level, "error");
       await sleep(100);
       assert.equal(llama.closedEarly, closedEarly + 1);
@@ -221,7 +240,7 @@ test(
       const summary = await logs.summaryFor(seq);
       assert.equal(summary.level, "error");
       assert.equal(summary.properties["status"], 499);
-      assert.match(String(summary.properties["error"]), /^client closed/);
+      assert.match(String(summary.properties["error"]), /^the client closed/);
       await sleep(100);
       assert.equal(llama.closedEarly, closedEarly + 1);
     } finally {
@@ -243,8 +262,59 @@ test(
       await assert.rejects(once(response, "end"), { code: "ECONNRESET" });
       const record = await logs.recordFor(seq);
       assert.match(record.error ?? "", /^upstream response: /);
+      assert.equal(record.response?.body, "{");
       assert.equal((await logs.summaryFor(seq)).level, "error");
     } finally {
+      llama.mode = "answer";
+    }
+  },
+);
+
+test(
+  "ends the exchange with a record when the gateway stops",
+  { timeout: 5000 },
+  async () => {
+    llama.mode = "hold";
+    try {
+      const closedEarly = llama.closedEarly;
+      const req = request(url + "/v1/messages", { method: "POST" });
+      req.end("{}");
+      const [response] = (await once(req, "response")) as [IncomingMessage];
+      response.resume();
+      stopping.abort();
+      await assert.rejects(once(response, "end"), { code: "ECONNRESET" });
+      const record = await logs.recordFor(seq);
+      assert.equal(
+        record.error,
+        "the gateway stopped before the response ended",
+      );
+      assert.equal((await logs.summaryFor(seq)).properties["status"], 200);
+      await sleep(100);
+      assert.equal(llama.closedEarly, closedEarly + 1);
+    } finally {
+      stopping = new AbortController();
+      llama.mode = "answer";
+    }
+  },
+);
+
+test(
+  "ends the exchange with a record when the client's response errors, instead of crashing",
+  { timeout: 5000 },
+  async () => {
+    llama.mode = "hold";
+    failClient = true;
+    try {
+      const closedEarly = llama.closedEarly;
+      const req = request(url + "/v1/messages", { method: "POST" });
+      req.on("error", ignore);
+      req.end("{}");
+      const record = await logs.recordFor(seq + 1);
+      assert.equal(record.error, "client connection: boom");
+      await sleep(100);
+      assert.equal(llama.closedEarly, closedEarly + 1);
+    } finally {
+      failClient = false;
       llama.mode = "answer";
     }
   },

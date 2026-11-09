@@ -3,12 +3,17 @@
 // own suites cover their rules.
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
-import { request } from "node:http";
+import { once } from "node:events";
+import { request, type IncomingMessage } from "node:http";
 import { setTimeout as sleep } from "node:timers/promises";
 import { foldRequestBody } from "../fold/foldRequestBody.ts";
 import { LogCapture } from "../log/configureLogging.mock.ts";
 import type { ExchangeRecord } from "../log/types/ExchangeRecord.ts";
-import { CLIENT_TOKEN, GatewayServerUnderTest } from "./GatewayServer.mock.ts";
+import {
+  CLIENT_TOKEN,
+  GatewayServerUnderTest,
+  MAX_BODY_BYTES,
+} from "./GatewayServer.mock.ts";
 
 const folding = new GatewayServerUnderTest(true);
 const plain = new GatewayServerUnderTest(false);
@@ -52,31 +57,33 @@ async function post(
 
 function ignore(): void {}
 
-test("hands an allowed request to its upstream, recorded as it arrived", async () => {
+test("hands an allowed request to its upstream, as it arrived", async () => {
   const body = JSON.stringify({ messages: [{ role: "user", content: "go" }] });
   const path = "/v1/messages?beta=true";
   assert.equal(
     (await post(folding, CLIENT_TOKEN, body, path)).text,
     "forwarded",
   );
-  const { headers, body: forwarded, record } = folding.upstream.last();
-  assert.equal(headers["x-api-key"], CLIENT_TOKEN);
-  assert.equal(forwarded.toString(), body);
-  assert.equal(record.request.method, "POST");
-  assert.equal(record.request.path, path);
+  const forwarding = folding.upstream.last();
+  assert.equal(forwarding.body.toString(), body);
+  assert.equal(forwarding.received, body.length);
+  assert.equal(forwarding.fold, null);
+  assert.equal(forwarding.request.method, "POST");
+  assert.equal(forwarding.request.path, path);
   // As received: the log redacts it when it writes the record.
-  assert.equal(record.request.headers["x-api-key"], CLIENT_TOKEN);
-  assert.deepEqual(record.request.body, JSON.parse(body));
+  assert.equal(forwarding.request.headers["x-api-key"], CLIENT_TOKEN);
+  assert.deepEqual(forwarding.request.body, JSON.parse(body));
+  assert.equal(forwarding.signal.aborted, false);
 });
 
 test("numbers requests in order", async () => {
   await post(folding, CLIENT_TOKEN, "{}");
-  const first = folding.upstream.last().record.seq;
+  const first = folding.upstream.last().arrival.seq;
   await post(folding, CLIENT_TOKEN, "{}");
-  assert.equal(folding.upstream.last().record.seq, first + 1);
+  assert.equal(folding.upstream.last().arrival.seq, first + 1);
 });
 
-test("refuses what the gate refuses, without forwarding it", async () => {
+test("refuses what the gate refuses, without forwarding or reading it", async () => {
   const forwarded = folding.upstream.forwardings.length;
   const logged = logs.entries.length;
   const { status, text } = await post(folding, "wrong", "{}");
@@ -91,30 +98,62 @@ test("refuses what the gate refuses, without forwarding it", async () => {
   assert.equal(whole?.level, "debug");
   assert.equal(
     whole?.message.join(""),
-    `request ${String(whole?.properties["seq"])}: received 2 bytes, ` +
+    `request ${String(whole?.properties["seq"])}: received 0 bytes, ` +
       `forwarded 0, returned ${Buffer.byteLength(text)}`,
   );
   const record = whole?.properties as ExchangeRecord | undefined;
   assert.equal(record?.refused, true);
+  assert.equal(record && "body" in record.request, false);
   assert.deepEqual(record?.response, { status: 401, headers: {}, body: text });
   assert.equal(typeof record?.timings_ms.end, "number");
+});
+
+test("refuses from the headers, before the body has arrived", async () => {
+  const req = request(folding.url + "/v1/messages", {
+    method: "POST",
+    headers: { "content-length": "100", "x-api-key": "wrong" },
+  });
+  req.on("error", ignore);
+  req.write("partial");
+  const [response] = (await once(req, "response")) as [IncomingMessage];
+  assert.equal(response.statusCode, 401);
+  response.resume();
+  req.destroy();
+});
+
+test("answers 413 to a body over the limit, and logs it as refused", async () => {
+  const forwarded = folding.upstream.forwardings.length;
+  const logged = logs.entries.length;
+  const body = "x".repeat(MAX_BODY_BYTES + 1);
+  const { status, text } = await post(folding, CLIENT_TOKEN, body);
+  assert.equal(status, 413);
+  assert.match(text, /request body over \d+(\.\d+)? MiB/);
+  assert.equal(folding.upstream.forwardings.length, forwarded);
+  const [summary, whole] = logs.entries.slice(logged);
+  assert.equal(summary?.level, "warning");
+  assert.match(String(summary?.message.join("")), / 413 refused$/);
+  const record = whole?.properties as ExchangeRecord | undefined;
+  assert.equal(record?.refused, true);
+  assert.equal(record?.bytes.received, body.length);
+  assert.equal(record && "body" in record.request, false);
+  // The connection is still good: the whole body was read.
+  assert.equal((await post(folding, CLIENT_TOKEN, "{}")).text, "forwarded");
 });
 
 test("forwards the body with the fold rule applied when it's on", async () => {
   await post(folding, CLIENT_TOKEN, JSON.stringify(messages));
   const expected = foldRequestBody("POST", "/v1/messages", messages);
-  const { body, record } = folding.upstream.last();
+  const { body, fold } = folding.upstream.last();
   assert.deepEqual(JSON.parse(body.toString()), expected?.body);
-  assert.deepEqual(record.folded, expected?.folded);
-  assert.deepEqual(record.forwarded_body, expected?.body);
+  assert.deepEqual(fold, expected);
 });
 
 test("forwards the body unchanged when the fold rule is off", async () => {
   const body = JSON.stringify(messages);
   await post(plain, CLIENT_TOKEN, body);
-  const { body: forwarded, record } = plain.upstream.last();
-  assert.equal(forwarded.toString(), body);
-  assert.equal(record.folded, undefined);
+  const forwarding = plain.upstream.last();
+  assert.equal(forwarding.body.toString(), body);
+  assert.equal(forwarding.fold, null);
 });
 
 test("answers 500 when handling a request fails, and logs why", async () => {
@@ -133,18 +172,35 @@ test("answers 500 when handling a request fails, and logs why", async () => {
   }
 });
 
-test("drops a request whose client leaves before sending its body", async () => {
+test("drops a request whose client leaves before sending its body, with a debug line", async () => {
   const forwarded = folding.upstream.forwardings.length;
   const logged = logs.entries.length;
   const req = request(folding.url + "/v1/messages", {
     method: "POST",
-    headers: { "content-length": "100" },
+    headers: { "content-length": "100", "x-api-key": CLIENT_TOKEN },
   });
   req.on("error", ignore);
   req.write("partial");
   await sleep(50);
   req.destroy();
-  await sleep(100);
+  while (logs.entries.length === logged) await sleep(10);
   assert.equal(folding.upstream.forwardings.length, forwarded);
-  assert.equal(logs.entries.length, logged);
+  const [entry, ...rest] = logs.entries.slice(logged);
+  assert.equal(rest.length, 0);
+  assert.equal(entry?.level, "debug");
+  assert.match(
+    String(entry?.message.join("")),
+    /^request \d+: POST \/v1\/messages dropped: the client left before its body ended$/,
+  );
+});
+
+test("aborts open exchanges' signal when it closes", async () => {
+  const held = await new GatewayServerUnderTest(true).start();
+  held.upstream.holding = true;
+  const pending = post(held, CLIENT_TOKEN, "{}");
+  pending.catch(ignore);
+  while (held.upstream.forwardings.length === 0) await sleep(10);
+  await held.stop();
+  assert.equal(held.upstream.last().signal.aborted, true);
+  await assert.rejects(pending);
 });

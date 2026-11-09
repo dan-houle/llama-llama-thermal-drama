@@ -6,6 +6,7 @@ import { readConfig } from "./config/readConfig.ts";
 import { readServerKey } from "./config/readServerKey.ts";
 import type { Config } from "./config/types/Config.ts";
 import { configureLogging } from "./log/configureLogging.ts";
+import { errorMessage } from "./log/errorMessage.ts";
 import { GatewayServer } from "./server/GatewayServer.ts";
 import { LlamaUpstream } from "./server/LlamaUpstream.ts";
 
@@ -22,13 +23,9 @@ try {
     level: config.logLevel,
   });
 } catch (err) {
-  console.error(`gateway: ${(err as Error).message}`);
+  console.error(`gateway: ${errorMessage(err)}`);
   process.exit(1);
 }
-// Before anything is logged, so a stop at any point after this flushes.
-process.once("SIGTERM", shutdown);
-process.once("SIGINT", shutdown);
-
 const logger = getLogger(["gateway"]);
 const upstream = new LlamaUpstream({
   host: config.upstreamHost,
@@ -38,8 +35,12 @@ const upstream = new LlamaUpstream({
 const server = new GatewayServer({
   clientToken: config.clientToken,
   fold: config.fold,
+  maxBodyBytes: config.maxBodyMegabytes * 1024 * 1024,
   upstream,
 });
+// Before anything is logged, so a stop at any point after this flushes.
+process.once("SIGTERM", shutdown);
+process.once("SIGINT", shutdown);
 
 const listen = `${config.listenHost}:${config.listenPort}`;
 try {
@@ -47,7 +48,7 @@ try {
 } catch (err) {
   logger.fatal("cannot listen on {listen}: {error}", {
     listen,
-    error: (err as Error).message,
+    error: errorMessage(err),
   });
   await dispose();
   process.exit(1);
@@ -63,8 +64,11 @@ logger.info(
   },
 );
 
-// Flushes the log first, so stopping the gateway loses no record.
+// Ends open exchanges, each logging that the gateway stopped, then flushes
+// the log, so stopping loses no record.
 async function shutdown(): Promise<void> {
+  logger.info("stopping");
+  await server.close();
   await dispose();
   process.exit(0);
 }

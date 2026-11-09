@@ -1,5 +1,5 @@
-// The gateway's HTTP server. It numbers each request, reads its body whole,
-// and refuses it or hands it to its upstream.
+// The gateway's HTTP server. It numbers each request, refuses it from its
+// headers or reads its body, and hands what's left to its upstream.
 import { once } from "node:events";
 import {
   createServer,
@@ -11,16 +11,23 @@ import type { AddressInfo } from "node:net";
 import { getLogger } from "@logtape/logtape";
 import { foldRequestBody } from "../fold/foldRequestBody.ts";
 import { refusalFor } from "../gate/refusalFor.ts";
-import { arrivalRecord } from "../log/arrivalRecord.ts";
-import { requestSummary } from "../log/requestSummary.ts";
-import type { ExchangeRecord } from "../log/types/ExchangeRecord.ts";
+import type { Refusal } from "../gate/types/Refusal.ts";
+import { errorMessage } from "../log/errorMessage.ts";
+import { logExchange } from "../log/logExchange.ts";
+import { requestRecord } from "../log/requestRecord.ts";
+import type { RequestRecord } from "../log/types/RequestRecord.ts";
+import { readBody } from "./readBody.ts";
 import { sendError } from "./sendError.ts";
+import type { Arrival } from "./types/Arrival.ts";
+import type { BodyRead } from "./types/BodyRead.ts";
 import type { GatewayServerOptions } from "./types/GatewayServerOptions.ts";
 
 export class GatewayServer {
   private readonly options: GatewayServerOptions;
   private readonly server: Server;
   private readonly logger = getLogger(["gateway"]);
+  // Aborted when the gateway stops, so open exchanges end with a record.
+  private readonly stopping = new AbortController();
   private lastSeq = 0;
 
   constructor(options: GatewayServerOptions) {
@@ -34,9 +41,12 @@ export class GatewayServer {
     return this.server.address() as AddressInfo;
   }
 
+  // Open exchanges end first, each logging that the gateway stopped, then
+  // every connection closes.
   async close(): Promise<void> {
-    this.server.closeAllConnections();
+    this.stopping.abort();
     this.server.close();
+    this.server.closeAllConnections();
     await once(this.server, "close");
   }
 
@@ -44,99 +54,116 @@ export class GatewayServer {
     req: IncomingMessage,
     res: ServerResponse,
   ): void => {
-    void this.answer(req, res, ++this.lastSeq, new Date());
+    const arrival: Arrival = {
+      seq: ++this.lastSeq,
+      startedAt: new Date(),
+      started: performance.now(),
+    };
+    void this.answer(req, res, arrival);
   };
 
+  // The gate decides from the headers, so a refused request's body is never
+  // read, and the body limit refuses one that's too big once it has passed.
   private async answer(
     req: IncomingMessage,
     res: ServerResponse,
-    seq: number,
-    startedAt: Date,
+    arrival: Arrival,
   ): Promise<void> {
-    let body: Buffer;
+    const method = req.method ?? "GET";
+    const path = req.url ?? "/";
     try {
-      body = await this.readBody(req);
-    } catch {
-      return; // the client left before sending the whole body
-    }
-    try {
-      const record = arrivalRecord(
-        seq,
-        startedAt,
-        {
-          method: req.method ?? "GET",
-          path: req.url ?? "/",
-          headers: req.headers,
-        },
-        body,
+      const refusal = refusalFor(
+        method,
+        path,
+        req.headers,
+        this.options.clientToken,
       );
-      this.decide(req, res, record, body);
+      if (refusal) {
+        this.refuse(
+          res,
+          arrival,
+          requestRecord(method, path, req.headers),
+          refusal,
+          0,
+        );
+        return;
+      }
+      let read: BodyRead;
+      try {
+        read = await readBody(req, this.options.maxBodyBytes);
+      } catch {
+        this.logger.debug(
+          "request {seq}: {method} {path} dropped: {reason} before its body ended",
+          {
+            seq: arrival.seq,
+            method,
+            path,
+            reason: this.stopping.signal.aborted
+              ? "the gateway stopped"
+              : "the client left",
+          },
+        );
+        return;
+      }
+      if (read.body === null) {
+        const megabytes = this.options.maxBodyBytes / (1024 * 1024);
+        this.refuse(
+          res,
+          arrival,
+          requestRecord(method, path, req.headers),
+          { status: 413, message: `request body over ${megabytes} MiB` },
+          read.received,
+        );
+        return;
+      }
+      const request = requestRecord(method, path, req.headers, read.body);
+      const fold = this.options.fold
+        ? foldRequestBody(method, path, request.body)
+        : null;
+      this.options.upstream.forward({
+        res,
+        arrival,
+        request,
+        received: read.received,
+        fold,
+        body:
+          fold === null ? read.body : Buffer.from(JSON.stringify(fold.body)),
+        signal: this.stopping.signal,
+      });
     } catch (err) {
       // One bad request mustn't take down the gateway, which every session
       // goes through.
       this.logger.error("request {seq}: gateway error: {error}", {
-        seq,
-        error: (err as Error).message,
+        seq: arrival.seq,
+        error: errorMessage(err),
       });
       if (res.headersSent) res.destroy();
       else sendError(res, 500, "gateway failed");
     }
   }
 
-  private decide(
-    req: IncomingMessage,
+  // Answers a refusal and logs its record. The body wasn't kept, so the record
+  // has none: received is its size when the limit refused it, and 0 when the
+  // gate did, since the body was never read.
+  private refuse(
     res: ServerResponse,
-    record: ExchangeRecord,
-    body: Buffer,
+    arrival: Arrival,
+    request: RequestRecord,
+    refusal: Refusal,
+    received: number,
   ): void {
-    const started = performance.now();
-    const { method, path } = record.request;
-    const refusal = refusalFor(
-      method,
-      path,
-      req.headers,
-      this.options.clientToken,
+    const answer = sendError(res, refusal.status, refusal.message);
+    logExchange(
+      {
+        seq: arrival.seq,
+        started_at: arrival.startedAt.toISOString(),
+        timings_ms: { end: Math.round(performance.now() - arrival.started) },
+        bytes: { received, forwarded: 0, returned: Buffer.byteLength(answer) },
+        request,
+        refused: true,
+        response: { status: refusal.status, headers: {}, body: answer },
+      },
+      refusal.status,
     );
-    if (refusal) {
-      const answer = sendError(res, refusal.status, refusal.message);
-      record.refused = true;
-      record.response = { status: refusal.status, headers: {}, body: answer };
-      record.bytes.returned = Buffer.byteLength(answer);
-      record.timings_ms.end = Math.round(performance.now() - started);
-      const summary = requestSummary(record, refusal.status);
-      this.logger.warning(
-        "request {seq}: {class} {method} {path} {status} refused",
-        summary,
-      );
-      this.logger.debug(
-        "request {seq}: received {bytes.received} bytes, forwarded {bytes.forwarded}, returned {bytes.returned}",
-        { ...summary, ...record },
-      );
-      return;
-    }
-    this.options.upstream.forward({
-      res,
-      record,
-      started,
-      headers: req.headers,
-      body: this.folded(record, body),
-    });
-  }
-
-  // The body to forward: the original bytes unless the fold rule changed it.
-  private folded(record: ExchangeRecord, body: Buffer): Buffer {
-    if (!this.options.fold) return body;
-    const { method, path } = record.request;
-    const result = foldRequestBody(method, path, record.request.body);
-    if (result === null) return body;
-    record.folded = result.folded;
-    record.forwarded_body = result.body;
-    return Buffer.from(JSON.stringify(result.body));
-  }
-
-  private async readBody(req: IncomingMessage): Promise<Buffer> {
-    const chunks: Buffer[] = [];
-    for await (const chunk of req) chunks.push(chunk as Buffer);
-    return Buffer.concat(chunks);
   }
 }

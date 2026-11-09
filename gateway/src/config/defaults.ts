@@ -12,6 +12,7 @@ export const DEFAULTS: Omit<Config, "clientToken"> = {
   upstreamHost: "127.0.0.1",
   upstreamPort: 9931,
   fold: true,
+  maxBodyMegabytes: 16,
   keyFile: join(homedir(), ".config/ltd/llama-api-key"),
   logFile: fileURLToPath(
     new URL("../../../logs/gateway/gateway.jsonl", import.meta.url),

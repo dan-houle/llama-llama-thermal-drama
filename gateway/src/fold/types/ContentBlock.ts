@@ -1,5 +1,5 @@
 export type ContentBlock = {
-  type: string;
-  text?: string;
-  [key: string]: unknown;
+  readonly type: string;
+  readonly text?: string;
+  readonly [key: string]: unknown;
 };

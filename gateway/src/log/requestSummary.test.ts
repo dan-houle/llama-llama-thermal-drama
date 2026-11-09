@@ -1,9 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import type { IncomingHttpHeaders } from "node:http";
 import { requestSummary } from "./requestSummary.ts";
 import type { ExchangeRecord } from "./types/ExchangeRecord.ts";
 
-function record(headers = {}): ExchangeRecord {
+function record(headers: IncomingHttpHeaders): ExchangeRecord {
   return {
     seq: 7,
     started_at: "2026-11-08T09:08:07.000Z",
@@ -12,7 +13,7 @@ function record(headers = {}): ExchangeRecord {
     request: {
       method: "POST",
       path: "/v1/messages",
-      headers: { "x-claude-code-request-class": "main", ...headers },
+      headers,
       body: { messages: [] },
     },
     folded: [1],
@@ -23,7 +24,8 @@ function record(headers = {}): ExchangeRecord {
 }
 
 test("keeps everything but the headers and bodies, with the status answered", () => {
-  assert.deepEqual(requestSummary(record({ "x-api-key": "key" }), 499), {
+  const headers = { "x-claude-code-request-class": "main", "x-api-key": "key" };
+  assert.deepEqual(requestSummary(record(headers), 499), {
     seq: 7,
     class: "main",
     method: "POST",
@@ -39,7 +41,5 @@ test("keeps everything but the headers and bodies, with the status answered", ()
 });
 
 test("gives the class as none when the request doesn't name one", () => {
-  const sent = record();
-  sent.request.headers = {};
-  assert.equal(requestSummary(sent, 200).class, "none");
+  assert.equal(requestSummary(record({}), 200).class, "none");
 });

@@ -1,1 +1,1 @@
-export type Refusal = { status: number; message: string };
+export type Refusal = { readonly status: number; readonly message: string };

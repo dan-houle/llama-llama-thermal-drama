@@ -56,21 +56,23 @@ test("exits when the key can't be read", () => {
   assert.match(stderr, /cannot read/);
 });
 
-test("starts with a token and a key, and says where it logs", async () => {
+test("starts with a token and a key, says where it logs, and stops on SIGTERM", async () => {
   const child = spawn(process.execPath, [main], {
     env: env({ GATEWAY_CLIENT_TOKEN: "token", GATEWAY_KEY_FILE: keyFile }),
   });
   const [line] = (await once(child.stdout, "data")) as [Buffer];
-  child.kill();
-  await once(child, "exit");
+  child.kill("SIGTERM");
+  const [code] = (await once(child, "exit")) as [number | null];
+  assert.equal(code, 0);
   assert.match(
     line.toString(),
     /^\d{2}:\d{2}:\d{2}\.\d{3}Z \[INF\] gateway: 127\.0\.0\.1:0 -> 127\.0\.0\.1:9931, fold on, logging info to \S+\/logs\/gateway\.jsonl\n$/,
   );
-  // Its properties go beside LogTape's fields without replacing them.
-  const written = JSON.parse(
-    readFileSync(logFile, "utf8").split("\n")[0] ?? "",
-  );
+  // Its properties go beside LogTape's fields without replacing them, and
+  // the stop is flushed to the file before it exits.
+  const lines = readFileSync(logFile, "utf8").trim().split("\n");
+  const written = JSON.parse(lines[0] ?? "");
   assert.equal(written.level, "INFO");
   assert.equal(written.logLevel, "info");
+  assert.equal(JSON.parse(lines.at(-1) ?? "").message, "stopping");
 });

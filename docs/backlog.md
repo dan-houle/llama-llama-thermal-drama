@@ -8,7 +8,7 @@ Ranked 2026-11-05 against `principles.md`. Details are in the items below, or in
 2. **48 GB server sizing** ("Server sizing"). A stated principle, and it needs no monitor data. Test it on a real 48 GB Mac.
 3. **Make gitignored writes visible** ("The agent can write files git doesn't show"). This blocks "Make bypass the default". Its `node_modules` volume needs installs in the container, so it follows the allowlist.
 4. **Log controls** ("Feature flag to turn logging off", "Script to prune old logs"). Opting out is a must in the principles, and following the allowlist lets the switch cover the egress proxy's logs.
-5. **Harden and test the gateway** ("The gateway has no limit on request size or log volume", "Tests and CI for the boundary").
+5. **Tests and CI for the gateway** ("Tests and CI for the boundary"). Its hardening half, the body limit, landed 2026-11-08.
 6. **Make bypass the default.** The goal of Security principle 9. It follows priority 5 because nobody watches an unattended session.
 7. **`ltd` CLI.** After the egress proxy (decided 2026-11-05). Nothing is blocked on it, but the slot size is set in two places until it lands ("Server sizing").
 8. **Container limits.** It needs monitor data from real work, so it follows the allowlist.
@@ -68,10 +68,6 @@ Installs have to write `node_modules` somewhere, so how to meet the rule is open
 
 **Proposed:** a volume for `node_modules` first, then the report for everything else. The volume needs installs in the container, so it can't land before the allowlist, and it ends the workaround of installing on the Mac before a session (reasoning, not a test).
 
-### The gateway has no limit on request size or log volume
-
-The gateway buffers each request body whole with no limit, so a huge body hits the container's 1 GB limit and kills it, which drops every session but fails closed. Log rotation caps what it writes (`GATEWAY_LOG_MAX_MB` and `GATEWAY_LOG_MAX_FILES`), but at `GATEWAY_LOG_LEVEL=debug` refused requests are logged with their bodies, so junk can push real records out of the files it keeps. Next step: refuse bodies over a limit well above the largest real request (262144 tokens is about 1 MB of text; the largest record so far is 542 KB), and cap or drop logged bodies for refused requests.
-
 ## Improvements
 
 ### Make bypass the default
@@ -84,7 +80,7 @@ An alternative to the shared dir, as in Claude Code's dev container. Each projec
 
 ### Tests and CI for the boundary
 
-The gateway's unit tests check that a refused request isn't forwarded, and that the key goes to `llama-server` but never into a record. Nothing checked in covers the compose network, and there's no CI, so `pnpm check` and `pnpm test` only run by hand. Next step: CI for those commands. The network checks need Docker, so they stay in Verify for now.
+The gateway's unit tests check that a refused request isn't forwarded or read, that a body over the limit gets `413`, and that the key goes to `llama-server` but never into a record. Nothing checked in covers the compose network, and there's no CI, so `pnpm check` and `pnpm test` only run by hand. Next step: CI for those commands. The network checks need Docker, so they stay in Verify for now.
 
 ### Per-project Node versions in the sandbox
 
