@@ -12,7 +12,8 @@
     "test": "node --test 'src/**/*.test.ts'",
     "lint": "eslint .",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "check-all": "pnpm format && pnpm check && pnpm lint && pnpm test"
   },
   "devDependencies": {
     "@eslint/js": "~10.0.1",

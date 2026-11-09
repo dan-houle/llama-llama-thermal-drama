@@ -1,16 +1,27 @@
-import { after, test } from "node:test";
+import { afterEach, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
-import type { LightMyRequestResponse } from "fastify";
-import { buildApp } from "../buildApp.ts";
+import Fastify, {
+  type FastifyInstance,
+  type LightMyRequestResponse,
+} from "fastify";
 import {
   countTokensRequest,
   countToolsRequest,
   messagesRequest,
   tool,
 } from "./anthropicRequests.mock.ts";
+import { anthropicRoutes } from "./anthropicRoutes.ts";
 
-const app = buildApp();
-after(() => app.close());
+// The routes alone on a bare app, without buildApp's prefix and host check,
+// fresh for each test.
+let app: FastifyInstance;
+
+beforeEach(() => {
+  app = Fastify();
+  app.register(anthropicRoutes);
+});
+
+afterEach(() => app.close());
 
 const minimalRequest = {
   model: "qwen3.6",
@@ -40,7 +51,7 @@ async function post(
 }
 
 async function assertAccepted(path: string, payload: object): Promise<void> {
-  const response = await post("/anthropic" + path, payload);
+  const response = await post(path, payload);
   assert.equal(response.statusCode, 200, response.body);
   assert.deepEqual(response.json(), payload);
 }
@@ -67,7 +78,7 @@ async function assertStatusForEach(
 ): Promise<void> {
   const unexpected: string[] = [];
   for (const [label, payload] of cases) {
-    const response = await post("/anthropic" + path, payload);
+    const response = await post(path, payload);
     if (response.statusCode !== status) {
       unexpected.push(`${label}: ${response.statusCode}`);
     }
@@ -290,7 +301,7 @@ test("refuses a query other than beta=true", async () => {
     const payload = path.includes("count_tokens")
       ? countTokensRequest
       : minimalRequest;
-    const response = await post("/anthropic" + path, payload);
+    const response = await post(path, payload);
     assert.equal(response.statusCode, 400, path);
   }
 });
