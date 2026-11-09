@@ -18,7 +18,7 @@ cd <project>
 `<ltd>` is this repo's folder. Don't start the sandbox in it: nothing protects the compose files, `sandbox.sh` or `managed-settings.json`, and an agent's edits to them apply at the next launch. The launcher creates `.claude/plans` and an empty `.vscode` in the project if they're missing.
 
 - `PROMPT` picks the system prompt variant: `simple` (default) or `default`.
-- `MODEL` is the name Claude Code and the logs show (default `qwen3.8`); the server ignores it. Set `MODEL=qwen3.6` when serving `qwen3.6`.
+- `MODEL` is the name Claude Code and the logs show (default `qwen3.6`); the server ignores it. Set `MODEL=qwen3.8` when serving `qwen3.8`.
 - Permissions default to `acceptEdits`. Edits and file commands such as `touch`, `mv` and `sed -i` inside the project run without asking. Commands that run code, anything outside the project, `.claude`, `.vscode`, `.git`, `.husky`, `.envrc`, `.mcp.json` and `.npmrc` ask.
 - `--dangerously-skip-permissions` turns off those prompts for that launch. A session can't change the default for later ones. Until the gaps under "What the sandbox doesn't cover" are closed, use it only on repos you trust.
 
