@@ -3,7 +3,7 @@
 # its config dir visible. This script does what depends on where you start it;
 # compose.yaml holds the container's settings, and the image holds the rest.
 # Usage: cd <project> && <this repo>/agent/sandbox.sh [extra claude flags]
-#   MODEL   name shown in Claude Code and the logs (default qwen3.8).
+#   MODEL   name shown in Claude Code and the logs (default qwen3.6).
 #   PROMPT  system prompt variant: simple (default) or default.
 # See agent/README.md.
 set -euo pipefail
