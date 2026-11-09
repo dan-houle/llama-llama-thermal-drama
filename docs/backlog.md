@@ -144,7 +144,7 @@ Not scoped yet. It includes the TODO in `agent/claude-local.sh` to add back Ente
 
 ### Server sizing: slots, context length and quantization
 
-`serve.sh` hard-codes the baseline set on 2026-11-06: Q4_K_M weights, one slot of 131072 tokens and an 8 GiB RAM cache. It was sized for 128 GB before that, with two slots of 262144 tokens and Q8_0 weights. On a 48 GB Mac, either Qwen model fits at Q4_K_M with one 128k slot or two 64k slots: qwen3.6 is 20.4 GB plus 2.5 GiB of KV, qwen3.8 is 19.0 GB plus 8 GiB. The default model moved from qwen3.8 to qwen3.6 on 2026-11-07, after a 48 GB M4 Max ran it 5.5 times faster at prefill and 4 times faster at generation (`model/README.md`, "Measured on a 48 GB Mac").
+`serve.sh` hard-codes the baseline set on 2026-11-06: Q4_K_M weights, one slot of 131072 tokens and an 8 GiB RAM cache. It was sized for 128 GB before that, with two slots of 262144 tokens and Q8_0 weights. On a 48 GB Mac, either Qwen model fits at Q4_K_M with one 128k slot or two 64k slots: qwen3.6 is 20.4 GB plus 2.5 GiB of KV, qwen3.8 is 19.0 GB plus 8 GiB. The default model moved from qwen3.8 to qwen3.6 on 2026-11-07, after a 48 GB M4 Max ran it 3–7 times faster at prefill and about 4 times faster at generation (`model/README.md`, "Speed by chip").
 
 **Proposed:** settings for slot count, context per slot, quant and RAM cache size, with today's values as defaults, e.g. `SLOTS=2 CONTEXT=262144 QUANT=Q8_0 model/serve.sh qwen3.8`. The quant goes into `--alias` and the log directory name, so runs stay comparable.
 
