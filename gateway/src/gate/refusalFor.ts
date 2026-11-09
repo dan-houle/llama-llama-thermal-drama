@@ -1,7 +1,7 @@
-// What the gateway lets through to llama-server. Clients hold a fixed
-// placeholder, not the server's key, so this keeps them to the Messages API;
-// the real key is added only after a request passes.
+// What the gateway lets through to llama-server. Clients hold a public
+// placeholder, not the server's key, so this keeps them to the Messages API.
 import type { IncomingHttpHeaders } from "node:http";
+import type { Refusal } from "./types/Refusal.ts";
 
 // The only requests Claude Code sends. Compared as whole strings, so nothing
 // like /v1/messages/../slots can get through.
@@ -12,12 +12,9 @@ const allowedPaths = new Set([
   "/v1/messages/count_tokens?beta=true",
 ]);
 
-// The names the gateway is reached by. A page using DNS rebinding reaches the
-// published port under its own domain, so this keeps websites out: the
-// placeholder is public.
+// The names the gateway is reached by. A page using DNS rebinding sends its
+// own domain, so this keeps it out.
 const allowedHostnames = new Set(["ltd-gateway", "127.0.0.1", "localhost"]);
-
-export type Refusal = { status: number; message: string };
 
 // Why a request can't go upstream, or null if it can. Host comes first, so a
 // website learns nothing, then the path, so a client without the token gets
@@ -41,17 +38,6 @@ export function refusalFor(
     return { status: 401, message: "invalid token" };
   }
   return null;
-}
-
-// The client's headers with its token replaced by llama-server's key.
-export function withServerKey(
-  headers: IncomingHttpHeaders,
-  serverKey: string,
-): IncomingHttpHeaders {
-  const forwarded = { ...headers };
-  delete forwarded["x-api-key"];
-  forwarded.authorization = `Bearer ${serverKey}`;
-  return forwarded;
 }
 
 // The Host header without its port, in lower case. The port isn't checked: a

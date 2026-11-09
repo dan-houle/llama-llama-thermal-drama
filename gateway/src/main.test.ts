@@ -1,0 +1,76 @@
+// main.ts as a process. It refuses to start without a token or a key, and
+// otherwise says where it listens and logs. It gets a temporary key and log,
+// never the real key file or logs/.
+import { after, test } from "node:test";
+import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const main = fileURLToPath(new URL("./main.ts", import.meta.url));
+const dir = mkdtempSync(join(tmpdir(), "ltd-gateway-main-test-"));
+const keyFile = join(dir, "key");
+const logFile = join(dir, "logs", "gateway.jsonl");
+writeFileSync(keyFile, "test-key\n");
+
+after(() => {
+  rmSync(dir, { recursive: true, force: true });
+});
+
+function env(settings: Record<string, string>): Record<string, string> {
+  return {
+    PATH: process.env["PATH"] ?? "",
+    GATEWAY_PORT: "0",
+    GATEWAY_LOG_FILE: logFile,
+    ...settings,
+  };
+}
+
+function exitOf(settings: Record<string, string>): {
+  status: number | null;
+  stderr: string;
+} {
+  const result = spawnSync(process.execPath, [main], {
+    env: env(settings),
+    encoding: "utf8",
+    timeout: 10000,
+  });
+  return { status: result.status, stderr: result.stderr };
+}
+
+test("exits without a client token", () => {
+  const { status, stderr } = exitOf({ GATEWAY_KEY_FILE: keyFile });
+  assert.equal(status, 1);
+  assert.match(stderr, /GATEWAY_CLIENT_TOKEN is not set/);
+});
+
+test("exits when the key can't be read", () => {
+  const { status, stderr } = exitOf({
+    GATEWAY_CLIENT_TOKEN: "token",
+    GATEWAY_KEY_FILE: join(dir, "missing"),
+  });
+  assert.equal(status, 1);
+  assert.match(stderr, /cannot read/);
+});
+
+test("starts with a token and a key, and says where it logs", async () => {
+  const child = spawn(process.execPath, [main], {
+    env: env({ GATEWAY_CLIENT_TOKEN: "token", GATEWAY_KEY_FILE: keyFile }),
+  });
+  const [line] = (await once(child.stdout, "data")) as [Buffer];
+  child.kill();
+  await once(child, "exit");
+  assert.match(
+    line.toString(),
+    /^\d{2}:\d{2}:\d{2}\.\d{3}Z \[INF\] gateway: 127\.0\.0\.1:0 -> 127\.0\.0\.1:9931, fold on, logging info to \S+\/logs\/gateway\.jsonl\n$/,
+  );
+  // Its properties go beside LogTape's fields without replacing them.
+  const written = JSON.parse(
+    readFileSync(logFile, "utf8").split("\n")[0] ?? "",
+  );
+  assert.equal(written.level, "INFO");
+  assert.equal(written.logLevel, "info");
+});

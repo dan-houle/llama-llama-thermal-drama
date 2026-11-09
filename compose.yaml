@@ -3,6 +3,11 @@
 #   GATEWAY_PORT         port published on the Mac's loopback (default 9930)
 #   UPSTREAM_PORT        llama-server's port (default 9931)
 #   GATEWAY_FOLD_SYSTEM  set to 0 to forward system messages unchanged
+#   GATEWAY_LOG_LEVEL    lowest level logged (default info); debug logs whole
+#                        requests
+#   GATEWAY_LOG_MAX_MB, GATEWAY_LOG_MAX_FILES  when the log rotates
+# Set them in the shell or in .env beside this file; gateway/README.md has
+# the details.
 name: ltd
 
 services:
@@ -39,6 +44,9 @@ services:
       # Passed through only if set; the gateway has the defaults.
       - UPSTREAM_PORT
       - GATEWAY_FOLD_SYSTEM
+      - GATEWAY_LOG_LEVEL
+      - GATEWAY_LOG_MAX_MB
+      - GATEWAY_LOG_MAX_FILES
     volumes:
       - ./logs/gateway:/app/logs/gateway
       # Needs ~/.config/ltd in Docker Desktop's file sharing. Without

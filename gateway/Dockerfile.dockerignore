@@ -1,4 +1,5 @@
-# The context is the repo root. Only what the Dockerfile copies, without tests.
+# The context is the repo root. Only what the Dockerfile copies, without tests
+# or mocks.
 *
 !package.json
 !pnpm-lock.yaml
@@ -7,3 +8,4 @@
 !gateway/tsconfig.json
 !gateway/src/
 gateway/src/**/*.test.ts
+gateway/src/**/*.mock.ts

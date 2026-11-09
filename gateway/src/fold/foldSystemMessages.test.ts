@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { foldSystemMessages, isMessage } from "./fold-system.ts";
-import type { Message } from "./fold-system.ts";
+import { foldSystemMessages } from "./foldSystemMessages.ts";
+import type { Message } from "./types/Message.ts";
 
 const env = "# Environment\n - Primary working directory: /tmp/x\n";
 
@@ -61,6 +61,12 @@ test("does not wrap a reminder twice", () => {
   const result = foldSystemMessages([{ role: "system", content: already }]);
   assert.equal(result.messages[0]?.content, already);
   assert.equal(result.messages[0]?.role, "user");
+  const blocks = [
+    { type: "text", text: "<system-reminder>\nnote" },
+    { type: "text", text: "\n</system-reminder>" },
+  ];
+  const folded = foldSystemMessages([{ role: "system", content: blocks }]);
+  assert.deepEqual(folded.messages[0]?.content, blocks);
 });
 
 test("wraps block content without dropping any block", () => {
@@ -106,20 +112,4 @@ test("leaves a system entry without text or block content as it is", () => {
   assert.equal(result.messages[1], odd);
   assert.equal(result.messages[2], empty);
   assert.deepEqual(result.folded, []);
-});
-
-test("isMessage accepts only objects with a string role", () => {
-  assert.equal(isMessage({ role: "user", content: "hi" }), true);
-  assert.equal(isMessage({ role: "system" }), true);
-  for (const bad of [
-    null,
-    undefined,
-    "user",
-    1,
-    [],
-    { content: "x" },
-    { role: 1 },
-  ]) {
-    assert.equal(isMessage(bad), false, `accepted ${JSON.stringify(bad)}`);
-  }
 });

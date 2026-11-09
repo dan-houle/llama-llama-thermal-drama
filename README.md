@@ -116,7 +116,7 @@ I (Dan) will also do my best to write docs and comments mostly by hand so you do
    cd <project> && <path-to-this-repo>/agent/sandbox.sh
    ```
 
-You should see a Claude Code session open. It will ask whether you trust the directory, and may ask you to set preferences like your theme. Send a `hello` prompt or ask something simple and you should get a response. [The gateway logs](./logs/gateway/) show what reached the gateway, what it passed to `llama-server`, and the model's response.
+You should see a Claude Code session open. It will ask whether you trust the directory, and may ask you to set preferences like your theme. Send a `hello` prompt or ask something simple and you should get a response. [The gateway's log](./logs/gateway/) has a summary of each request; start the gateway with `GATEWAY_LOG_LEVEL=debug` to log whole requests and responses too.
 
 The first response after llama-server starts will be significantly slower than subsequent prompts, because the model has to process the whole prompt, including several thousand tokens of system prompts, tool definitions, and project instructions. On the next prompt, even though the whole session is sent to `llama-server` again, it uses its prompt cache and only processes the new tokens. A new agent session benefits from this too, since it shares much of its prompt with earlier sessions. If every prompt is very slow, there could be something wrong with your cache configuration causing `llama-server` to reprocess prompts every time. See the [model README](./model/README.md) for debug steps and how to benchmark different models.
 

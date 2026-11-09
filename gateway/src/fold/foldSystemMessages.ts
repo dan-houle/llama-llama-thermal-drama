@@ -1,45 +1,29 @@
 // The fold rule (README.md explains why): each role "system" entry in
 // `messages` becomes a user message in the same position, wrapped in
 // <system-reminder> tags. Nothing moves, so earlier history renders the same
-// on every request and the prompt cache stays valid.
-
-export type ContentBlock = {
-  type: string;
-  text?: string;
-  [key: string]: unknown;
-};
-export type Message = {
-  role: string;
-  content?: string | ContentBlock[];
-  [key: string]: unknown;
-};
-
-// True for an object with a string role.
-export function isMessage(value: unknown): value is Message {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    typeof (value as { role?: unknown }).role === "string"
-  );
-}
+// on every request and the prompt cache stays valid. The input isn't modified.
+import type { ContentBlock } from "./types/ContentBlock.ts";
+import type { FoldResult } from "./types/FoldResult.ts";
+import type { Message } from "./types/Message.ts";
 
 const openTag = "<system-reminder>";
 const closeTag = "</system-reminder>";
 
-// Returns the rewritten messages and the indexes of the entries it converted.
-// The input is not modified.
-export function foldSystemMessages(messages: Message[]): {
-  messages: Message[];
-  folded: number[];
-} {
+export function foldSystemMessages(messages: Message[]): FoldResult {
+  const rewritten: Message[] = [];
   const folded: number[] = [];
-  const rewritten = messages.map((message, index) => {
-    if (message.role !== "system" || !isFoldable(message.content)) {
-      return message;
+  for (const [index, message] of messages.entries()) {
+    if (message.role === "system" && isFoldable(message.content)) {
+      folded.push(index);
+      rewritten.push({
+        ...message,
+        role: "user",
+        content: wrap(message.content),
+      });
+    } else {
+      rewritten.push(message);
     }
-    folded.push(index);
-    return { ...message, role: "user", content: wrap(message.content) };
-  });
+  }
   return { messages: rewritten, folded };
 }
 
