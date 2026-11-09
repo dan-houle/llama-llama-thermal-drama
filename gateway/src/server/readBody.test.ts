@@ -34,17 +34,20 @@ async function answer(
   res.end(
     JSON.stringify({
       body: read.body === null ? null : read.body.toString("utf8"),
-      received: read.received,
+      receivedBytes: read.receivedBytes,
     }),
   );
 }
 
 async function sent(body: string): Promise<{
   body: string | null;
-  received: number;
+  receivedBytes: number;
 }> {
   const response = await fetch(url, { method: "POST", body });
-  return (await response.json()) as { body: string | null; received: number };
+  return (await response.json()) as {
+    body: string | null;
+    receivedBytes: number;
+  };
 }
 
 before(async () => {
@@ -60,18 +63,21 @@ after(async () => {
 });
 
 test("reads a body whole, up to the limit", async () => {
-  assert.deepEqual(await sent("hello"), { body: "hello", received: 5 });
+  assert.deepEqual(await sent("hello"), { body: "hello", receivedBytes: 5 });
   const exact = "x".repeat(limit);
-  assert.deepEqual(await sent(exact), { body: exact, received: limit });
+  assert.deepEqual(await sent(exact), { body: exact, receivedBytes: limit });
 });
 
 test("reads an empty body as empty", async () => {
-  assert.deepEqual(await sent(""), { body: "", received: 0 });
+  assert.deepEqual(await sent(""), { body: "", receivedBytes: 0 });
 });
 
 test("drops a body over the limit, but counts it and answers", async () => {
   const over = "x".repeat(limit * 3 + 1);
-  assert.deepEqual(await sent(over), { body: null, received: over.length });
+  assert.deepEqual(await sent(over), {
+    body: null,
+    receivedBytes: over.length,
+  });
 });
 
 test("rejects when the client leaves before the body ends", async () => {

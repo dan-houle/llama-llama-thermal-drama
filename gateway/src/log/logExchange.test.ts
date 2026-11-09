@@ -2,11 +2,11 @@
 // gets, and what goes with it.
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
-import { LogCapture } from "./configureLogging.mock.ts";
+import { MockLogging } from "./configureLogging.mock.ts";
 import { logExchange } from "./logExchange.ts";
 import type { ExchangeRecord } from "./types/ExchangeRecord.ts";
 
-const logs = new LogCapture();
+const logs = new MockLogging();
 
 before(async () => {
   await logs.start();

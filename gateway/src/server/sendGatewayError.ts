@@ -1,6 +1,6 @@
 import type { ServerResponse } from "node:http";
 
-export function sendError(
+export function sendGatewayError(
   res: ServerResponse,
   status: number,
   message: string,

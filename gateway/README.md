@@ -1,12 +1,12 @@
 # gateway
 
-A logging proxy between Claude Code and `llama-server`: it forwards only what its gate allows, adds `llama-server`'s key, and logs each request.
+A logging proxy between Claude Code and `llama-server`: it forwards only what its access control allows, adds `llama-server`'s key, and logs each request.
 
 ```
 Claude Code (Docker) ──► ltd-gateway:9930 (Docker) ──► llama-server 127.0.0.1:9931 (Mac)
 ```
 
-Responses stream through as they arrive. Bodies go through unchanged except for the system message rewrite, and headers are rewritten as any proxy's are: see The gate. Its only runtime dependency is LogTape, for logging: three packages with no dependencies of their own.
+Responses stream through as they arrive. Bodies go through unchanged except for the system message rewrite, and headers are rewritten as any proxy's are: see Access control. Its only runtime dependency is LogTape, for logging: three packages with no dependencies of their own.
 
 ## Run
 
@@ -25,13 +25,13 @@ Environment variables override the defaults in `src/config/defaults.ts`. `src/co
 | `GATEWAY_REWRITE_SYSTEM_MESSAGES` | `1`                                      | `0` turns the system message rewrite off                           |
 | `GATEWAY_MAX_BODY_MB`             | `16`                                     | The largest request body, in MiB, up to 100; a bigger one gets 413 |
 | `GATEWAY_CLIENT_TOKEN`            | none: required                           | The token clients must send                                        |
-| `GATEWAY_KEY_FILE`                | `~/.config/ltd/llama-api-key`            | The file holding `llama-server`'s key                              |
+| `UPSTREAM_KEY_FILE`               | `~/.config/ltd/llama-api-key`            | The file holding `llama-server`'s key                              |
 | `GATEWAY_LOG_FILE`                | `logs/gateway/gateway.jsonl` in the repo | The log file                                                       |
 | `GATEWAY_LOG_MAX_MB`              | `100`                                    | The log file's size, in MiB, before it rotates                     |
-| `GATEWAY_LOG_MAX_FILES`           | `10`                                     | How many rotated logs to keep, besides the current one             |
+| `GATEWAY_LOG_ROTATED_FILES`       | `10`                                     | How many rotated logs to keep, besides the current one             |
 | `GATEWAY_LOG_LEVEL`               | `info`                                   | The lowest level logged: see Logs                                  |
 
-Under compose, the container always listens on 9930, and `GATEWAY_PORT` instead sets the port published on `127.0.0.1`, which the agent doesn't use. `UPSTREAM_PORT`, `GATEWAY_REWRITE_SYSTEM_MESSAGES`, `GATEWAY_MAX_BODY_MB`, `GATEWAY_LOG_LEVEL`, `GATEWAY_LOG_MAX_MB` and `GATEWAY_LOG_MAX_FILES` are passed through when set, from the shell or from a `.env` file at the repo root, which Compose reads: copy [`.env.example`](../.env.example). `compose.yaml` sets the rest.
+Under compose, the container always listens on 9930, and `GATEWAY_PORT` instead sets the port published on `127.0.0.1`, which the agent doesn't use. `UPSTREAM_PORT`, `GATEWAY_REWRITE_SYSTEM_MESSAGES`, `GATEWAY_MAX_BODY_MB`, `GATEWAY_LOG_LEVEL`, `GATEWAY_LOG_MAX_MB` and `GATEWAY_LOG_ROTATED_FILES` are passed through when set, from the shell or from a `.env` file at the repo root, which Compose reads: copy [`.env.example`](../.env.example). `compose.yaml` sets the rest.
 
 ## The container
 
@@ -41,9 +41,9 @@ The image holds the compiled JavaScript, `package.json` and LogTape, built in a 
 
 `llama-server` runs on the Mac for the Metal GPU, and the gateway reaches it at `host.docker.internal`. The gateway is on `ltd-bridge`, for that route and its published port, and on `ltd-internal`, the agent's only network.
 
-## The gate
+## Access control
 
-The agent holds a fixed placeholder, `ltd-sandbox-placeholder`, instead of `llama-server`'s key. `src/gate/refusalFor.ts` checks, in order:
+The agent holds a fixed placeholder, `ltd-sandbox-placeholder`, instead of `llama-server`'s key. `src/access/accessRefusalFor.ts` checks, in order:
 
 | The request needs                                                                     | Otherwise |
 | ------------------------------------------------------------------------------------- | --------- |
@@ -51,9 +51,9 @@ The agent holds a fixed placeholder, `ltd-sandbox-placeholder`, instead of `llam
 | `POST` to `/v1/messages` or `/v1/messages/count_tokens`, with or without `?beta=true` | `404`     |
 | The placeholder, as `Authorization: Bearer <placeholder>` or `x-api-key`              | `401`     |
 
-The gate decides from the headers alone, so a refused request's body is never kept: Node reads and discards it. A request that passes has its body read, up to `GATEWAY_MAX_BODY_MB`: a bigger one is read to its end and dropped, so the client gets a `413` rather than a cut connection, and it's logged as refused with the size it sent and no body.
+Access control decides from the headers alone, so a refused request's body is never kept: Node reads and discards it. A request that passes has its body read, up to `GATEWAY_MAX_BODY_MB`: a bigger one is read to its end and dropped, so the client gets a `413` rather than a cut connection, and it's logged as refused with the size it sent and no body.
 
-A request that passes goes to `llama-server` with the real key in place of the placeholder, with `Host` and `Content-Length` set for that connection, and without hop-by-hop headers such as `Connection` and `Transfer-Encoding`. `src/gate/withoutHopByHop.ts` strips those from the response too. Everything else goes as sent. Nothing else is reachable, `/slots` and `/health` included. The placeholder isn't secret, so anything on the Mac or in a container can send it. Websites can't: a cross-origin page must send it in a header, which needs a preflight, and the preflight, an `OPTIONS`, gets `404`. A page using DNS rebinding needs no preflight, but sends its own domain as `Host`, which gets `403`, unless that domain is `ltd-gateway` (`docs/backlog.md`). The unit tests send both; the attacks themselves are untested.
+A request that passes goes to `llama-server` with the real key in place of the placeholder, with `Host` and `Content-Length` set for that connection, and without hop-by-hop headers such as `Connection` and `Transfer-Encoding`. `src/headers/withoutHopByHopHeaders.ts` strips those from the response too. Everything else goes as sent. Nothing else is reachable, `/slots` and `/health` included. The placeholder isn't secret, so anything on the Mac or in a container can send it. Websites can't: a cross-origin page must send it in a header, which needs a preflight, and the preflight, an `OPTIONS`, gets `404`. A page using DNS rebinding needs no preflight, but sends its own domain as `Host`, which gets `403`, unless that domain is `ltd-gateway` (`docs/backlog.md`). The unit tests send both; the attacks themselves are untested.
 
 Bodies aren't inspected: `llama-server` runs with `--offline` and no vision projector, so nothing in a body can make it fetch. A body can still carry `llama-server`'s own request fields, such as sampling settings, so a client could slow or stall generation for itself and any other session. That's accepted: the gateway's only client is the agent, and the body limit bounds what it can send.
 
@@ -76,9 +76,9 @@ The gateway logs through LogTape at `GATEWAY_LOG_LEVEL` and above, to the consol
 
 So `info`, the default, keeps a summary of every request, and `debug` adds the records. A request whose client leaves before its body has arrived gets no record, only a `debug` line saying it was dropped. The gateway's own messages use the same levels: the startup and stopping lines are `info`, a request it failed to handle `error`, and a failed start `fatal`. `trace` keeps what `debug` does.
 
-A summary has no headers or bodies. A record adds `request`, `response` and, when the system message rewrite changed the request, `forwarded_body`; `src/log/types/ExchangeRecord.ts` has every field. `status` is what the client was answered, or `499` if the exchange ended before an answer. A request the gate refused has `bytes.received` of `0`, since its body wasn't read, and its `response` is the gateway's own answer.
+A summary has no headers or bodies. A record adds `request`, `upstream_response` and, when the system message rewrite changed the request, `forwarded_body`; `src/log/types/ExchangeRecord.ts` has every field. `status` is what the client was answered, or `499` if the exchange ended before an answer. A refused request has `gateway_response`, the gateway's own answer, in place of `upstream_response`, and one that access control refused has `bytes.received` of `0`, since its body wasn't read.
 
-LogTape writes each entry as it's logged, with only the `fsync` off the event loop, so at `debug` a large record briefly holds up responses streaming at the same time. Stopping the gateway ends each open exchange with a record saying so, then flushes the log, so a stop loses no record. A write that would take the file past `GATEWAY_LOG_MAX_MB` first renames it `gateway.jsonl.1`, older ones move up to `.2` and so on, and the oldest past `GATEWAY_LOG_MAX_FILES` is deleted, so the defaults keep at most 11 files of 100 MiB.
+LogTape writes each entry as it's logged, with only the `fsync` off the event loop, so at `debug` a large record briefly holds up responses streaming at the same time. Stopping the gateway ends each open exchange with a record saying so, then flushes the log, so a stop loses no record. A write that would take the file past `GATEWAY_LOG_MAX_MB` first renames it `gateway.jsonl.1`, older ones move up to `.2` and so on, and the oldest past `GATEWAY_LOG_ROTATED_FILES` is deleted, so the defaults keep at most 11 files of 100 MiB.
 
 Each line of the file is LogTape's JSON: `@timestamp`, `level` (`DEBUG`, `INFO`, `WARN`, `ERROR` and so on), `message` and `logger`, then the entry's fields. The console prints only the message, with the time in UTC, e.g. `12:04:06.456Z [INF] gateway: request 7: main POST /v1/messages 200 in 1834ms`, so bodies never reach it. `main` is Claude Code's `x-claude-code-request-class` header (`main`, `subagent`, `compaction` or `auxiliary`), or `none`. A refused request's line ends with `refused`, a failed one's with the error, and a record's line gives its sizes, e.g. `request 7: received 54321 bytes, forwarded 54400, returned 2345`.
 
@@ -86,9 +86,9 @@ Each line of the file is LogTape's JSON: `@timestamp`, `level` (`DEBUG`, `INFO`,
 
 ## Code
 
-`src/main.ts` reads the configuration and starts the server. A request goes through `GatewayServer`, which checks the gate from its headers, reads its body, and refuses it or sends it to `llama-server` as a `ForwardedRequest`, which streams the response back. An exchange's record is built once, when it ends, by `GatewayServer` for a refusal and by `ForwardedRequest` otherwise, and `logExchange` writes it.
+`src/main.ts` reads the configuration and starts the server. A request goes through `GatewayServer`, which checks access from its headers, reads its body, and refuses it or sends it to `llama-server` as a `ForwardedExchange`, which streams the response back. An exchange's record is built once, when it ends, by `GatewayServer` for a refusal and by `ForwardedExchange` otherwise, and `logExchange` writes it.
 
-The conventions are in [`docs/typescript.md`](../docs/typescript.md). `GatewayServer` and `ForwardedRequest` are tested against a mock `llama-server`, and LogTape logs to a capture (`src/log/configureLogging.mock.ts`). `src/main.test.ts` runs the gateway as a process: it won't start without a token or a key, and otherwise logs where it listens.
+The conventions are in [`docs/typescript.md`](../docs/typescript.md). `GatewayServer` and `ForwardedExchange` are tested against a mock `llama-server`, and LogTape logs to a capture (`src/log/configureLogging.mock.ts`). `src/main.test.ts` runs the gateway as a process: it won't start without a token or a key, and otherwise logs where it listens.
 
 ## Development
 
@@ -121,7 +121,7 @@ tokens() { curl -s -o /dev/null -w '%{http_code}\n' localhost:9930/v1/messages/c
    tokens -H "$auth"
    ```
 
-2. The gate refuses the rest. Expect `401` with no token, `401` with the real key, `404` for two other paths, `403` for another `Host`, and `413` for a body over the limit.
+2. Access control and the body limit refuse the rest. Expect `401` with no token, `401` with the real key, `404` for two other paths, `403` for another `Host`, and `413` for a body over the limit.
 
    ```sh
    tokens
@@ -145,7 +145,7 @@ tokens() { curl -s -o /dev/null -w '%{http_code}\n' localhost:9930/v1/messages/c
 
    ```sh
    f=$(jq -c 'select(.level == "DEBUG" and .class == "main")' logs/gateway/gateway.jsonl | head -1)
-   printf '%s\n' "$f" | jq -c '.rewritten_system_messages, .response.status'
+   printf '%s\n' "$f" | jq -c '.rewritten_system_messages, .upstream_response.status'
    printf '%s\n' "$f" | jq -c '[.request.body.messages[].role], [.forwarded_body.messages[].role]'
    printf '%s\n' "$f" | jq -r '.forwarded_body.messages[1].content' | head -5
    ```

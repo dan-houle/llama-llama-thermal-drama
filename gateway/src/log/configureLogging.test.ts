@@ -42,10 +42,10 @@ function options(
   name: string,
   level: LogLevel = "debug",
   maxBytes = 1024 * 1024,
-  maxFiles = 2,
+  rotatedFilesKept = 2,
 ): LoggingOptions {
   const file = join(root, name, "gateway.jsonl");
-  return { file, maxBytes, maxFiles, level };
+  return { file, maxBytes, rotatedFilesKept, level };
 }
 
 // Every console line printed during the test, at any level.

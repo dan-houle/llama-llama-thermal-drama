@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { IncomingHttpHeaders } from "node:http";
-import { refusalFor } from "./refusalFor.ts";
+import { accessRefusalFor } from "./accessRefusalFor.ts";
 
 const token = "client-token";
 const allowed = {
@@ -14,7 +14,7 @@ function statusOf(
   headers: IncomingHttpHeaders = allowed,
   method = "POST",
 ): number | null {
-  return refusalFor(method, url, headers, token)?.status ?? null;
+  return accessRefusalFor(method, url, headers, token)?.status ?? null;
 }
 
 test("lets the Messages paths through, with or without beta", () => {

@@ -8,9 +8,9 @@ export type Config = {
   readonly rewriteSystemMessages: boolean;
   readonly maxBodyMegabytes: number;
   readonly clientToken: string;
-  readonly keyFile: string;
+  readonly upstreamKeyFile: string;
   readonly logFile: string;
   readonly logMaxMegabytes: number;
-  readonly logMaxFiles: number;
+  readonly logRotatedFilesKept: number;
   readonly logLevel: LogLevel;
 };

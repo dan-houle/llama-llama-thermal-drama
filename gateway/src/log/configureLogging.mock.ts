@@ -4,7 +4,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { configure, reset, type LogRecord } from "@logtape/logtape";
 import type { ExchangeRecord } from "./types/ExchangeRecord.ts";
 
-export class LogCapture {
+export class MockLogging {
   readonly entries: LogRecord[] = [];
 
   async start(): Promise<void> {

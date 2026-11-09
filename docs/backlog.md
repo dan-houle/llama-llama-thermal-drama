@@ -40,7 +40,7 @@ At `GATEWAY_LOG_LEVEL=debug`, each record holds the full request, so a long sess
 
 ### A rebinding page can pass the gateway's Host check as `ltd-gateway`
 
-Found in review 2026-11-08, untested. The Host check (`gateway/src/gate/refusalFor.ts`) allows `ltd-gateway`, the name the agent uses on `ltd-internal`. On the Mac, that name goes to whatever DNS server the network provides, so on a hostile network a page could load from `http://ltd-gateway:9930`, rebind the name to 127.0.0.1, and reach the model through the published port with the public placeholder. It needs control of DNS, browsers' local-network protections may block it, and it gains only use of the model through `/v1/messages`. Next step: allow `ltd-gateway` only on connections from `ltd-internal`, or give the agent a name under `.localhost`, which browsers resolve only to loopback; check that either works with Docker's DNS.
+Found in review 2026-11-08, untested. The Host check (`gateway/src/access/accessRefusalFor.ts`) allows `ltd-gateway`, the name the agent uses on `ltd-internal`. On the Mac, that name goes to whatever DNS server the network provides, so on a hostile network a page could load from `http://ltd-gateway:9930`, rebind the name to 127.0.0.1, and reach the model through the published port with the public placeholder. It needs control of DNS, browsers' local-network protections may block it, and it gains only use of the model through `/v1/messages`. Next step: allow `ltd-gateway` only on connections from `ltd-internal`, or give the agent a name under `.localhost`, which browsers resolve only to loopback; check that either works with Docker's DNS.
 
 ### Slash-command output goes into the model's context with terminal color codes
 

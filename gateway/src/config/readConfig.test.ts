@@ -22,10 +22,10 @@ test("takes each setting from its variable", () => {
       GATEWAY_REWRITE_SYSTEM_MESSAGES: "0",
       GATEWAY_MAX_BODY_MB: "4",
       GATEWAY_CLIENT_TOKEN: "client-token",
-      GATEWAY_KEY_FILE: "/run/key",
+      UPSTREAM_KEY_FILE: "/run/key",
       GATEWAY_LOG_FILE: "/logs/gateway.jsonl",
       GATEWAY_LOG_MAX_MB: "5",
-      GATEWAY_LOG_MAX_FILES: "2",
+      GATEWAY_LOG_ROTATED_FILES: "2",
       GATEWAY_LOG_LEVEL: "debug",
     }),
     {
@@ -36,10 +36,10 @@ test("takes each setting from its variable", () => {
       rewriteSystemMessages: false,
       maxBodyMegabytes: 4,
       clientToken: "client-token",
-      keyFile: "/run/key",
+      upstreamKeyFile: "/run/key",
       logFile: "/logs/gateway.jsonl",
       logMaxMegabytes: 5,
-      logMaxFiles: 2,
+      logRotatedFilesKept: 2,
       logLevel: "debug",
     },
   );
@@ -71,8 +71,8 @@ test("refuses a number that isn't whole or is out of range", () => {
     ["GATEWAY_MAX_BODY_MB", "0", "1 to 100"],
     ["GATEWAY_MAX_BODY_MB", "101", "1 to 100"],
     ["GATEWAY_LOG_MAX_MB", "0", "1 to 100000"],
-    ["GATEWAY_LOG_MAX_FILES", "0", "1 to 1000"],
-    ["GATEWAY_LOG_MAX_FILES", "1001", "1 to 1000"],
+    ["GATEWAY_LOG_ROTATED_FILES", "0", "1 to 1000"],
+    ["GATEWAY_LOG_ROTATED_FILES", "1001", "1 to 1000"],
   ] as const) {
     assert.throws(
       () => readConfig({ ...token, [name]: value }),

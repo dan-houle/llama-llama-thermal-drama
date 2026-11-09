@@ -5,7 +5,7 @@ import type { Config } from "./types/Config.ts";
 export function readConfig(env: NodeJS.ProcessEnv): Config {
   const problems: string[] = [];
   const config: Config = {
-    listenHost: valueOf(env, "GATEWAY_HOST") ?? DEFAULTS.listenHost,
+    listenHost: nonEmptyValueOf(env, "GATEWAY_HOST") ?? DEFAULTS.listenHost,
     listenPort: wholeNumberOf(
       env,
       "GATEWAY_PORT",
@@ -14,7 +14,8 @@ export function readConfig(env: NodeJS.ProcessEnv): Config {
       65535,
       problems,
     ),
-    upstreamHost: valueOf(env, "UPSTREAM_HOST") ?? DEFAULTS.upstreamHost,
+    upstreamHost:
+      nonEmptyValueOf(env, "UPSTREAM_HOST") ?? DEFAULTS.upstreamHost,
     upstreamPort: wholeNumberOf(
       env,
       "UPSTREAM_PORT",
@@ -38,9 +39,10 @@ export function readConfig(env: NodeJS.ProcessEnv): Config {
       100,
       problems,
     ),
-    clientToken: valueOf(env, "GATEWAY_CLIENT_TOKEN") ?? "",
-    keyFile: valueOf(env, "GATEWAY_KEY_FILE") ?? DEFAULTS.keyFile,
-    logFile: valueOf(env, "GATEWAY_LOG_FILE") ?? DEFAULTS.logFile,
+    clientToken: nonEmptyValueOf(env, "GATEWAY_CLIENT_TOKEN") ?? "",
+    upstreamKeyFile:
+      nonEmptyValueOf(env, "UPSTREAM_KEY_FILE") ?? DEFAULTS.upstreamKeyFile,
+    logFile: nonEmptyValueOf(env, "GATEWAY_LOG_FILE") ?? DEFAULTS.logFile,
     logMaxMegabytes: wholeNumberOf(
       env,
       "GATEWAY_LOG_MAX_MB",
@@ -50,10 +52,10 @@ export function readConfig(env: NodeJS.ProcessEnv): Config {
       problems,
     ),
     // LogTape's limit.
-    logMaxFiles: wholeNumberOf(
+    logRotatedFilesKept: wholeNumberOf(
       env,
-      "GATEWAY_LOG_MAX_FILES",
-      DEFAULTS.logMaxFiles,
+      "GATEWAY_LOG_ROTATED_FILES",
+      DEFAULTS.logRotatedFilesKept,
       1,
       1000,
       problems,
@@ -67,7 +69,10 @@ export function readConfig(env: NodeJS.ProcessEnv): Config {
   return config;
 }
 
-function valueOf(env: NodeJS.ProcessEnv, name: string): string | undefined {
+function nonEmptyValueOf(
+  env: NodeJS.ProcessEnv,
+  name: string,
+): string | undefined {
   const value = env[name];
   return value === "" ? undefined : value;
 }
@@ -80,7 +85,7 @@ function wholeNumberOf(
   max: number,
   problems: string[],
 ): number {
-  const value = valueOf(env, name);
+  const value = nonEmptyValueOf(env, name);
   if (value === undefined) return fallback;
   const number = Number(value);
   if (!/^\d+$/.test(value) || number < min || number > max) {
@@ -96,7 +101,7 @@ function flagOf(
   fallback: boolean,
   problems: string[],
 ): boolean {
-  const value = valueOf(env, name);
+  const value = nonEmptyValueOf(env, name);
   if (value === undefined) return fallback;
   if (value === "0") return false;
   if (value === "1") return true;
@@ -110,7 +115,7 @@ function logLevelOf(
   fallback: LogLevel,
   problems: string[],
 ): LogLevel {
-  const value = valueOf(env, name);
+  const value = nonEmptyValueOf(env, name);
   if (value === undefined) return fallback;
   if (isLogLevel(value)) return value;
   problems.push(`${name} must be one of ${getLogLevels().join(", ")}`);

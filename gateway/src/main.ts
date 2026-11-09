@@ -1,20 +1,20 @@
 import { dispose, getLogger } from "@logtape/logtape";
 import { readConfig } from "./config/readConfig.ts";
-import { readServerKey } from "./config/readServerKey.ts";
+import { readUpstreamKey } from "./config/readUpstreamKey.ts";
 import type { Config } from "./config/types/Config.ts";
 import { configureLogging } from "./log/configureLogging.ts";
 import { errorMessage } from "./log/errorMessage.ts";
 import { GatewayServer } from "./server/GatewayServer.ts";
 
 let config: Config;
-let serverKey: string;
+let upstreamKey: string;
 try {
   config = readConfig(process.env);
-  serverKey = readServerKey(config.keyFile);
+  upstreamKey = readUpstreamKey(config.upstreamKeyFile);
   await configureLogging({
     file: config.logFile,
     maxBytes: config.logMaxMegabytes * 1024 * 1024,
-    maxFiles: config.logMaxFiles,
+    rotatedFilesKept: config.logRotatedFilesKept,
     level: config.logLevel,
   });
 } catch (err) {
@@ -29,7 +29,7 @@ const server = new GatewayServer({
   upstream: {
     host: config.upstreamHost,
     port: config.upstreamPort,
-    serverKey,
+    key: upstreamKey,
   },
 });
 process.once("SIGTERM", shutdown);

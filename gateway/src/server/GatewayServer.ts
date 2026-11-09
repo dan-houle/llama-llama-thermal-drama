@@ -7,19 +7,20 @@ import {
 } from "node:http";
 import type { AddressInfo } from "node:net";
 import { getLogger } from "@logtape/logtape";
-import { refusalFor } from "../gate/refusalFor.ts";
-import type { Refusal } from "../gate/types/Refusal.ts";
+import { accessRefusalFor } from "../access/accessRefusalFor.ts";
+import type { Refusal } from "../access/types/Refusal.ts";
 import { errorMessage } from "../log/errorMessage.ts";
 import { logExchange } from "../log/logExchange.ts";
 import { requestRecord } from "../log/requestRecord.ts";
 import type { RequestRecord } from "../log/types/RequestRecord.ts";
-import { ForwardedRequest } from "./ForwardedRequest.ts";
 import { rewriteSystemMessagesAsUserReminders } from "../systemMessages/rewriteSystemMessagesAsUserReminders.ts";
+import { ForwardedExchange } from "./ForwardedExchange.ts";
 import { readBody } from "./readBody.ts";
-import { sendError } from "./sendError.ts";
-import type { Arrival } from "./types/Arrival.ts";
-import type { BodyRead } from "./types/BodyRead.ts";
+import { sendGatewayError } from "./sendGatewayError.ts";
+import type { AllowedRequest } from "./types/AllowedRequest.ts";
+import type { RequestStart } from "./types/RequestStart.ts";
 import type { GatewayServerOptions } from "./types/GatewayServerOptions.ts";
+import type { ReadBodyResult } from "./types/ReadBodyResult.ts";
 
 export class GatewayServer {
   private readonly options: GatewayServerOptions;
@@ -27,7 +28,7 @@ export class GatewayServer {
   private readonly logger = getLogger(["gateway"]);
   // Lets open exchanges log their records before close() returns: closing
   // their connections would log them only after.
-  private readonly stopping = new AbortController();
+  private readonly shutdown = new AbortController();
   private lastSeq = 0;
 
   constructor(options: GatewayServerOptions) {
@@ -42,7 +43,7 @@ export class GatewayServer {
   }
 
   async close(): Promise<void> {
-    this.stopping.abort();
+    this.shutdown.abort();
     this.server.close();
     this.server.closeAllConnections();
     await once(this.server, "close");
@@ -52,49 +53,49 @@ export class GatewayServer {
     req: IncomingMessage,
     res: ServerResponse,
   ): void => {
-    const arrival: Arrival = {
+    const requestStart: RequestStart = {
       seq: ++this.lastSeq,
       startedAt: new Date(),
-      started: performance.now(),
+      monotonicStartMs: performance.now(),
     };
-    void this.answer(req, res, arrival);
+    void this.handleRequest(req, res, requestStart);
   };
 
-  private async answer(
+  private async handleRequest(
     req: IncomingMessage,
     res: ServerResponse,
-    arrival: Arrival,
+    requestStart: RequestStart,
   ): Promise<void> {
     const method = req.method ?? "GET";
     const path = req.url ?? "/";
     try {
-      const refusal = refusalFor(
+      const refusal = accessRefusalFor(
         method,
         path,
         req.headers,
         this.options.clientToken,
       );
       if (refusal) {
-        this.refuse(
+        this.sendRefusal(
           res,
-          arrival,
+          requestStart,
           requestRecord(method, path, req.headers),
           refusal,
           0,
         );
         return;
       }
-      let read: BodyRead;
+      let read: ReadBodyResult;
       try {
         read = await readBody(req, this.options.maxBodyBytes);
       } catch {
         this.logger.debug(
           "request {seq}: {method} {path} dropped: {reason} before its body ended",
           {
-            seq: arrival.seq,
+            seq: requestStart.seq,
             method,
             path,
-            reason: this.stopping.signal.aborted
+            reason: this.shutdown.signal.aborted
               ? "the gateway stopped"
               : "the client left",
           },
@@ -102,60 +103,66 @@ export class GatewayServer {
         return;
       }
       if (read.body === null) {
-        this.refuse(
+        this.sendRefusal(
           res,
-          arrival,
+          requestStart,
           requestRecord(method, path, req.headers),
           { status: 413, message: "request body too large" },
-          read.received,
+          read.receivedBytes,
         );
         return;
       }
-      const request = requestRecord(method, path, req.headers, read.body);
+      const clientRequest = requestRecord(method, path, req.headers, read.body);
       const rewrite = this.options.rewriteSystemMessages
-        ? rewriteSystemMessagesAsUserReminders(request.body)
+        ? rewriteSystemMessagesAsUserReminders(clientRequest.body)
         : null;
-      const forwarding = {
-        res,
-        arrival,
-        request,
-        received: read.received,
+      const allowedRequest: AllowedRequest = {
+        requestStart,
+        clientRequest,
+        clientResponse: res,
+        receivedBytes: read.receivedBytes,
         rewrite,
-        body:
+        upstreamBody:
           rewrite === null
             ? read.body
             : Buffer.from(JSON.stringify(rewrite.body)),
-        signal: this.stopping.signal,
+        shutdownSignal: this.shutdown.signal,
       };
-      new ForwardedRequest(forwarding, this.options.upstream).send();
+      new ForwardedExchange(allowedRequest, this.options.upstream).start();
     } catch (err) {
       // JSON.stringify throws on nesting deeper than it can write, which
       // JSON.parse accepts.
       this.logger.error("request {seq}: gateway error: {error}", {
-        seq: arrival.seq,
+        seq: requestStart.seq,
         error: errorMessage(err),
       });
-      sendError(res, 500, "gateway failed");
+      sendGatewayError(res, 500, "gateway failed");
     }
   }
 
-  private refuse(
+  private sendRefusal(
     res: ServerResponse,
-    arrival: Arrival,
-    request: RequestRecord,
+    requestStart: RequestStart,
+    clientRequest: RequestRecord,
     refusal: Refusal,
-    received: number,
+    receivedBytes: number,
   ): void {
-    const answer = sendError(res, refusal.status, refusal.message);
+    const answer = sendGatewayError(res, refusal.status, refusal.message);
     logExchange(
       {
-        seq: arrival.seq,
-        started_at: arrival.startedAt.toISOString(),
-        timings_ms: { end: Math.round(performance.now() - arrival.started) },
-        bytes: { received, forwarded: 0, returned: Buffer.byteLength(answer) },
-        request,
+        seq: requestStart.seq,
+        started_at: requestStart.startedAt.toISOString(),
+        timings_ms: {
+          end: Math.round(performance.now() - requestStart.monotonicStartMs),
+        },
+        bytes: {
+          received: receivedBytes,
+          forwarded: 0,
+          returned: Buffer.byteLength(answer),
+        },
+        request: clientRequest,
         refused: true,
-        response: { status: refusal.status, headers: {}, body: answer },
+        gateway_response: { status: refusal.status, body: answer },
       },
       refusal.status,
     );

@@ -4,11 +4,11 @@ How the TypeScript packages here are written. Each is a pnpm workspace package t
 
 ## Layout
 
-- Code and tests live in `src/`, in a folder per feature or component, such as `src/gate/` or `src/log/`.
+- Code and tests live in `src/`, in a folder per feature or component, such as `src/access/` or `src/log/`.
 - The entry point is `src/main.ts`. It reads the configuration, builds the objects and starts them. Nothing else reads `process.env`.
-- Configuration lives in `src/config/`: the defaults in `defaults.ts`, and `readConfig(env)`, a pure function that reads environment variables over them, checks them, and throws one error listing every problem. A value someone might tune belongs there. A fixed rule, such as which paths the gate allows, stays with the code it defines.
+- Configuration lives in `src/config/`: the defaults in `defaults.ts`, and `readConfig(env)`, a pure function that reads environment variables over them, checks them, and throws one error listing every problem. A value someone might tune belongs there. A fixed rule, such as which paths access control allows, stays with the code it defines.
 - Each file holds one class, or one exported function plus any helpers only it uses.
-- Class files are named after the class, in PascalCase (`GatewayServer.ts`), and function files after the function (`refusalFor.ts`).
+- Class files are named after the class, in PascalCase (`GatewayServer.ts`), and function files after the function (`accessRefusalFor.ts`).
 - Types and interfaces live in a `types/` folder beside the code that owns them, one per file, named after the type.
 
 ## Classes and functions

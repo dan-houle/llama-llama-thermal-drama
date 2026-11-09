@@ -1,22 +1,22 @@
 // GatewayServer against a mock llama-server, with LogTape logging to a
-// capture. The gate's and the system message rewrite's own suites cover
-// their rules.
+// capture. Access control's and the system message rewrite's own suites
+// cover their rules.
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { request, type IncomingMessage } from "node:http";
 import { setTimeout as sleep } from "node:timers/promises";
-import { LogCapture } from "../log/configureLogging.mock.ts";
+import { MockLogging } from "../log/configureLogging.mock.ts";
 import type { ExchangeRecord } from "../log/types/ExchangeRecord.ts";
 import { rewriteSystemMessagesAsUserReminders } from "../systemMessages/rewriteSystemMessagesAsUserReminders.ts";
 import { GatewayServer } from "./GatewayServer.ts";
 import { MockLlamaServer } from "./LlamaServer.mock.ts";
 
 const CLIENT_TOKEN = "client-token";
-const SERVER_KEY = "server-key";
+const UPSTREAM_KEY = "upstream-key";
 const MAX_BODY_BYTES = 1024 * 1024;
 const llama = new MockLlamaServer();
-const logs = new LogCapture();
+const logs = new MockLogging();
 let llamaPort = 0;
 
 // A GatewayServer in front of the mock llama-server, on a free local port.
@@ -29,7 +29,7 @@ class TestGateway {
       clientToken: CLIENT_TOKEN,
       rewriteSystemMessages,
       maxBodyBytes: MAX_BODY_BYTES,
-      upstream: { host: "127.0.0.1", port: llamaPort, serverKey: SERVER_KEY },
+      upstream: { host: "127.0.0.1", port: llamaPort, key: UPSTREAM_KEY },
     });
   }
 
@@ -93,7 +93,7 @@ function recordSince(from: number): ExchangeRecord {
 
 function ignore(): void {}
 
-test("forwards an allowed request with the server's key, and logs it as it arrived", async () => {
+test("forwards an allowed request with the upstream key, and logs it as it arrived", async () => {
   const logged = logs.entries.length;
   const body = JSON.stringify({ messages: [{ role: "user", content: "go" }] });
   const path = "/v1/messages?beta=true";
@@ -104,7 +104,7 @@ test("forwards an allowed request with the server's key, and logs it as it arriv
   const sent = llama.last();
   assert.equal(sent.path, path);
   assert.equal(sent.body, body);
-  assert.equal(sent.headers.authorization, `Bearer ${SERVER_KEY}`);
+  assert.equal(sent.headers.authorization, `Bearer ${UPSTREAM_KEY}`);
   const record = recordSince(logged);
   assert.equal(record.request.method, "POST");
   assert.equal(record.request.path, path);
@@ -127,7 +127,7 @@ test("numbers requests in order", async () => {
   assert.equal(seqs[1], (seqs[0] ?? 0) + 1);
 });
 
-test("refuses what the gate refuses, without forwarding or reading it", async () => {
+test("refuses what access control refuses, without forwarding or reading it", async () => {
   const reached = llama.requests.length;
   const logged = logs.entries.length;
   const { status, text } = await post(rewriting, "wrong", "{}");
@@ -148,7 +148,7 @@ test("refuses what the gate refuses, without forwarding or reading it", async ()
   const record = whole?.properties as ExchangeRecord | undefined;
   assert.equal(record?.refused, true);
   assert.equal(record && "body" in record.request, false);
-  assert.deepEqual(record?.response, { status: 401, headers: {}, body: text });
+  assert.deepEqual(record?.gateway_response, { status: 401, body: text });
   assert.equal(typeof record?.timings_ms.end, "number");
 });
 

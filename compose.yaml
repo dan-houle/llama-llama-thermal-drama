@@ -33,14 +33,14 @@ services:
       # What the agent sends in place of the server's key. It isn't a secret,
       # and it must match the agent's ANTHROPIC_AUTH_TOKEN below.
       - GATEWAY_CLIENT_TOKEN=ltd-sandbox-placeholder
-      - GATEWAY_KEY_FILE=/run/llama-api-key
+      - UPSTREAM_KEY_FILE=/run/llama-api-key
       # Passed through only if set; the gateway has the defaults.
       - UPSTREAM_PORT
       - GATEWAY_REWRITE_SYSTEM_MESSAGES
       - GATEWAY_MAX_BODY_MB
       - GATEWAY_LOG_LEVEL
       - GATEWAY_LOG_MAX_MB
-      - GATEWAY_LOG_MAX_FILES
+      - GATEWAY_LOG_ROTATED_FILES
     volumes:
       - ./logs/gateway:/app/logs/gateway
       # Needs ~/.config/ltd in Docker Desktop's file sharing. Without

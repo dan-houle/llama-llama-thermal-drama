@@ -12,9 +12,9 @@ import { fileURLToPath } from "node:url";
 
 const main = fileURLToPath(new URL("./main.ts", import.meta.url));
 const dir = mkdtempSync(join(tmpdir(), "ltd-gateway-main-test-"));
-const keyFile = join(dir, "key");
+const upstreamKeyFile = join(dir, "key");
 const logFile = join(dir, "logs", "gateway.jsonl");
-writeFileSync(keyFile, "test-key\n");
+writeFileSync(upstreamKeyFile, "test-key\n");
 
 after(() => {
   rmSync(dir, { recursive: true, force: true });
@@ -42,7 +42,7 @@ function exitOf(settings: Record<string, string>): {
 }
 
 test("exits without a client token", () => {
-  const { status, stderr } = exitOf({ GATEWAY_KEY_FILE: keyFile });
+  const { status, stderr } = exitOf({ UPSTREAM_KEY_FILE: upstreamKeyFile });
   assert.equal(status, 1);
   assert.match(stderr, /GATEWAY_CLIENT_TOKEN is not set/);
 });
@@ -50,7 +50,7 @@ test("exits without a client token", () => {
 test("exits when the key can't be read", () => {
   const { status, stderr } = exitOf({
     GATEWAY_CLIENT_TOKEN: "token",
-    GATEWAY_KEY_FILE: join(dir, "missing"),
+    UPSTREAM_KEY_FILE: join(dir, "missing"),
   });
   assert.equal(status, 1);
   assert.match(stderr, /cannot read/);
@@ -58,7 +58,10 @@ test("exits when the key can't be read", () => {
 
 test("starts with a token and a key, says where it logs, and stops on SIGTERM", async () => {
   const child = spawn(process.execPath, [main], {
-    env: env({ GATEWAY_CLIENT_TOKEN: "token", GATEWAY_KEY_FILE: keyFile }),
+    env: env({
+      GATEWAY_CLIENT_TOKEN: "token",
+      UPSTREAM_KEY_FILE: upstreamKeyFile,
+    }),
   });
   const [line] = (await once(child.stdout, "data")) as [Buffer];
   child.kill("SIGTERM");

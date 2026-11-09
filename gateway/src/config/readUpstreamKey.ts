@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { errorMessage } from "../log/errorMessage.ts";
 
-export function readServerKey(path: string): string {
+export function readUpstreamKey(path: string): string {
   let key: string;
   try {
     key = readFileSync(path, "utf8").trim();

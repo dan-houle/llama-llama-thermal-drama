@@ -8,10 +8,10 @@ export function requestRecord(
   body?: Buffer,
 ): RequestRecord {
   if (body === undefined) return { method, path, headers };
-  return { method, path, headers, body: bodyForLog(body) };
+  return { method, path, headers, body: parseJsonOrText(body) };
 }
 
-function bodyForLog(body: Buffer): unknown {
+function parseJsonOrText(body: Buffer): unknown {
   if (body.length === 0) return null;
   const text = body.toString("utf8");
   try {

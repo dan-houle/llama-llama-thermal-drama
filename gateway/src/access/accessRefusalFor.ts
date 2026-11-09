@@ -15,7 +15,7 @@ const allowedHostnames = new Set(["ltd-gateway", "127.0.0.1", "localhost"]);
 
 // Host first, so websites learn nothing; then the path, so /slots gets the
 // same 404 with or without the token.
-export function refusalFor(
+export function accessRefusalFor(
   method: string,
   url: string,
   headers: IncomingHttpHeaders,

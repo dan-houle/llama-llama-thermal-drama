@@ -1,18 +1,18 @@
 import type { IncomingMessage } from "node:http";
-import type { BodyRead } from "./types/BodyRead.ts";
+import type { ReadBodyResult } from "./types/ReadBodyResult.ts";
 
 // Reads past maxBytes without keeping it, so the client gets 413, not a reset.
 export async function readBody(
   req: IncomingMessage,
   maxBytes: number,
-): Promise<BodyRead> {
+): Promise<ReadBodyResult> {
   const chunks: Buffer[] = [];
-  let received = 0;
+  let receivedBytes = 0;
   for await (const chunk of req) {
-    received += (chunk as Buffer).length;
-    if (received <= maxBytes) chunks.push(chunk as Buffer);
+    receivedBytes += (chunk as Buffer).length;
+    if (receivedBytes <= maxBytes) chunks.push(chunk as Buffer);
     else chunks.length = 0;
   }
-  if (received > maxBytes) return { body: null, received };
-  return { body: Buffer.concat(chunks), received };
+  if (receivedBytes > maxBytes) return { body: null, receivedBytes };
+  return { body: Buffer.concat(chunks), receivedBytes };
 }

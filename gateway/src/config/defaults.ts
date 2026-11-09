@@ -10,13 +10,12 @@ export const DEFAULTS: Omit<Config, "clientToken"> = {
   upstreamPort: 9931,
   rewriteSystemMessages: true,
   maxBodyMegabytes: 16,
-  keyFile: join(homedir(), ".config/ltd/llama-api-key"),
+  upstreamKeyFile: join(homedir(), ".config/ltd/llama-api-key"),
   // The repo's logs/, from both src/config/ and dist/config/.
   logFile: fileURLToPath(
     new URL("../../../logs/gateway/gateway.jsonl", import.meta.url),
   ),
   logMaxMegabytes: 100,
-  // Rotated files kept, besides the current one.
-  logMaxFiles: 10,
+  logRotatedFilesKept: 10,
   logLevel: "info",
 };

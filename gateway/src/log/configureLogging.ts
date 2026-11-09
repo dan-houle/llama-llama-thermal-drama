@@ -11,7 +11,7 @@ import { redactByField } from "@logtape/redaction";
 import type { LoggingOptions } from "./types/LoggingOptions.ts";
 
 // Exact, case-sensitive names, at any depth. Node lowercases header names.
-const secretFields = [
+const redactedFieldNames = [
   "authorization",
   "x-api-key",
   "proxy-authorization",
@@ -22,7 +22,7 @@ export async function configureLogging(options: LoggingOptions): Promise<void> {
   await mkdir(dirname(options.file), { recursive: true });
   const file = getRotatingFileSink(options.file, {
     maxSize: options.maxBytes,
-    maxFiles: options.maxFiles,
+    maxFiles: options.rotatedFilesKept,
     // Unbuffered. Only fsync runs off the event loop.
     bufferSize: 0,
     nonBlocking: true,
@@ -33,7 +33,7 @@ export async function configureLogging(options: LoggingOptions): Promise<void> {
   // Message only, so bodies stay off the console. LogTape escapes values.
   const consoleSink = getConsoleSink({
     formatter: getTextFormatter({
-      timestamp: isoTime,
+      timestamp: utcTimeOfDay,
       category: ".",
       value: "bare",
     }),
@@ -43,7 +43,7 @@ export async function configureLogging(options: LoggingOptions): Promise<void> {
     sinks: {
       console: consoleSink,
       file: redactByField(file, {
-        fieldPatterns: secretFields,
+        fieldPatterns: redactedFieldNames,
         action: redacted,
         // LogTape's defaults (20 deep, 1,000 entries) would truncate requests.
         maxDepth: 1000,
@@ -66,7 +66,7 @@ export async function configureLogging(options: LoggingOptions): Promise<void> {
   });
 }
 
-function isoTime(timestamp: number): string {
+function utcTimeOfDay(timestamp: number): string {
   return new Date(timestamp).toISOString().slice(11);
 }
 
