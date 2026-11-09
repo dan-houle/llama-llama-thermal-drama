@@ -1,4 +1,9 @@
+import type { Message } from "./Message.ts";
+
 export type FoldedRequest = {
-  readonly body: Record<string, unknown>; // the request body, with messages folded
-  readonly folded: number[]; // the indexes of the entries it folded
+  readonly body: {
+    readonly messages: Message[];
+    readonly [key: string]: unknown;
+  };
+  readonly folded: number[]; // indexes of the folded messages
 };

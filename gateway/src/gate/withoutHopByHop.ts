@@ -1,8 +1,6 @@
 import type { IncomingHttpHeaders } from "node:http";
 
-// The headers that describe one connection rather than the request (RFC 9110
-// section 7.6.1), plus the old proxy-connection. Node sets its own for the
-// connection it opens.
+// RFC 9110 section 7.6.1, plus the legacy proxy-connection.
 const hopByHop = new Set([
   "connection",
   "keep-alive",
@@ -15,8 +13,6 @@ const hopByHop = new Set([
   "upgrade",
 ]);
 
-// The headers without the hop-by-hop ones, and without any that Connection
-// names as such. The input isn't modified.
 export function withoutHopByHop(
   headers: IncomingHttpHeaders,
 ): IncomingHttpHeaders {
@@ -28,7 +24,6 @@ export function withoutHopByHop(
   return kept;
 }
 
-// The header names a Connection value lists, in lower case.
 function namesIn(connection: string | undefined): Set<string> {
   const names = new Set<string>();
   for (const name of (connection ?? "").split(",")) {

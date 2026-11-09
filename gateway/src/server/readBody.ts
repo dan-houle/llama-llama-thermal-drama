@@ -1,9 +1,7 @@
 import type { IncomingMessage } from "node:http";
 import type { BodyRead } from "./types/BodyRead.ts";
 
-// A request's body, whole. Past maxBytes the body is dropped but still read
-// to its end, so the client gets an answer rather than a reset connection.
-// Rejects if the client leaves first.
+// Reads past maxBytes without keeping it, so the client gets 413, not a reset.
 export async function readBody(
   req: IncomingMessage,
   maxBytes: number,

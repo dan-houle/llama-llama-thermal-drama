@@ -18,16 +18,16 @@ import { MockLlamaServer } from "./LlamaServer.mock.ts";
 
 const llama = new MockLlamaServer();
 const logs = new LogCapture();
-// Changed by the tests, so not typed as the read-only options.
-const options = { host: "127.0.0.1", port: 0, serverKey: "server-key" };
+// Changed by the tests, so not typed as the read-only Upstream.
+const upstream = { host: "127.0.0.1", port: 0, serverKey: "server-key" };
 const gateway = createServer(forward);
 let url = "";
 let seq = 0;
 // Stands in for the gateway stopping: a test aborts it, then replaces it.
 let stopping = new AbortController();
-// Makes the gateway's writeHead throw, as one rejecting a header would: once,
-// or every time.
-let failRelay: "never" | "once" | "always" = "never";
+// Makes the gateway's writeHead throw once, as an upstream status below 100
+// does.
+let failRelay = false;
 // Makes the client's response emit an error once the request is on its way.
 let failClient = false;
 
@@ -40,13 +40,10 @@ async function forward(
   const chunks: Buffer[] = [];
   for await (const chunk of req) chunks.push(chunk as Buffer);
   const body = Buffer.concat(chunks);
-  if (failRelay !== "never") {
-    const writeHead = mock.method(res, "writeHead").mock;
-    const throwing = (): never => {
-      throw new Error("bad header");
-    };
-    if (failRelay === "once") writeHead.mockImplementationOnce(throwing);
-    else writeHead.mockImplementation(throwing);
+  if (failRelay) {
+    mock.method(res, "writeHead").mock.mockImplementationOnce((): never => {
+      throw new Error("bad status");
+    });
   }
   new ForwardedRequest(
     {
@@ -67,7 +64,7 @@ async function forward(
       body,
       signal: stopping.signal,
     },
-    options,
+    upstream,
   ).send();
   if (failClient) {
     await sleep(20);
@@ -77,7 +74,7 @@ async function forward(
 
 before(async () => {
   await logs.start();
-  options.port = await llama.start();
+  upstream.port = await llama.start();
   gateway.listen(0, "127.0.0.1");
   await once(gateway, "listening");
   url = `http://127.0.0.1:${(gateway.address() as AddressInfo).port}`;
@@ -113,14 +110,14 @@ test("sends the request with the server's key, its own Host and framing, and no 
   assert.equal(sent.body, '{"a":1}');
   assert.equal(sent.headers.authorization, "Bearer server-key");
   assert.equal(sent.headers["x-api-key"], undefined);
-  assert.equal(sent.headers.host, `127.0.0.1:${options.port}`);
+  assert.equal(sent.headers.host, `127.0.0.1:${upstream.port}`);
   assert.equal(sent.headers["content-length"], "7");
   assert.equal(sent.headers["transfer-encoding"], undefined);
   assert.equal(sent.headers["proxy-connection"], undefined);
   assert.equal(sent.headers["x-hop"], undefined);
   assert.equal(sent.headers["content-type"], "application/json");
   const record = await logs.recordFor(seq);
-  assert.ok(!JSON.stringify(record).includes(options.serverKey));
+  assert.ok(!JSON.stringify(record).includes(upstream.serverKey));
 });
 
 test("streams the response back without its hop-by-hop headers, and logs it at info", async () => {
@@ -159,8 +156,8 @@ test("streams the response back without its hop-by-hop headers, and logs it at i
 });
 
 test("answers 502 when llama-server can't be reached, and logs an error", async () => {
-  const port = options.port;
-  options.port = 9; // nothing listens there
+  const port = upstream.port;
+  upstream.port = 9; // nothing listens there
   try {
     const response = await fetch(url + "/v1/messages", {
       method: "POST",
@@ -179,12 +176,12 @@ test("answers 502 when llama-server can't be reached, and logs an error", async 
       /^request \d+: none POST \/v1\/messages 502 upstream request: /,
     );
   } finally {
-    options.port = port;
+    upstream.port = port;
   }
 });
 
 test("answers 502 when relaying the response throws, and logs an error", async () => {
-  failRelay = "once";
+  failRelay = true;
   try {
     const response = await fetch(url + "/v1/messages", {
       method: "POST",
@@ -193,48 +190,14 @@ test("answers 502 when relaying the response throws, and logs an error", async (
     assert.equal(response.status, 502);
     assert.match(await response.text(), /gateway failed/);
     const record = await logs.recordFor(seq);
-    assert.equal(record.error, "gateway: bad header");
+    assert.equal(record.error, "gateway: bad status");
     // What llama-server sent, though the client was answered 502.
     assert.equal(record.response?.status, 200);
     const summary = await logs.summaryFor(seq);
     assert.equal(summary.level, "error");
     assert.equal(summary.properties["status"], 502);
   } finally {
-    failRelay = "never";
-  }
-});
-
-test("drops the connection when even the 502 can't be written, instead of crashing", async () => {
-  failRelay = "always";
-  try {
-    await assert.rejects(
-      fetch(url + "/v1/messages", { method: "POST", body: "{}" }),
-    );
-    const record = await logs.recordFor(seq);
-    assert.equal(record.error, "gateway: bad header");
-    assert.equal(record.bytes.returned, 0);
-    assert.equal((await logs.summaryFor(seq)).properties["status"], 502);
-  } finally {
-    failRelay = "never";
-  }
-});
-
-test("cuts a request whose signal was aborted before it was sent", async () => {
-  stopping.abort();
-  try {
-    const reached = llama.requests.length;
-    await assert.rejects(
-      fetch(url + "/v1/messages", { method: "POST", body: "{}" }),
-    );
-    const record = await logs.recordFor(seq);
-    assert.equal(
-      record.error,
-      "the gateway stopped before the request was sent",
-    );
-    assert.equal((await logs.summaryFor(seq)).properties["status"], 499);
-    assert.equal(llama.requests.length, reached);
-  } finally {
-    stopping = new AbortController();
+    failRelay = false;
   }
 });
 

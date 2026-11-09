@@ -1,14 +1,25 @@
 import { getLogger } from "@logtape/logtape";
-import { requestSummary } from "./requestSummary.ts";
 import type { ExchangeRecord } from "./types/ExchangeRecord.ts";
 
 const logger = getLogger(["gateway"]);
 
-// Logs an exchange once it has ended: its summary at warning when it was
-// refused, error when it failed and info otherwise, then its whole record at
-// debug. status is what the client was answered.
+// status is what the client got, which can differ from llama-server's.
 export function logExchange(record: ExchangeRecord, status: number): void {
-  const summary = requestSummary(record, status);
+  const requestClass = record.request.headers["x-claude-code-request-class"];
+  // Without headers or bodies: only debug logs those.
+  const summary = {
+    seq: record.seq,
+    class: String(requestClass ?? "none"),
+    method: record.request.method,
+    path: record.request.path,
+    status,
+    started_at: record.started_at,
+    timings_ms: record.timings_ms,
+    bytes: record.bytes,
+    refused: record.refused,
+    folded: record.folded,
+    error: record.error,
+  };
   if (record.refused) {
     logger.warning(
       "request {seq}: {class} {method} {path} {status} refused",

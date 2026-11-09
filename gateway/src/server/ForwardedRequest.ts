@@ -1,6 +1,3 @@
-// A request sent on to llama-server with the server's key. Its response
-// streams back, and its record is built and logged once, when the exchange
-// ends.
 import {
   request,
   type ClientRequest,
@@ -13,12 +10,12 @@ import { errorMessage } from "../log/errorMessage.ts";
 import { logExchange } from "../log/logExchange.ts";
 import { sendError } from "./sendError.ts";
 import type { Forwarding } from "./types/Forwarding.ts";
-import type { LlamaUpstreamOptions } from "./types/LlamaUpstreamOptions.ts";
+import type { Upstream } from "./types/Upstream.ts";
 
 export class ForwardedRequest {
   private readonly forwarding: Forwarding;
   private readonly res: ServerResponse;
-  private readonly options: LlamaUpstreamOptions;
+  private readonly upstream: Upstream;
   private readonly timings: { headers?: number; first_byte?: number } = {};
   private readonly responseChunks: Buffer[] = [];
   private outbound: ClientRequest | null = null;
@@ -26,27 +23,19 @@ export class ForwardedRequest {
   private returned = 0;
   private finished = false;
 
-  constructor(forwarding: Forwarding, options: LlamaUpstreamOptions) {
+  constructor(forwarding: Forwarding, upstream: Upstream) {
     this.forwarding = forwarding;
     this.res = forwarding.res;
-    this.options = options;
+    this.upstream = upstream;
   }
 
-  // The body goes as one buffer, so it's sent with its exact length rather
-  // than whatever framing the client used.
   send(): void {
     const { request: sent, body, signal } = this.forwarding;
-    // A listener added to a signal already aborted never fires, so a request
-    // whose body arrived as the gateway stopped is cut here instead.
-    if (signal.aborted) {
-      this.cut("the gateway stopped before the request was sent");
-      return;
-    }
-    const headers = forwardedHeaders(sent.headers, this.options.serverKey);
+    const headers = forwardedHeaders(sent.headers, this.upstream.serverKey);
     headers["content-length"] = String(body.length);
     const outbound = request({
-      host: this.options.host,
-      port: this.options.port,
+      host: this.upstream.host,
+      port: this.upstream.port,
       method: sent.method,
       path: sent.path,
       headers,
@@ -60,44 +49,36 @@ export class ForwardedRequest {
     outbound.end(body);
   }
 
-  // The handlers that relay the response catch what they throw, since an
-  // exception in an event handler would stop the gateway.
   private readonly onResponse = (response: IncomingMessage): void => {
+    this.timings.headers = this.elapsed();
+    this.response = response;
     try {
-      this.timings.headers = this.elapsed();
-      this.response = response;
       this.res.writeHead(
         response.statusCode ?? 502,
         withoutHopByHop(response.headers),
       );
-      response.on("data", this.onResponseData);
-      response.on("end", this.onResponseEnd);
-      response.on("error", this.onResponseError);
     } catch (err) {
+      // An upstream status below 100, which Node's client accepts.
       this.abandon(`gateway: ${errorMessage(err)}`, "gateway failed");
+      return;
     }
+    response.on("data", this.onResponseData);
+    response.on("end", this.onResponseEnd);
+    response.on("error", this.onResponseError);
   };
 
   private readonly onResponseData = (chunk: Buffer): void => {
-    try {
-      if (this.responseChunks.length === 0) {
-        this.timings.first_byte = this.elapsed();
-      }
-      this.responseChunks.push(chunk);
-      this.res.write(chunk);
-      this.returned += chunk.length;
-    } catch (err) {
-      this.abandon(`gateway: ${errorMessage(err)}`, "gateway failed");
+    if (this.responseChunks.length === 0) {
+      this.timings.first_byte = this.elapsed();
     }
+    this.responseChunks.push(chunk);
+    this.res.write(chunk);
+    this.returned += chunk.length;
   };
 
   private readonly onResponseEnd = (): void => {
-    try {
-      this.res.end();
-      this.finish();
-    } catch (err) {
-      this.abandon(`gateway: ${errorMessage(err)}`, "gateway failed");
-    }
+    this.res.end();
+    this.finish();
   };
 
   private readonly onResponseError = (err: Error): void => {
@@ -120,10 +101,8 @@ export class ForwardedRequest {
     this.cut("the gateway stopped before the response ended");
   };
 
-  // Ends the exchange when its client connection is gone or going: the record
-  // gets the status answered so far, or 499, nginx's status for a client that
-  // left before it was answered, and the upstream request is dropped so
-  // llama-server stops generating.
+  // 499 is nginx's status for a client that left before it was answered.
+  // Destroying the upstream request stops llama-server generating.
   private cut(error: string): void {
     if (this.finished) return;
     this.finish(error, this.res.headersSent ? this.res.statusCode : 499);
@@ -131,27 +110,18 @@ export class ForwardedRequest {
     this.res.destroy();
   }
 
-  // Ends the exchange early: answers 502 if the client has had nothing yet,
-  // or cuts its response off, and drops the upstream request. Cleaning up can
-  // fire the other handlers, so only the first call does anything. If even
-  // the 502 can't be written, the client's connection is dropped instead.
+  // Cleaning up fires the other handlers, so only the first call acts.
   private abandon(error: string, message: string): void {
     if (this.finished) return;
     const answered = this.res.headersSent;
     if (!answered) {
-      try {
-        this.returned = Buffer.byteLength(sendError(this.res, 502, message));
-      } catch {
-        this.res.destroy();
-      }
+      this.returned = Buffer.byteLength(sendError(this.res, 502, message));
     }
-    this.finish(error, answered ? this.res.statusCode : 502);
+    this.finish(error);
     this.outbound?.destroy();
     if (answered) this.res.destroy();
   }
 
-  // Builds the record and logs it, once, with its error and the status the
-  // client was answered.
   private finish(error?: string, status = this.res.statusCode): void {
     if (this.finished) return;
     this.finished = true;

@@ -1,10 +1,7 @@
-// What the gateway lets through to llama-server. Clients hold a public
-// placeholder, not the server's key, so this keeps them to the Messages API.
 import type { IncomingHttpHeaders } from "node:http";
 import type { Refusal } from "./types/Refusal.ts";
 
-// The only requests Claude Code sends. Compared as whole strings, so nothing
-// like /v1/messages/../slots can get through.
+// Exact matches, so nothing like /v1/messages/../slots gets through.
 const allowedPaths = new Set([
   "/v1/messages",
   "/v1/messages?beta=true",
@@ -12,13 +9,12 @@ const allowedPaths = new Set([
   "/v1/messages/count_tokens?beta=true",
 ]);
 
-// The names the gateway is reached by. A page using DNS rebinding sends its
-// own domain, so this keeps it out.
+// Stops DNS rebinding: a rebinding page sends its own domain as Host.
+// ltd-gateway is the exception (docs/backlog.md).
 const allowedHostnames = new Set(["ltd-gateway", "127.0.0.1", "localhost"]);
 
-// Why a request can't go upstream, or null if it can. Host comes first, so a
-// website learns nothing, then the path, so a client without the token gets
-// the same 404 for /slots as one with it.
+// Host first, so websites learn nothing; then the path, so /slots gets the
+// same 404 with or without the token.
 export function refusalFor(
   method: string,
   url: string,
@@ -40,9 +36,7 @@ export function refusalFor(
   return null;
 }
 
-// The Host header without its port, in lower case. The port isn't checked: a
-// published port can be changed, and a rebinding page's domain is refused on
-// any port.
+// Any port, since the published port can be changed.
 function hostnameOf(host: string | undefined): string {
   return (host ?? "").toLowerCase().replace(/:\d+$/, "");
 }

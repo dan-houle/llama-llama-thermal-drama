@@ -25,7 +25,7 @@ function record(seq: number, changes: Partial<ExchangeRecord>): ExchangeRecord {
     request: {
       method: "POST",
       path: "/v1/messages",
-      headers: { "x-claude-code-request-class": "main" },
+      headers: { "x-claude-code-request-class": "main", "x-api-key": "token" },
       body: {},
     },
     ...changes,
@@ -33,7 +33,7 @@ function record(seq: number, changes: Partial<ExchangeRecord>): ExchangeRecord {
 }
 
 test("logs a forwarded exchange at info, then its record at debug", () => {
-  const sent = record(7, {});
+  const sent = record(7, { folded: [1], forwarded_body: { messages: [] } });
   logExchange(sent, 200);
   const [summary, whole] = logs.entries.slice(-2);
   assert.equal(summary?.level, "info");
@@ -41,7 +41,20 @@ test("logs a forwarded exchange at info, then its record at debug", () => {
     summary?.message.join(""),
     "request 7: main POST /v1/messages 200 in 1834ms",
   );
-  assert.equal(summary?.properties["status"], 200);
+  // No headers or bodies.
+  assert.deepEqual(summary?.properties, {
+    seq: 7,
+    class: "main",
+    method: "POST",
+    path: "/v1/messages",
+    status: 200,
+    started_at: "2026-11-08T09:08:07.000Z",
+    timings_ms: { end: 1834 },
+    bytes: { received: 54321, forwarded: 54400, returned: 2345 },
+    refused: undefined,
+    folded: [1],
+    error: undefined,
+  });
   assert.equal(whole?.level, "debug");
   assert.equal(
     whole?.message.join(""),

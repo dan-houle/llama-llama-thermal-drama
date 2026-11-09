@@ -2,9 +2,6 @@ import { getLogLevels, isLogLevel, type LogLevel } from "@logtape/logtape";
 import { DEFAULTS } from "./defaults.ts";
 import type { Config } from "./types/Config.ts";
 
-// The configuration from environment variables over the defaults. An empty
-// variable counts as unset. Every problem goes in one error, so a bad start
-// shows them all.
 export function readConfig(env: NodeJS.ProcessEnv): Config {
   const problems: string[] = [];
   const config: Config = {
@@ -27,12 +24,13 @@ export function readConfig(env: NodeJS.ProcessEnv): Config {
       problems,
     ),
     fold: flagOf(env, "GATEWAY_FOLD_SYSTEM", DEFAULTS.fold, problems),
+    // Above 100 needs a higher mem_limit for the gateway in compose.yaml.
     maxBodyMegabytes: wholeNumberOf(
       env,
       "GATEWAY_MAX_BODY_MB",
       DEFAULTS.maxBodyMegabytes,
       1,
-      1024,
+      100,
       problems,
     ),
     clientToken: valueOf(env, "GATEWAY_CLIENT_TOKEN") ?? "",
