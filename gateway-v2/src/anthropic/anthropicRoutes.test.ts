@@ -1,0 +1,251 @@
+import { after, test } from "node:test";
+import assert from "node:assert/strict";
+import type { LightMyRequestResponse } from "fastify";
+import { buildApp } from "../buildApp.ts";
+import {
+  countTokensRequest,
+  countToolsRequest,
+  messagesRequest,
+  tool,
+} from "./schemas/claudeCode/claudeCodeRequests.mock.ts";
+
+const app = buildApp();
+after(() => app.close());
+
+const minimalRequest = {
+  model: "qwen3.6",
+  max_tokens: 1024,
+  messages: [{ role: "user", content: "Hello" }],
+};
+
+const image = {
+  type: "image",
+  source: { type: "base64", media_type: "image/png", data: "aGk=" },
+};
+
+function withMessage(base: object, message: object): object {
+  return { ...base, messages: [message] };
+}
+
+async function post(
+  url: string,
+  payload: object,
+): Promise<LightMyRequestResponse> {
+  return await app.inject({
+    method: "POST",
+    url,
+    headers: { "anthropic-version": "2023-06-01" },
+    payload,
+  });
+}
+
+async function assertAccepted(path: string, payload: object): Promise<void> {
+  const response = await post("/anthropic" + path, payload);
+  assert.equal(response.statusCode, 200, response.body);
+  assert.deepEqual(response.json(), payload);
+}
+
+async function assertRefused(
+  path: string,
+  cases: [string, object][],
+): Promise<void> {
+  for (const [label, payload] of cases) {
+    const response = await post("/anthropic" + path, payload);
+    assert.equal(response.statusCode, 400, label);
+  }
+}
+
+test("accepts a Messages request shaped like Claude Code's, and echoes its body", async () => {
+  await assertAccepted("/v1/messages?beta=true", messagesRequest);
+});
+
+test("refuses on Messages what the API documents but Claude Code doesn't send", async () => {
+  await assertRefused("/v1/messages", [
+    [
+      "an image",
+      withMessage(minimalRequest, { role: "user", content: [image] }),
+    ],
+    [
+      "citations",
+      withMessage(minimalRequest, {
+        role: "user",
+        content: [{ type: "text", text: "Hi", citations: [] }],
+      }),
+    ],
+    [
+      "a cache_control ttl",
+      withMessage(minimalRequest, {
+        role: "user",
+        content: [
+          {
+            type: "text",
+            text: "Hi",
+            cache_control: { type: "ephemeral", ttl: "1h" },
+          },
+        ],
+      }),
+    ],
+    [
+      "a null cache_control",
+      withMessage(minimalRequest, {
+        role: "user",
+        content: [{ type: "text", text: "Hi", cache_control: null }],
+      }),
+    ],
+    ["system as a string", { ...minimalRequest, system: "Be brief." }],
+    ["tool_choice", { ...minimalRequest, tool_choice: { type: "auto" } }],
+    [
+      "assistant content as a string",
+      withMessage(minimalRequest, { role: "assistant", content: "Hi" }),
+    ],
+    [
+      "tool_result content as blocks",
+      withMessage(minimalRequest, {
+        role: "user",
+        content: [
+          {
+            type: "tool_result",
+            tool_use_id: "toolu_1",
+            content: [{ type: "text", text: "x" }],
+          },
+        ],
+      }),
+    ],
+    [
+      "a system message as blocks",
+      withMessage(minimalRequest, {
+        role: "system",
+        content: [{ type: "text", text: "x" }],
+      }),
+    ],
+    [
+      "a tool with cache_control",
+      {
+        ...minimalRequest,
+        tools: [{ ...tool, cache_control: { type: "ephemeral" } }],
+      },
+    ],
+    [
+      "an input_schema keyword Claude Code doesn't use",
+      {
+        ...minimalRequest,
+        tools: [{ ...tool, input_schema: { ...tool.input_schema, $defs: {} } }],
+      },
+    ],
+  ]);
+});
+
+test("refuses on Messages fields the API doesn't document", async () => {
+  await assertRefused("/v1/messages", [
+    ["a top-level field", { ...minimalRequest, extra: 1 }],
+    [
+      "a field only the beta API has",
+      { ...minimalRequest, context_management: { edits: [] } },
+    ],
+    [
+      "a field in a text block",
+      withMessage(minimalRequest, {
+        role: "user",
+        content: [{ type: "text", text: "Hi", extra: 1 }],
+      }),
+    ],
+    [
+      "a field in metadata",
+      { ...minimalRequest, metadata: { user_id: "u", extra: 1 } },
+    ],
+    [
+      "a field in a message",
+      withMessage(minimalRequest, { role: "user", content: "Hi", extra: 1 }),
+    ],
+    [
+      "an unknown role",
+      withMessage(minimalRequest, { role: "tool", content: "x" }),
+    ],
+  ]);
+});
+
+test("refuses on Messages values outside the API's types and limits", async () => {
+  await assertRefused("/v1/messages", [
+    ["no max_tokens", { model: "qwen3.6", messages: minimalRequest.messages }],
+    ["no model", { max_tokens: 1024, messages: minimalRequest.messages }],
+    ["max_tokens below 0", { ...minimalRequest, max_tokens: -1 }],
+    ["max_tokens as a string", { ...minimalRequest, max_tokens: "1024" }],
+    [
+      "content not text or blocks",
+      withMessage(minimalRequest, { role: "user", content: 1 }),
+    ],
+    [
+      "an empty text block",
+      withMessage(minimalRequest, {
+        role: "user",
+        content: [{ type: "text", text: "" }],
+      }),
+    ],
+    [
+      "a tool name with a space",
+      { ...minimalRequest, tools: [{ ...tool, name: "Read file" }] },
+    ],
+    [
+      "an input_schema not of type object",
+      {
+        ...minimalRequest,
+        tools: [{ ...tool, input_schema: { type: "string" } }],
+      },
+    ],
+  ]);
+});
+
+test("accepts count_tokens requests shaped like Claude Code's, and echoes their bodies", async () => {
+  await assertAccepted(
+    "/v1/messages/count_tokens?beta=true",
+    countTokensRequest,
+  );
+  await assertAccepted(
+    "/v1/messages/count_tokens?beta=true",
+    countToolsRequest,
+  );
+});
+
+test("refuses on count_tokens what Claude Code doesn't send, or the API doesn't allow", async () => {
+  await assertRefused("/v1/messages/count_tokens", [
+    [
+      "content as blocks",
+      withMessage(countTokensRequest, {
+        role: "user",
+        content: [{ type: "text", text: "Hi" }],
+      }),
+    ],
+    [
+      "an image",
+      withMessage(countTokensRequest, { role: "user", content: [image] }),
+    ],
+    [
+      "an assistant message",
+      withMessage(countTokensRequest, { role: "assistant", content: "Hi" }),
+    ],
+    [
+      "a system message",
+      withMessage(countTokensRequest, { role: "system", content: "Hi" }),
+    ],
+    ["system", { ...countTokensRequest, system: "Be brief." }],
+    ["max_tokens", { ...countTokensRequest, max_tokens: 1024 }],
+    ["stream", { ...countTokensRequest, stream: true }],
+    ["a top-level field", { ...countTokensRequest, extra: 1 }],
+    ["no model", { messages: countTokensRequest.messages }],
+  ]);
+});
+
+test("refuses a query other than beta=true", async () => {
+  for (const path of [
+    "/v1/messages?x=1",
+    "/v1/messages?beta=false",
+    "/v1/messages?beta=true&beta=true",
+    "/v1/messages/count_tokens?x=1",
+  ]) {
+    const payload = path.includes("count_tokens")
+      ? countTokensRequest
+      : minimalRequest;
+    const response = await post("/anthropic" + path, payload);
+    assert.equal(response.statusCode, 400, path);
+  }
+});
