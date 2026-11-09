@@ -16,6 +16,8 @@ const ToolReferenceBlockParam = Type.Object(
 );
 
 /**
+ *
+ *
  * @see: https://platform.claude.com/docs/en/api/typescript/messages#content_block_param:tool_result_block_param
  */
 export const ToolResultBlockParamSchema = Type.Object(
@@ -26,16 +28,9 @@ export const ToolResultBlockParamSchema = Type.Object(
     content: Type.Optional(
       Type.Union([
         Type.String(),
-        Type.Array(
-          Type.Union([
-            TextBlockParamSchema,
-            // ImageBlockParam
-            // SearchResultBlockParam
-            // DocumentBlockParam
-            ToolReferenceBlockParam,
-            // BrowserStateBlockParam
-          ]),
-        ),
+        // ImageBlockParam, SearchResultBlockParam, DocumentBlockParam, and
+        // BrowserStateBlockParam are also supported by anthropic backends
+        Type.Array(Type.Union([TextBlockParamSchema, ToolReferenceBlockParam])),
       ]),
     ),
     is_error: Type.Optional(Type.Boolean()),

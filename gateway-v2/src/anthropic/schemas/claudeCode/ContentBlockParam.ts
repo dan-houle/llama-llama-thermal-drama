@@ -6,24 +6,28 @@ import { ToolResultBlockParamSchema } from "./ToolResultBlockParam.ts";
 
 /**
  * @see: https://platform.claude.com/docs/en/api/typescript/messages#content_block_param
+ *
+ * These other content blocks are also supported but aren't sent by Claude Code
+ * with our current configs, and llama-server wouldn't know what to do with
+ * them:
+ * - ImageBlockParam
+ * - DocumentBlockParam
+ * - SearchResultBlockParam
+ * - RedactedThinkingBlockParam
+ * - ServerToolUseBlockParam
+ * - WebSearchToolResultBlockParam
+ * - WebFetchToolResultBlockParam
+ * - CodeExecutionToolResultBlockParam
+ * - BashCodeExecutionToolResultBlockParam
+ * - TextEditorCodeExecutionToolResultBlockParam
+ * - ToolSearchToolResultBlockParam
+ * - ContainerUploadBlockParam
  */
 export const ContentBlockParamSchema = Type.Union([
   TextBlockParamSchema,
-  // ImageBlockParam
-  // DocumentBlockParam
-  // SearchResultBlockParam
   ThinkingBlockParamSchema,
-  // RedactedThinkingBlockParam
   ToolUseBlockParamSchema,
   ToolResultBlockParamSchema,
-  // ServerToolUseBlockParam
-  // WebSearchToolResultBlockParam
-  // WebFetchToolResultBlockParam
-  // CodeExecutionToolResultBlockParam
-  // BashCodeExecutionToolResultBlockParam
-  // TextEditorCodeExecutionToolResultBlockParam
-  // ToolSearchToolResultBlockParam
-  // ContainerUploadBlockParam
-]); // add the rest here
+]);
 
 export type ContentBlockParam = Static<typeof ContentBlockParamSchema>;
