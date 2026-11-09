@@ -3,8 +3,8 @@ import {
   TypeBoxValidatorCompiler,
   type FastifyPluginAsyncTypebox,
 } from "@fastify/type-provider-typebox";
-import { MessageCountTokensParamsSchema } from "./schemas/claudeCode/ClaudeCodeCountTokensBody.ts";
-import { MessageCreateParamsSchema } from "./schemas/claudeCode/MessageCreateParams.ts";
+import { MessageCountTokensParamsSchema } from "./schemas/ClaudeCodeCountTokensBody.ts";
+import { MessageCreateParamsSchema } from "./schemas/MessageCreateParams.ts";
 import { MessageBaseQuerySchema } from "./schemas/MessageCreateQuery.ts";
 
 /**

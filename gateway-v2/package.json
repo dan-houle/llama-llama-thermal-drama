@@ -12,8 +12,7 @@
     "test": "node --test 'src/**/*.test.ts'",
     "lint": "eslint .",
     "format": "prettier --write .",
-    "format:check": "prettier --check .",
-    "generate:schemas": "node src/anthropic/schemas/generator/generateSchemas.ts && prettier --write src/anthropic/schemas/anthropicSchemas.ts"
+    "format:check": "prettier --check ."
   },
   "devDependencies": {
     "@eslint/js": "~10.0.1",

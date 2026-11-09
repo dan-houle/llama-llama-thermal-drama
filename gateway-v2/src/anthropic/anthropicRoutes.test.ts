@@ -7,7 +7,7 @@ import {
   countToolsRequest,
   messagesRequest,
   tool,
-} from "./schemas/claudeCode/claudeCodeRequests.mock.ts";
+} from "./anthropicRequests.mock.ts";
 
 const app = buildApp();
 after(() => app.close());
@@ -181,6 +181,21 @@ test("refuses on Messages fields the API doesn't document", async () => {
     [
       "a field in a message",
       withMessage(minimalRequest, { role: "user", content: "Hi", extra: 1 }),
+    ],
+    [
+      "a field in a tool_use caller",
+      withMessage(minimalRequest, {
+        role: "assistant",
+        content: [
+          {
+            type: "tool_use",
+            id: "toolu_1",
+            name: "Read",
+            input: {},
+            caller: { type: "direct", tool_id: "x" },
+          },
+        ],
+      }),
     ],
     [
       "an unknown role",
