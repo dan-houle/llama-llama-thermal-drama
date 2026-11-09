@@ -20,11 +20,9 @@ import { ToolSchema } from "./Tool.ts";
  * - stop_sequences
  * - thinking
  * - tool_choice
- * - user_profile_id
- * - workspace_id
  *
  * `tools` actually supports several different tools, listed below. None of
- * these tools are support by our local backend:
+ * these tools are supported by our local backend:
  * - ToolBash20250124
  * - CodeExecutionTool20250522
  * - CodeExecutionTool20250825

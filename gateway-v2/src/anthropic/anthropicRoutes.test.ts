@@ -45,33 +45,42 @@ async function assertAccepted(path: string, payload: object): Promise<void> {
   assert.deepEqual(response.json(), payload);
 }
 
+async function assertAllAccepted(
+  path: string,
+  cases: [string, object][],
+): Promise<void> {
+  await assertStatusForEach(path, 200, cases);
+}
+
 async function assertRefused(
   path: string,
   cases: [string, object][],
 ): Promise<void> {
+  await assertStatusForEach(path, 400, cases);
+}
+
+// Sends every case before failing, so one failure doesn't hide the rest.
+async function assertStatusForEach(
+  path: string,
+  status: number,
+  cases: [string, object][],
+): Promise<void> {
+  const unexpected: string[] = [];
   for (const [label, payload] of cases) {
     const response = await post("/anthropic" + path, payload);
-    assert.equal(response.statusCode, 400, label);
+    if (response.statusCode !== status) {
+      unexpected.push(`${label}: ${response.statusCode}`);
+    }
   }
+  assert.deepEqual(unexpected, []);
 }
 
 test("accepts a Messages request shaped like Claude Code's, and echoes its body", async () => {
   await assertAccepted("/v1/messages?beta=true", messagesRequest);
 });
 
-test("refuses on Messages what the API documents but Claude Code doesn't send", async () => {
-  await assertRefused("/v1/messages", [
-    [
-      "an image",
-      withMessage(minimalRequest, { role: "user", content: [image] }),
-    ],
-    [
-      "citations",
-      withMessage(minimalRequest, {
-        role: "user",
-        content: [{ type: "text", text: "Hi", citations: [] }],
-      }),
-    ],
+test("accepts on Messages documented forms Claude Code doesn't send today", async () => {
+  await assertAllAccepted("/v1/messages", [
     [
       "a cache_control ttl",
       withMessage(minimalRequest, {
@@ -85,15 +94,7 @@ test("refuses on Messages what the API documents but Claude Code doesn't send", 
         ],
       }),
     ],
-    [
-      "a null cache_control",
-      withMessage(minimalRequest, {
-        role: "user",
-        content: [{ type: "text", text: "Hi", cache_control: null }],
-      }),
-    ],
     ["system as a string", { ...minimalRequest, system: "Be brief." }],
-    ["tool_choice", { ...minimalRequest, tool_choice: { type: "auto" } }],
     [
       "assistant content as a string",
       withMessage(minimalRequest, { role: "assistant", content: "Hi" }),
@@ -132,6 +133,30 @@ test("refuses on Messages what the API documents but Claude Code doesn't send", 
         tools: [{ ...tool, input_schema: { ...tool.input_schema, $defs: {} } }],
       },
     ],
+  ]);
+});
+
+test("refuses on Messages documented fields and blocks the gateway leaves out", async () => {
+  await assertRefused("/v1/messages", [
+    [
+      "an image",
+      withMessage(minimalRequest, { role: "user", content: [image] }),
+    ],
+    [
+      "citations",
+      withMessage(minimalRequest, {
+        role: "user",
+        content: [{ type: "text", text: "Hi", citations: [] }],
+      }),
+    ],
+    [
+      "a null cache_control",
+      withMessage(minimalRequest, {
+        role: "user",
+        content: [{ type: "text", text: "Hi", cache_control: null }],
+      }),
+    ],
+    ["tool_choice", { ...minimalRequest, tool_choice: { type: "auto" } }],
   ]);
 });
 
@@ -206,18 +231,14 @@ test("accepts count_tokens requests shaped like Claude Code's, and echoes their 
   );
 });
 
-test("refuses on count_tokens what Claude Code doesn't send, or the API doesn't allow", async () => {
-  await assertRefused("/v1/messages/count_tokens", [
+test("accepts on count_tokens documented forms Claude Code doesn't send today", async () => {
+  await assertAllAccepted("/v1/messages/count_tokens", [
     [
       "content as blocks",
       withMessage(countTokensRequest, {
         role: "user",
         content: [{ type: "text", text: "Hi" }],
       }),
-    ],
-    [
-      "an image",
-      withMessage(countTokensRequest, { role: "user", content: [image] }),
     ],
     [
       "an assistant message",
@@ -228,6 +249,15 @@ test("refuses on count_tokens what Claude Code doesn't send, or the API doesn't 
       withMessage(countTokensRequest, { role: "system", content: "Hi" }),
     ],
     ["system", { ...countTokensRequest, system: "Be brief." }],
+  ]);
+});
+
+test("refuses on count_tokens what the gateway leaves out, or the API doesn't allow", async () => {
+  await assertRefused("/v1/messages/count_tokens", [
+    [
+      "an image",
+      withMessage(countTokensRequest, { role: "user", content: [image] }),
+    ],
     ["max_tokens", { ...countTokensRequest, max_tokens: 1024 }],
     ["stream", { ...countTokensRequest, stream: true }],
     ["a top-level field", { ...countTokensRequest, extra: 1 }],

@@ -2,7 +2,7 @@ import { Type, type Static } from "typebox";
 import { CacheControlEphemeralSchema } from "./CacheControlEphemeral.ts";
 import { TextBlockParamSchema } from "./TextBlockParam.ts";
 
-const ToolReferenceBlockParam = Type.Object(
+const ToolReferenceBlockParamSchema = Type.Object(
   {
     type: Type.Literal("tool_reference"),
     tool_name: Type.String({
@@ -16,8 +16,6 @@ const ToolReferenceBlockParam = Type.Object(
 );
 
 /**
- *
- *
  * @see: https://platform.claude.com/docs/en/api/typescript/messages#content_block_param:tool_result_block_param
  */
 export const ToolResultBlockParamSchema = Type.Object(
@@ -30,7 +28,9 @@ export const ToolResultBlockParamSchema = Type.Object(
         Type.String(),
         // ImageBlockParam, SearchResultBlockParam, DocumentBlockParam, and
         // BrowserStateBlockParam are also supported by anthropic backends
-        Type.Array(Type.Union([TextBlockParamSchema, ToolReferenceBlockParam])),
+        Type.Array(
+          Type.Union([TextBlockParamSchema, ToolReferenceBlockParamSchema]),
+        ),
       ]),
     ),
     is_error: Type.Optional(Type.Boolean()),

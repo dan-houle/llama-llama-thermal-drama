@@ -4,7 +4,7 @@ import { MessageParamSchema } from "./MessageParam.ts";
 import { TextBlockParamSchema } from "./TextBlockParam.ts";
 
 /**
- * 
+ *
  * These other properties are available in the schema, but Claude Code does not
  * send them with our current config:
  * - cache_control
@@ -14,7 +14,7 @@ import { TextBlockParamSchema } from "./TextBlockParam.ts";
  * - tool_choice
  * - user_profile_id
  * - workspace_id
-
+ *
  * @see: https://platform.claude.com/docs/en/api/typescript/messages/count_tokens
  */
 export const MessageCountTokensParamsSchema = Type.Object(

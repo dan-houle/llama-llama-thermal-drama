@@ -7,14 +7,10 @@ import { MessageCountTokensParamsSchema } from "./schemas/claudeCode/ClaudeCodeC
 import { MessageCreateParamsSchema } from "./schemas/claudeCode/MessageCreateParams.ts";
 import { MessageBaseQuerySchema } from "./schemas/MessageCreateQuery.ts";
 
-// The Anthropic API's routes used by Claude  buildApp
-// registers them under /anthropic.
-
 /**
- * The Anthropic API's routes used by Claude Code
+ * The Anthropic API's routes used by Claude Code.
  *
- * buildApp registers them under /anthropic
- * @param app
+ * buildApp() registers them under /anthropic
  */
 export const anthropicRoutes: FastifyPluginAsyncTypebox = async (app) => {
   app.setValidatorCompiler(TypeBoxValidatorCompiler);

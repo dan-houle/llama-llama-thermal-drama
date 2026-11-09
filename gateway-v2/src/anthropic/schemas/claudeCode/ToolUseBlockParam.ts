@@ -2,7 +2,7 @@ import { Type, type Static } from "typebox";
 import { CacheControlEphemeralSchema } from "./CacheControlEphemeral.ts";
 
 /**
- * https://platform.claude.com/docs/en/api/typescript/messages#content_block_param:tool_use_block_param
+ * @see: https://platform.claude.com/docs/en/api/typescript/messages#content_block_param:tool_use_block_param
  */
 export const ToolUseBlockParamSchema = Type.Object(
   {
@@ -12,11 +12,14 @@ export const ToolUseBlockParamSchema = Type.Object(
     name: Type.String({ minLength: 1, maxLength: 200 }),
     cache_control: Type.Optional(CacheControlEphemeralSchema),
     caller: Type.Optional(
-      Type.Object({
-        // The schema supports other server-side callers, but our local model
-        // backend doesn't support this.
-        type: Type.Literal("direct"),
-      }),
+      Type.Object(
+        {
+          // The schema supports other server-side callers, but our local model
+          // backend doesn't support this.
+          type: Type.Literal("direct"),
+        },
+        { additionalProperties: false },
+      ),
     ),
     toolset_name: Type.Optional(
       Type.String({
