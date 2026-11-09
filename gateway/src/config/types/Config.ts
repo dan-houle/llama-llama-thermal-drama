@@ -5,7 +5,7 @@ export type Config = {
   readonly listenPort: number;
   readonly upstreamHost: string;
   readonly upstreamPort: number;
-  readonly fold: boolean;
+  readonly rewriteSystemMessages: boolean;
   readonly maxBodyMegabytes: number;
   readonly clientToken: string;
   readonly keyFile: string;

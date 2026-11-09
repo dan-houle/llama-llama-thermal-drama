@@ -126,7 +126,7 @@ export class ForwardedRequest {
     if (this.finished) return;
     this.finished = true;
     this.forwarding.signal.removeEventListener("abort", this.onStop);
-    const { arrival, request: sent, received, fold, body } = this.forwarding;
+    const { arrival, request: sent, received, rewrite, body } = this.forwarding;
     logExchange(
       {
         seq: arrival.seq,
@@ -134,8 +134,8 @@ export class ForwardedRequest {
         timings_ms: { ...this.timings, end: this.elapsed() },
         bytes: { received, forwarded: body.length, returned: this.returned },
         request: sent,
-        folded: fold?.folded,
-        forwarded_body: fold?.body,
+        rewritten_system_messages: rewrite?.rewrittenIndexes,
+        forwarded_body: rewrite?.body,
         response:
           this.response === null
             ? undefined

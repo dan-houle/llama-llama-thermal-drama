@@ -17,7 +17,7 @@ export function logExchange(record: ExchangeRecord, status: number): void {
     timings_ms: record.timings_ms,
     bytes: record.bytes,
     refused: record.refused,
-    folded: record.folded,
+    rewritten_system_messages: record.rewritten_system_messages,
     error: record.error,
   };
   if (record.refused) {

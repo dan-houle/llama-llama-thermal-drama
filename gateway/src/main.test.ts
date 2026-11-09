@@ -66,7 +66,7 @@ test("starts with a token and a key, says where it logs, and stops on SIGTERM", 
   assert.equal(code, 0);
   assert.match(
     line.toString(),
-    /^\d{2}:\d{2}:\d{2}\.\d{3}Z \[INF\] gateway: 127\.0\.0\.1:0 -> 127\.0\.0\.1:9931, fold on, logging info to \S+\/logs\/gateway\.jsonl\n$/,
+    /^\d{2}:\d{2}:\d{2}\.\d{3}Z \[INF\] gateway: 127\.0\.0\.1:0 -> 127\.0\.0\.1:9931, system message rewrite on, logging info to \S+\/logs\/gateway\.jsonl\n$/,
   );
   // Its properties go beside LogTape's fields without replacing them, and
   // the stop is flushed to the file before it exits.

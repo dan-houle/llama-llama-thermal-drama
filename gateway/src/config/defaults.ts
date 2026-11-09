@@ -8,7 +8,7 @@ export const DEFAULTS: Omit<Config, "clientToken"> = {
   listenPort: 9930,
   upstreamHost: "127.0.0.1",
   upstreamPort: 9931,
-  fold: true,
+  rewriteSystemMessages: true,
   maxBodyMegabytes: 16,
   keyFile: join(homedir(), ".config/ltd/llama-api-key"),
   // The repo's logs/, from both src/config/ and dist/config/.

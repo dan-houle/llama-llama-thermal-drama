@@ -60,7 +60,7 @@ async function forward(
         body,
       ),
       received: body.length,
-      fold: null,
+      rewrite: null,
       body,
       signal: stopping.signal,
     },

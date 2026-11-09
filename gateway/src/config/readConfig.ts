@@ -23,7 +23,12 @@ export function readConfig(env: NodeJS.ProcessEnv): Config {
       65535,
       problems,
     ),
-    fold: flagOf(env, "GATEWAY_FOLD_SYSTEM", DEFAULTS.fold, problems),
+    rewriteSystemMessages: flagOf(
+      env,
+      "GATEWAY_REWRITE_SYSTEM_MESSAGES",
+      DEFAULTS.rewriteSystemMessages,
+      problems,
+    ),
     // Above 100 needs a higher mem_limit for the gateway in compose.yaml.
     maxBodyMegabytes: wholeNumberOf(
       env,

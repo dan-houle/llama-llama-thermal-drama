@@ -19,7 +19,7 @@ test("takes each setting from its variable", () => {
       GATEWAY_PORT: "19930",
       UPSTREAM_HOST: "llama",
       UPSTREAM_PORT: "19931",
-      GATEWAY_FOLD_SYSTEM: "0",
+      GATEWAY_REWRITE_SYSTEM_MESSAGES: "0",
       GATEWAY_MAX_BODY_MB: "4",
       GATEWAY_CLIENT_TOKEN: "client-token",
       GATEWAY_KEY_FILE: "/run/key",
@@ -33,7 +33,7 @@ test("takes each setting from its variable", () => {
       listenPort: 19930,
       upstreamHost: "llama",
       upstreamPort: 19931,
-      fold: false,
+      rewriteSystemMessages: false,
       maxBodyMegabytes: 4,
       clientToken: "client-token",
       keyFile: "/run/key",
@@ -43,17 +43,21 @@ test("takes each setting from its variable", () => {
       logLevel: "debug",
     },
   );
-  assert.equal(readConfig({ ...token, GATEWAY_FOLD_SYSTEM: "1" }).fold, true);
+  assert.equal(
+    readConfig({ ...token, GATEWAY_REWRITE_SYSTEM_MESSAGES: "1" })
+      .rewriteSystemMessages,
+    true,
+  );
 });
 
 test("treats an empty variable as unset", () => {
   const config = readConfig({
     ...token,
     GATEWAY_PORT: "",
-    GATEWAY_FOLD_SYSTEM: "",
+    GATEWAY_REWRITE_SYSTEM_MESSAGES: "",
   });
   assert.equal(config.listenPort, DEFAULTS.listenPort);
-  assert.equal(config.fold, DEFAULTS.fold);
+  assert.equal(config.rewriteSystemMessages, DEFAULTS.rewriteSystemMessages);
 });
 
 test("refuses a number that isn't whole or is out of range", () => {
@@ -78,11 +82,11 @@ test("refuses a number that isn't whole or is out of range", () => {
   }
 });
 
-test("refuses a fold flag other than 0 or 1", () => {
+test("refuses a rewrite flag other than 0 or 1", () => {
   for (const flag of ["off", "false", "2"]) {
     assert.throws(
-      () => readConfig({ ...token, GATEWAY_FOLD_SYSTEM: flag }),
-      /GATEWAY_FOLD_SYSTEM must be 0 or 1/,
+      () => readConfig({ ...token, GATEWAY_REWRITE_SYSTEM_MESSAGES: flag }),
+      /GATEWAY_REWRITE_SYSTEM_MESSAGES must be 0 or 1/,
       flag,
     );
   }
@@ -104,11 +108,12 @@ test("refuses a log level LogTape doesn't have", () => {
 
 test("reports every problem at once", () => {
   assert.throws(
-    () => readConfig({ UPSTREAM_PORT: "x", GATEWAY_FOLD_SYSTEM: "x" }),
+    () =>
+      readConfig({ UPSTREAM_PORT: "x", GATEWAY_REWRITE_SYSTEM_MESSAGES: "x" }),
     {
       message:
         "UPSTREAM_PORT must be a whole number from 1 to 65535; " +
-        "GATEWAY_FOLD_SYSTEM must be 0 or 1; GATEWAY_CLIENT_TOKEN is not set",
+        "GATEWAY_REWRITE_SYSTEM_MESSAGES must be 0 or 1; GATEWAY_CLIENT_TOKEN is not set",
     },
   );
 });

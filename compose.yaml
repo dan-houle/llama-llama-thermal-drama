@@ -36,7 +36,7 @@ services:
       - GATEWAY_KEY_FILE=/run/llama-api-key
       # Passed through only if set; the gateway has the defaults.
       - UPSTREAM_PORT
-      - GATEWAY_FOLD_SYSTEM
+      - GATEWAY_REWRITE_SYSTEM_MESSAGES
       - GATEWAY_MAX_BODY_MB
       - GATEWAY_LOG_LEVEL
       - GATEWAY_LOG_MAX_MB

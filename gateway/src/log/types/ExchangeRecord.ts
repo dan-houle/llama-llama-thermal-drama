@@ -17,7 +17,7 @@ export type ExchangeRecord = {
   };
   readonly request: RequestRecord;
   readonly refused?: boolean;
-  readonly folded?: number[] | undefined; // indexes of the folded messages
+  readonly rewritten_system_messages?: number[] | undefined; // indexes
   readonly forwarded_body?: unknown;
   readonly response?:
     | {

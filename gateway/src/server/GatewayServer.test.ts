@@ -1,13 +1,14 @@
 // GatewayServer against a mock llama-server, with LogTape logging to a
-// capture. The gate's and the fold rule's own suites cover their rules.
+// capture. The gate's and the system message rewrite's own suites cover
+// their rules.
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { request, type IncomingMessage } from "node:http";
 import { setTimeout as sleep } from "node:timers/promises";
-import { foldRequestBody } from "../fold/foldRequestBody.ts";
 import { LogCapture } from "../log/configureLogging.mock.ts";
 import type { ExchangeRecord } from "../log/types/ExchangeRecord.ts";
+import { rewriteSystemMessagesAsUserReminders } from "../systemMessages/rewriteSystemMessagesAsUserReminders.ts";
 import { GatewayServer } from "./GatewayServer.ts";
 import { MockLlamaServer } from "./LlamaServer.mock.ts";
 
@@ -23,10 +24,10 @@ class TestGateway {
   url = "";
   private readonly server: GatewayServer;
 
-  constructor(fold: boolean) {
+  constructor(rewriteSystemMessages: boolean) {
     this.server = new GatewayServer({
       clientToken: CLIENT_TOKEN,
-      fold,
+      rewriteSystemMessages,
       maxBodyBytes: MAX_BODY_BYTES,
       upstream: { host: "127.0.0.1", port: llamaPort, serverKey: SERVER_KEY },
     });
@@ -43,19 +44,19 @@ class TestGateway {
   }
 }
 
-let folding: TestGateway;
-let plain: TestGateway;
+let rewriting: TestGateway;
+let passthrough: TestGateway;
 
 before(async () => {
   await logs.start();
   llamaPort = await llama.start();
-  folding = await new TestGateway(true).start();
-  plain = await new TestGateway(false).start();
+  rewriting = await new TestGateway(true).start();
+  passthrough = await new TestGateway(false).start();
 });
 
 after(async () => {
-  await folding.stop();
-  await plain.stop();
+  await rewriting.stop();
+  await passthrough.stop();
   await llama.stop();
   await logs.stop();
 });
@@ -96,7 +97,7 @@ test("forwards an allowed request with the server's key, and logs it as it arriv
   const logged = logs.entries.length;
   const body = JSON.stringify({ messages: [{ role: "user", content: "go" }] });
   const path = "/v1/messages?beta=true";
-  assert.deepEqual(await post(folding, CLIENT_TOKEN, body, path), {
+  assert.deepEqual(await post(rewriting, CLIENT_TOKEN, body, path), {
     status: 200,
     text: '{"ok":true}',
   });
@@ -111,13 +112,13 @@ test("forwards an allowed request with the server's key, and logs it as it arriv
   assert.equal(record.request.headers["x-api-key"], CLIENT_TOKEN);
   assert.deepEqual(record.request.body, JSON.parse(body));
   assert.equal(record.bytes.received, body.length);
-  assert.equal(record.folded, undefined);
+  assert.equal(record.rewritten_system_messages, undefined);
 });
 
 test("numbers requests in order", async () => {
   const logged = logs.entries.length;
-  await post(folding, CLIENT_TOKEN, "{}");
-  await post(folding, CLIENT_TOKEN, "{}");
+  await post(rewriting, CLIENT_TOKEN, "{}");
+  await post(rewriting, CLIENT_TOKEN, "{}");
   const seqs = logs.entries
     .slice(logged)
     .filter((entry) => entry.level === "info")
@@ -129,7 +130,7 @@ test("numbers requests in order", async () => {
 test("refuses what the gate refuses, without forwarding or reading it", async () => {
   const reached = llama.requests.length;
   const logged = logs.entries.length;
-  const { status, text } = await post(folding, "wrong", "{}");
+  const { status, text } = await post(rewriting, "wrong", "{}");
   assert.equal(status, 401);
   assert.equal(llama.requests.length, reached);
   const [summary, whole] = logs.entries.slice(logged);
@@ -152,7 +153,7 @@ test("refuses what the gate refuses, without forwarding or reading it", async ()
 });
 
 test("refuses from the headers, before the body has arrived", async () => {
-  const req = request(folding.url + "/v1/messages", {
+  const req = request(rewriting.url + "/v1/messages", {
     method: "POST",
     headers: { "content-length": "100", "x-api-key": "wrong" },
   });
@@ -168,7 +169,7 @@ test("answers 413 to a body over the limit, and logs it as refused", async () =>
   const reached = llama.requests.length;
   const logged = logs.entries.length;
   const body = "x".repeat(MAX_BODY_BYTES + 1);
-  const { status, text } = await post(folding, CLIENT_TOKEN, body);
+  const { status, text } = await post(rewriting, CLIENT_TOKEN, body);
   assert.equal(status, 413);
   assert.match(text, /request body too large/);
   assert.equal(llama.requests.length, reached);
@@ -180,32 +181,35 @@ test("answers 413 to a body over the limit, and logs it as refused", async () =>
   assert.equal(record?.bytes.received, body.length);
   assert.equal(record && "body" in record.request, false);
   // The connection is still good: the whole body was read.
-  assert.equal((await post(folding, CLIENT_TOKEN, "{}")).status, 200);
+  assert.equal((await post(rewriting, CLIENT_TOKEN, "{}")).status, 200);
 });
 
-test("forwards the body with the fold rule applied when it's on", async () => {
+test("forwards the body with system messages rewritten when the rewrite is on", async () => {
   const logged = logs.entries.length;
-  await post(folding, CLIENT_TOKEN, JSON.stringify(messages));
-  const expected = foldRequestBody(messages);
+  await post(rewriting, CLIENT_TOKEN, JSON.stringify(messages));
+  const expected = rewriteSystemMessagesAsUserReminders(messages);
   assert.deepEqual(JSON.parse(llama.last().body), expected?.body);
-  assert.deepEqual(recordSince(logged).folded, expected?.folded);
+  assert.deepEqual(
+    recordSince(logged).rewritten_system_messages,
+    expected?.rewrittenIndexes,
+  );
 });
 
-test("forwards the body unchanged when the fold rule is off", async () => {
+test("forwards the body unchanged when the rewrite is off", async () => {
   const logged = logs.entries.length;
   const body = JSON.stringify(messages);
-  await post(plain, CLIENT_TOKEN, body);
+  await post(passthrough, CLIENT_TOKEN, body);
   assert.equal(llama.last().body, body);
-  assert.equal(recordSince(logged).folded, undefined);
+  assert.equal(recordSince(logged).rewritten_system_messages, undefined);
 });
 
-test("answers 500 when a folded body can't be written back, and logs why", async () => {
+test("answers 500 when a rewritten body can't be written back, and logs why", async () => {
   // JSON.parse reads nesting this deep, but JSON.stringify can't write it.
   const nested = "[".repeat(100000) + "]".repeat(100000);
   const body = `{"messages":[{"role":"system","content":"x"}],"x":${nested}}`;
   const reached = llama.requests.length;
   const logged = logs.entries.length;
-  assert.equal((await post(folding, CLIENT_TOKEN, body)).status, 500);
+  assert.equal((await post(rewriting, CLIENT_TOKEN, body)).status, 500);
   assert.equal(llama.requests.length, reached);
   const [entry, ...rest] = logs.entries.slice(logged);
   assert.equal(rest.length, 0);
@@ -219,7 +223,7 @@ test("answers 500 when a folded body can't be written back, and logs why", async
 test("drops a request whose client leaves before sending its body, with a debug line", async () => {
   const reached = llama.requests.length;
   const logged = logs.entries.length;
-  const req = request(folding.url + "/v1/messages", {
+  const req = request(rewriting.url + "/v1/messages", {
     method: "POST",
     headers: { "content-length": "100", "x-api-key": CLIENT_TOKEN },
   });

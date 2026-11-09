@@ -24,7 +24,7 @@ try {
 const logger = getLogger(["gateway"]);
 const server = new GatewayServer({
   clientToken: config.clientToken,
-  fold: config.fold,
+  rewriteSystemMessages: config.rewriteSystemMessages,
   maxBodyBytes: config.maxBodyMegabytes * 1024 * 1024,
   upstream: {
     host: config.upstreamHost,
@@ -47,11 +47,11 @@ try {
   process.exit(1);
 }
 logger.info(
-  "{listen} -> {upstream}, fold {fold}, logging {logLevel} to {file}",
+  "{listen} -> {upstream}, system message rewrite {rewrite}, logging {logLevel} to {file}",
   {
     listen,
     upstream: `${config.upstreamHost}:${config.upstreamPort}`,
-    fold: config.fold ? "on" : "off",
+    rewrite: config.rewriteSystemMessages ? "on" : "off",
     logLevel: config.logLevel,
     file: config.logFile,
   },

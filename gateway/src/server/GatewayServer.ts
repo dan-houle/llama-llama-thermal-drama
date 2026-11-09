@@ -7,7 +7,6 @@ import {
 } from "node:http";
 import type { AddressInfo } from "node:net";
 import { getLogger } from "@logtape/logtape";
-import { foldRequestBody } from "../fold/foldRequestBody.ts";
 import { refusalFor } from "../gate/refusalFor.ts";
 import type { Refusal } from "../gate/types/Refusal.ts";
 import { errorMessage } from "../log/errorMessage.ts";
@@ -15,6 +14,7 @@ import { logExchange } from "../log/logExchange.ts";
 import { requestRecord } from "../log/requestRecord.ts";
 import type { RequestRecord } from "../log/types/RequestRecord.ts";
 import { ForwardedRequest } from "./ForwardedRequest.ts";
+import { rewriteSystemMessagesAsUserReminders } from "../systemMessages/rewriteSystemMessagesAsUserReminders.ts";
 import { readBody } from "./readBody.ts";
 import { sendError } from "./sendError.ts";
 import type { Arrival } from "./types/Arrival.ts";
@@ -112,15 +112,19 @@ export class GatewayServer {
         return;
       }
       const request = requestRecord(method, path, req.headers, read.body);
-      const fold = this.options.fold ? foldRequestBody(request.body) : null;
+      const rewrite = this.options.rewriteSystemMessages
+        ? rewriteSystemMessagesAsUserReminders(request.body)
+        : null;
       const forwarding = {
         res,
         arrival,
         request,
         received: read.received,
-        fold,
+        rewrite,
         body:
-          fold === null ? read.body : Buffer.from(JSON.stringify(fold.body)),
+          rewrite === null
+            ? read.body
+            : Buffer.from(JSON.stringify(rewrite.body)),
         signal: this.stopping.signal,
       };
       new ForwardedRequest(forwarding, this.options.upstream).send();

@@ -33,7 +33,10 @@ function record(seq: number, changes: Partial<ExchangeRecord>): ExchangeRecord {
 }
 
 test("logs a forwarded exchange at info, then its record at debug", () => {
-  const sent = record(7, { folded: [1], forwarded_body: { messages: [] } });
+  const sent = record(7, {
+    rewritten_system_messages: [1],
+    forwarded_body: { messages: [] },
+  });
   logExchange(sent, 200);
   const [summary, whole] = logs.entries.slice(-2);
   assert.equal(summary?.level, "info");
@@ -52,7 +55,7 @@ test("logs a forwarded exchange at info, then its record at debug", () => {
     timings_ms: { end: 1834 },
     bytes: { received: 54321, forwarded: 54400, returned: 2345 },
     refused: undefined,
-    folded: [1],
+    rewritten_system_messages: [1],
     error: undefined,
   });
   assert.equal(whole?.level, "debug");
