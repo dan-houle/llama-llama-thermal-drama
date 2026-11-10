@@ -13,6 +13,8 @@ const UserMessageParamSchema = Type.Object(
   { additionalProperties: false },
 );
 
+export type UserMessageParam = Static<typeof UserMessageParamSchema>;
+
 /**
  * @see: https://platform.claude.com/docs/en/api/typescript/messages#assistant_message_param
  */
@@ -24,6 +26,8 @@ const AssistantMessageParamSchema = Type.Object(
   { additionalProperties: false },
 );
 
+export type AssistantMessageParam = Static<typeof AssistantMessageParamSchema>;
+
 /**
  * @see: https://platform.claude.com/docs/en/api/typescript/messages#system_message_param
  */
@@ -34,6 +38,8 @@ const SystemMessageParamSchema = Type.Object(
   },
   { additionalProperties: false },
 );
+
+export type SystemMessageParam = Static<typeof SystemMessageParamSchema>;
 
 /**
  * @see: https://platform.claude.com/docs/en/api/typescript/messages#message_param

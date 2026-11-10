@@ -6,7 +6,7 @@ import type { FastifyReply } from "fastify";
 import { rejectWithoutClientToken } from "../guards/rejectWithoutClientToken.ts";
 import { buildUpstreamRequestOptions } from "../upstream/buildUpstreamRequestOptions.ts";
 import { sendUpstreamRequest } from "../upstream/sendUpstreamRequest.ts";
-import { rewriteSystemMessages } from "../systemMessages/rewriteSystemMessages.ts";
+import { rewriteAnthropicSystemMessages } from "./rewriteAnthropicSystemMessages.ts";
 import {
   CountTokensRouteSchema,
   type CountTokensRequest,
@@ -63,7 +63,10 @@ async function forwardMessages(
     key: UPSTREAM_KEY,
     path: "/v1/messages",
     body: request.server.config.GATEWAY_REWRITE_SYSTEM_MESSAGES
-      ? rewriteSystemMessages(body)
+      ? {
+          ...body,
+          messages: rewriteAnthropicSystemMessages(body.messages),
+        }
       : body,
   });
   return await sendUpstreamRequest(reply, options);
@@ -81,7 +84,10 @@ async function forwardCountTokens(
     key: UPSTREAM_KEY,
     path: "/v1/messages/count_tokens",
     body: request.server.config.GATEWAY_REWRITE_SYSTEM_MESSAGES
-      ? rewriteSystemMessages(body)
+      ? {
+          ...body,
+          messages: rewriteAnthropicSystemMessages(body.messages),
+        }
       : body,
   });
   return await sendUpstreamRequest(reply, options);
