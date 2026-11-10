@@ -4,6 +4,7 @@ import {
   type FastifyPluginAsyncTypebox,
 } from "@fastify/type-provider-typebox";
 import { MessageCountTokensParamsSchema } from "./schemas/ClaudeCodeCountTokensBody.ts";
+import { MessageBaseHeadersSchema } from "./schemas/MessageBaseHeaders.ts";
 import { MessageCreateParamsSchema } from "./schemas/MessageCreateParams.ts";
 import { MessageBaseQuerySchema } from "./schemas/MessageCreateQuery.ts";
 
@@ -18,6 +19,7 @@ export const anthropicRoutes: FastifyPluginAsyncTypebox = async (app) => {
     "/v1/messages",
     {
       schema: {
+        headers: MessageBaseHeadersSchema,
         querystring: MessageBaseQuerySchema,
         body: MessageCreateParamsSchema,
       },
@@ -28,6 +30,7 @@ export const anthropicRoutes: FastifyPluginAsyncTypebox = async (app) => {
     "/v1/messages/count_tokens",
     {
       schema: {
+        headers: MessageBaseHeadersSchema,
         querystring: MessageBaseQuerySchema,
         body: MessageCountTokensParamsSchema,
       },

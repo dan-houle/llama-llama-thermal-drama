@@ -12,7 +12,7 @@ async function statusCodeForHost(
   const response = await app.inject({
     method: "POST",
     url: "/anthropic/v1/messages/count_tokens",
-    headers: { host },
+    headers: { host, "anthropic-version": "2023-06-01" },
     payload,
   });
   return response.statusCode;

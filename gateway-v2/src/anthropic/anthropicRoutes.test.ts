@@ -305,3 +305,67 @@ test("refuses a query other than beta=true", async () => {
     assert.equal(response.statusCode, 400, path);
   }
 });
+
+const routes: [string, object][] = [
+  ["/v1/messages", minimalRequest],
+  ["/v1/messages/count_tokens", countTokensRequest],
+];
+
+test("refuses a missing or different anthropic-version, or an unknown request class", async () => {
+  for (const [url, payload] of routes) {
+    for (const headers of [
+      {},
+      { "anthropic-version": "2026-10-21" },
+      {
+        "anthropic-version": "2023-06-01",
+        "x-claude-code-request-class": "background",
+      },
+    ]) {
+      const response = await app.inject({
+        method: "POST",
+        url,
+        headers,
+        payload,
+      });
+      assert.equal(
+        response.statusCode,
+        400,
+        `${url} ${JSON.stringify(headers)}`,
+      );
+    }
+  }
+});
+
+test("accepts both request classes", async () => {
+  for (const [url, payload] of routes) {
+    for (const requestClass of ["main", "auxiliary"]) {
+      const response = await app.inject({
+        method: "POST",
+        url,
+        headers: {
+          "anthropic-version": "2023-06-01",
+          "x-claude-code-request-class": requestClass,
+        },
+        payload,
+      });
+      assert.equal(response.statusCode, 200, `${url} ${requestClass}`);
+    }
+  }
+});
+
+test("accepts headers it doesn't read, such as Claude Code's telemetry", async () => {
+  for (const [url, payload] of routes) {
+    const response = await app.inject({
+      method: "POST",
+      url,
+      headers: {
+        "Anthropic-Version": "2023-06-01",
+        "x-stainless-os": "Linux",
+        "x-stainless-package-version": "0.128.0",
+        "x-app": "cli",
+      },
+      payload,
+    });
+    assert.equal(response.statusCode, 200, `${url} ${response.body}`);
+  }
+});
