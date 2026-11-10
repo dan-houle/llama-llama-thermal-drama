@@ -9,10 +9,10 @@ import {
 import type { AddressInfo } from "node:net";
 
 type ReceivedRequest = {
-  readonly method: string | undefined;
-  readonly url: string | undefined;
-  readonly headers: IncomingHttpHeaders;
-  readonly body: string;
+  method: string | undefined;
+  url: string | undefined;
+  headers: IncomingHttpHeaders;
+  body: string;
 };
 
 /**

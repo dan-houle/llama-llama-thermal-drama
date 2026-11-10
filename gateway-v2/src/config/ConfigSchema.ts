@@ -48,4 +48,4 @@ export const ConfigSchema = Type.Partial(
   }),
 );
 
-export type Config = Readonly<Required<StaticDecode<typeof ConfigSchema>>>;
+export type Config = Required<StaticDecode<typeof ConfigSchema>>;
