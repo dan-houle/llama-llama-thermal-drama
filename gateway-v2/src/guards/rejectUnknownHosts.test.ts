@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { FastifyInstance } from "fastify";
 import { buildApp } from "../buildApp.ts";
+import { defaults } from "../config/defaults.ts";
 import { countTokensRequest } from "../anthropic/anthropicRequests.mock.ts";
 
 async function statusCodeForHost(
@@ -19,16 +20,16 @@ async function statusCodeForHost(
 }
 
 test("routes requests to localhost, 127.0.0.1 or ltd-gateway, on any port", async (t) => {
-  const app = buildApp();
+  const app = buildApp(defaults);
   t.after(() => app.close());
   for (const host of [
     "localhost",
-    "localhost:4242",
+    "localhost:9929",
     "127.0.0.1",
-    "127.0.0.1:4242",
+    "127.0.0.1:9929",
     "ltd-gateway",
     "ltd-gateway:9930",
-    "LocalHost:4242",
+    "LocalHost:9929",
   ]) {
     assert.equal(
       await statusCodeForHost(app, host, countTokensRequest),
@@ -39,15 +40,15 @@ test("routes requests to localhost, 127.0.0.1 or ltd-gateway, on any port", asyn
 });
 
 test("answers 404 to any other host", async (t) => {
-  const app = buildApp();
+  const app = buildApp(defaults);
   t.after(() => app.close());
   for (const host of [
     "evil.example",
-    "evil.example:4242",
+    "evil.example:9929",
     "localhost.evil.example",
-    "127.0.0.1.evil.example:4242",
+    "127.0.0.1.evil.example:9929",
     "localhost.",
-    "[::1]:4242",
+    "[::1]:9929",
     "ltd-gateway.evil.example:9930",
   ]) {
     assert.equal(
@@ -59,12 +60,12 @@ test("answers 404 to any other host", async (t) => {
 });
 
 test("answers an unknown host exactly as an unknown path", async (t) => {
-  const app = buildApp();
+  const app = buildApp(defaults);
   t.after(() => app.close());
   const cases: [string, string][] = [
-    ["evil.example:4242", "/anthropic/v1/messages/count_tokens"],
-    ["evil.example:4242", "/slots"],
-    ["localhost:4242", "/slots"],
+    ["evil.example:9929", "/anthropic/v1/messages/count_tokens"],
+    ["evil.example:9929", "/slots"],
+    ["localhost:9929", "/slots"],
   ];
   for (const [host, url] of cases) {
     const response = await app.inject({
@@ -86,8 +87,8 @@ test("answers an unknown host exactly as an unknown path", async (t) => {
 });
 
 test("checks the host before the body", async (t) => {
-  const app = buildApp();
+  const app = buildApp(defaults);
   t.after(() => app.close());
-  assert.equal(await statusCodeForHost(app, "localhost:4242", {}), 400);
-  assert.equal(await statusCodeForHost(app, "evil.example:4242", {}), 404);
+  assert.equal(await statusCodeForHost(app, "localhost:9929", {}), 400);
+  assert.equal(await statusCodeForHost(app, "evil.example:9929", {}), 404);
 });

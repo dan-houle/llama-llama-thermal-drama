@@ -6,7 +6,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "start": "node src/main.ts",
+    "start": "node --env-file-if-exists=.env src/main.ts",
     "build": "tsc",
     "check": "tsc --noEmit",
     "test": "node --test 'src/**/*.test.ts'",

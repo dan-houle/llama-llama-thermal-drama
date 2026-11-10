@@ -28,15 +28,11 @@ export const anthropicRoutes: FastifyPluginAsyncTypebox = async (app) => {
   );
 };
 
-async function handleMessagesRequest(request: MessagesRequest) {
-  const { body, headers } = request;
-  return {
-    headers: {
-      sessionId: headers["x-claude-code-session-id"],
-      ...headers,
-    },
-    body,
-  };
+// A placeholder until requests are forwarded: echoes the body.
+async function handleMessagesRequest(
+  request: MessagesRequest,
+): Promise<MessagesRequest["body"]> {
+  return request.body;
 }
 
 // A placeholder until requests are forwarded. Both routes use it, so it takes
