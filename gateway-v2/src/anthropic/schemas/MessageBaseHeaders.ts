@@ -15,7 +15,7 @@ import { Type, type Static } from "typebox";
 export const MessageBaseHeadersSchema = Type.Object({
   host: Type.String(),
   authorization: Type.Optional(Type.String()),
-  "content-length": Type.Optional(Type.String()),
+  "content-length": Type.Optional(Type.Integer()),
   "content-type": Type.Optional(Type.String()),
   "anthropic-version": Type.Literal("2023-06-01"),
   "anthropic-beta": Type.Optional(Type.String()),
@@ -25,7 +25,7 @@ export const MessageBaseHeadersSchema = Type.Object({
     Type.Union([Type.Literal("main"), Type.Literal("auxiliary")]),
   ),
   "x-claude-code-prev-tool-durations": Type.Optional(Type.String()),
-  "x-stainless-retry-count": Type.Optional(Type.String()),
+  "x-stainless-retry-count": Type.Optional(Type.Integer()),
 });
 
 export type MessageBaseHeaders = Static<typeof MessageBaseHeadersSchema>;

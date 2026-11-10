@@ -1,12 +1,13 @@
-import type { FastifyRequest } from "fastify";
 import {
   TypeBoxValidatorCompiler,
   type FastifyPluginAsyncTypebox,
 } from "@fastify/type-provider-typebox";
-import { MessageCountTokensParamsSchema } from "./schemas/ClaudeCodeCountTokensBody.ts";
-import { MessageBaseHeadersSchema } from "./schemas/MessageBaseHeaders.ts";
-import { MessageCreateParamsSchema } from "./schemas/MessageCreateParams.ts";
-import { MessageBaseQuerySchema } from "./schemas/MessageCreateQuery.ts";
+import { CountTokensRouteSchema } from "./schemas/CountTokensRoute.ts";
+import {
+  MessagesRouteSchema,
+  type MessagesRequest,
+} from "./schemas/MessagesRoute.ts";
+import type { FastifyRequest } from "fastify";
 
 /**
  * The Anthropic API's routes used by Claude Code.
@@ -17,29 +18,29 @@ export const anthropicRoutes: FastifyPluginAsyncTypebox = async (app) => {
   app.setValidatorCompiler(TypeBoxValidatorCompiler);
   app.post(
     "/v1/messages",
-    {
-      schema: {
-        headers: MessageBaseHeadersSchema,
-        querystring: MessageBaseQuerySchema,
-        body: MessageCreateParamsSchema,
-      },
-    },
-    echoBody,
+    { schema: MessagesRouteSchema },
+    handleMessagesRequest,
   );
   app.post(
     "/v1/messages/count_tokens",
-    {
-      schema: {
-        headers: MessageBaseHeadersSchema,
-        querystring: MessageBaseQuerySchema,
-        body: MessageCountTokensParamsSchema,
-      },
-    },
+    { schema: CountTokensRouteSchema },
     echoBody,
   );
 };
 
-// A placeholder until requests are forwarded.
+async function handleMessagesRequest(request: MessagesRequest) {
+  const { body, headers } = request;
+  return {
+    headers: {
+      sessionId: headers["x-claude-code-session-id"],
+      ...headers,
+    },
+    body,
+  };
+}
+
+// A placeholder until requests are forwarded. Both routes use it, so it takes
+// only the headers they share.
 async function echoBody(request: FastifyRequest): Promise<unknown> {
   return request.body;
 }

@@ -311,7 +311,7 @@ const routes: [string, object][] = [
   ["/v1/messages/count_tokens", countTokensRequest],
 ];
 
-test("refuses a missing or different anthropic-version, or an unknown request class", async () => {
+test("refuses a missing or different anthropic-version, an unknown request class, or a retry count that isn't a number", async () => {
   for (const [url, payload] of routes) {
     for (const headers of [
       {},
@@ -320,6 +320,7 @@ test("refuses a missing or different anthropic-version, or an unknown request cl
         "anthropic-version": "2023-06-01",
         "x-claude-code-request-class": "background",
       },
+      { "anthropic-version": "2023-06-01", "x-stainless-retry-count": "one" },
     ]) {
       const response = await app.inject({
         method: "POST",
