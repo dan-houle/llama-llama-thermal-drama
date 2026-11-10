@@ -10,6 +10,7 @@ import {
   messagesRequest,
   tool,
 } from "./anthropicRequests.mock.ts";
+import { defaults } from "../config/defaults.ts";
 import { LlamaServer } from "../upstream/LlamaServer.mock.ts";
 import { anthropicRoutes } from "./anthropicRoutes.ts";
 
@@ -23,16 +24,23 @@ after(() => llama.stop());
 // fresh for each test.
 let app: FastifyInstance;
 
+function buildRoutesApp(rewriteSystemMessages: boolean): FastifyInstance {
+  const routesApp = Fastify();
+  routesApp.decorate("config", {
+    ...defaults,
+    GATEWAY_CLIENT_TOKEN: "client-token",
+    UPSTREAM_HOST: "127.0.0.1",
+    UPSTREAM_PORT: llama.port,
+    UPSTREAM_KEY: "llama-key",
+    GATEWAY_REWRITE_SYSTEM_MESSAGES: rewriteSystemMessages,
+  });
+  routesApp.register(anthropicRoutes);
+  return routesApp;
+}
+
 beforeEach(() => {
   llama.requests.length = 0;
-  app = Fastify();
-  app.decorate("clientToken", "client-token");
-  app.decorate("upstream", {
-    host: "127.0.0.1",
-    port: llama.port,
-    key: "llama-key",
-  });
-  app.register(anthropicRoutes);
+  app = buildRoutesApp(true);
 });
 
 const auth = { authorization: "Bearer client-token" };
@@ -117,8 +125,40 @@ test("forwards each route to llama-server's path, without the query, with llama-
   );
 });
 
-test("forwards a Messages request shaped like Claude Code's unchanged", async () => {
+test("forwards a Messages request shaped like Claude Code's with only its system message changed, to a user one", async () => {
+  const response = await post("/v1/messages?beta=true", messagesRequest);
+  assert.equal(response.statusCode, 200, response.body);
+  assert.deepEqual(response.json(), {
+    ...messagesRequest,
+    messages: messagesRequest.messages.map((message) =>
+      message.role === "system" ? { ...message, role: "user" } : message,
+    ),
+  });
+});
+
+test("rewrites a system message on count_tokens too", async () => {
+  const response = await post(
+    "/v1/messages/count_tokens",
+    withMessage(countTokensRequest, { role: "system", content: "Hi" }),
+  );
+  assert.equal(response.statusCode, 200, response.body);
+  assert.deepEqual(
+    response.json(),
+    withMessage(countTokensRequest, {
+      role: "user",
+      content: "<system-reminder>\nHi\n</system-reminder>",
+    }),
+  );
+});
+
+test("forwards system messages unchanged when the rewrite is off", async () => {
+  await app.close();
+  app = buildRoutesApp(false);
   await assertAccepted("/v1/messages?beta=true", messagesRequest);
+  await assertAccepted(
+    "/v1/messages/count_tokens",
+    withMessage(countTokensRequest, { role: "system", content: "Hi" }),
+  );
 });
 
 test("accepts on Messages documented forms Claude Code doesn't send today", async () => {

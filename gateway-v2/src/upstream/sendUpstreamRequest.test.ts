@@ -64,7 +64,9 @@ function loggedAt(level: number): Record<string, unknown>[] {
 
 function optionsFor(port: number, body: unknown): UpstreamRequestOptions {
   return buildUpstreamRequestOptions({
-    upstream: { host: "127.0.0.1", port, key: "llama-key" },
+    host: "127.0.0.1",
+    port,
+    key: "llama-key",
     path: "/v1/messages",
     body,
   });

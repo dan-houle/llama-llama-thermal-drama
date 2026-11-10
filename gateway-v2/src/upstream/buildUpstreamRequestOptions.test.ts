@@ -7,7 +7,9 @@ test("sends the body as JSON to the upstream, with only the key, type and length
   const json = JSON.stringify(body);
   assert.deepEqual(
     buildUpstreamRequestOptions({
-      upstream: { host: "127.0.0.1", port: 9931, key: "llama-key" },
+      host: "127.0.0.1",
+      port: 9931,
+      key: "llama-key",
       path: "/v1/messages",
       body,
     }),

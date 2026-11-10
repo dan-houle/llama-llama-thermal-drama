@@ -18,9 +18,10 @@ before(async () => {
   await llama.start();
   // Closing ends open connections, so a test that fails with a request still
   // sending its body doesn't hold up the rest.
-  app = buildApp({ ...defaults, UPSTREAM_PORT: llama.port }, "llama-key", {
-    forceCloseConnections: true,
-  });
+  app = buildApp(
+    { ...defaults, UPSTREAM_PORT: llama.port, UPSTREAM_KEY: "llama-key" },
+    { forceCloseConnections: true },
+  );
   await app.listen({ port: 0, host: "127.0.0.1" });
   appPort = (app.server.address() as AddressInfo).port;
 });
@@ -34,10 +35,11 @@ const auth = { authorization: `Bearer ${defaults.GATEWAY_CLIENT_TOKEN}` };
 const messagesUrl = "/anthropic/v1/messages";
 
 test("answers 413 to a body over GATEWAY_MAX_BODY_MB", async (t) => {
-  const smallApp = buildApp(
-    { ...defaults, GATEWAY_MAX_BODY_MB: 1 },
-    "llama-key",
-  );
+  const smallApp = buildApp({
+    ...defaults,
+    GATEWAY_MAX_BODY_MB: 1,
+    UPSTREAM_KEY: "llama-key",
+  });
   t.after(() => smallApp.close());
   const response = await smallApp.inject({
     method: "POST",

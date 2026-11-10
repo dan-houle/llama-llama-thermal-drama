@@ -1,24 +1,19 @@
-import type { Upstream } from "./types/Upstream.ts";
+import type { UpstreamRequest } from "./types/UpstreamRequest.ts";
 import type { UpstreamRequestOptions } from "./types/UpstreamRequestOptions.ts";
 
 // The request sent upstream in place of the client's: these headers and no
 // others, and the body as JSON.
-export function buildUpstreamRequestOptions({
-  upstream,
-  path,
-  body,
-}: {
-  readonly upstream: Upstream;
-  readonly path: string;
-  readonly body: unknown;
-}): UpstreamRequestOptions {
+export function buildUpstreamRequestOptions(
+  upstreamRequest: UpstreamRequest,
+): UpstreamRequestOptions {
+  const { host, port, key, path, body } = upstreamRequest;
   const json = JSON.stringify(body);
   return {
-    host: upstream.host,
-    port: upstream.port,
+    host,
+    port,
     path,
     headers: {
-      authorization: `Bearer ${upstream.key}`,
+      authorization: `Bearer ${key}`,
       "content-type": "application/json",
       "content-length": String(Buffer.byteLength(json)),
     },

@@ -3,25 +3,21 @@ import Fastify, {
   type FastifyInstance,
   type FastifyServerOptions,
 } from "fastify";
-import type { Config } from "./config/ConfigSchema.ts";
+import type { AppConfig } from "./config/types/AppConfig.ts";
 import { rejectUnknownHosts } from "./guards/rejectUnknownHosts.ts";
 import { anthropicRoutes } from "./anthropic/anthropicRoutes.ts";
-import type { Upstream } from "./upstream/types/Upstream.ts";
 
-// These are added to the app with app.decorate, this declares their types
+// Added to the app with app.decorate, this declares its type
 declare module "fastify" {
   interface FastifyInstance {
-    readonly config: Config;
-    readonly clientToken: string;
-    readonly upstream: Upstream;
+    readonly config: AppConfig;
   }
 }
 
 // Separate from main.ts, so tests can build the app and inject requests
 // without listening.
 export function buildApp(
-  config: Config,
-  upstreamKey: string,
+  config: AppConfig,
   options: FastifyServerOptions = {},
 ): FastifyInstance {
   const app = Fastify({
@@ -31,14 +27,6 @@ export function buildApp(
   });
 
   app.decorate("config", config);
-
-  app.decorate("clientToken", config.GATEWAY_CLIENT_TOKEN);
-
-  app.decorate("upstream", {
-    host: config.UPSTREAM_HOST,
-    port: config.UPSTREAM_PORT,
-    key: upstreamKey,
-  });
 
   app.addHook("onRequest", rejectUnknownHosts);
 

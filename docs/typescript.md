@@ -21,7 +21,7 @@ How the TypeScript packages here are written. Each is a pnpm workspace package t
 - No `static` members.
 - Members are `private`, not `#`.
 - Dependencies such as an upstream are passed in, to the constructor or the function, so a test can pass a stand-in.
-- A type in `types/` is data, and each of its fields is `readonly`: an object isn't changed once it's made. State that changes over time is a class's private fields, and a result is built in one go when it's complete.
+- A type in `types/` is data: an object isn't changed once it's made, though its fields needn't be marked `readonly`. State that changes over time is a class's private fields, and a result is built in one go when it's complete.
 - Logging goes through LogTape: code gets a logger with `getLogger` and a category rather than having one passed in, and `main.ts` configures the sinks once. A test that checks what was logged configures its own sink and calls `reset()` afterwards.
 
 ## Tests and mocks

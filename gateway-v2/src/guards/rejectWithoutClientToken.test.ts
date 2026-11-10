@@ -11,14 +11,12 @@ let app: FastifyInstance;
 
 before(async () => {
   await llama.start();
-  app = buildApp(
-    {
-      ...defaults,
-      GATEWAY_CLIENT_TOKEN: "client-token",
-      UPSTREAM_PORT: llama.port,
-    },
-    "llama-key",
-  );
+  app = buildApp({
+    ...defaults,
+    GATEWAY_CLIENT_TOKEN: "client-token",
+    UPSTREAM_PORT: llama.port,
+    UPSTREAM_KEY: "llama-key",
+  });
 });
 
 after(async () => {

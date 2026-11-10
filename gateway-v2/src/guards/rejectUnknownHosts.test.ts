@@ -11,7 +11,11 @@ before(() => llama.start());
 after(() => llama.stop());
 
 function testApp(): FastifyInstance {
-  return buildApp({ ...defaults, UPSTREAM_PORT: llama.port }, "llama-key");
+  return buildApp({
+    ...defaults,
+    UPSTREAM_PORT: llama.port,
+    UPSTREAM_KEY: "llama-key",
+  });
 }
 
 async function statusCodeForHost(

@@ -15,9 +15,8 @@ export function rejectWithoutClientToken(
   reply: FastifyReply,
   done: HookHandlerDoneFunction,
 ): void {
-  if (
-    request.headers.authorization === `Bearer ${request.server.clientToken}`
-  ) {
+  const expected = `Bearer ${request.server.config.GATEWAY_CLIENT_TOKEN}`;
+  if (request.headers.authorization === expected) {
     done();
     return;
   }

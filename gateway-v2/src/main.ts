@@ -6,9 +6,12 @@ import { loggerOptions } from "./log/loggerOptions.ts";
 const config = resolveConfig(process.env);
 const upstreamKey = readFileSync(config.UPSTREAM_KEY_FILE, "utf8").trim();
 
-const app = buildApp(config, upstreamKey, {
-  logger: loggerOptions(config, process.stdout.isTTY === true),
-});
+const app = buildApp(
+  { ...config, UPSTREAM_KEY: upstreamKey },
+  {
+    logger: loggerOptions(config, process.stdout.isTTY === true),
+  },
+);
 
 try {
   await app.listen({ port: app.config.GATEWAY_PORT });

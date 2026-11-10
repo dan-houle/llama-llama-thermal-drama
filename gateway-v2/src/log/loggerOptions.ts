@@ -14,8 +14,8 @@ export function loggerOptions(config: Config, pretty: boolean): LoggerOptions {
     level: config.GATEWAY_LOG_LEVEL,
     base: null,
     timestamp: stdTimeFunctions.isoTime,
-    // A net for the client's token. It catches only these exact paths, not
-    // the token under another name or in a message.
+    // A net for the client's token and llama-server's key. It catches only
+    // these exact paths, not either under another name or in a message.
     redact: [
       "authorization",
       '["x-api-key"]',
@@ -23,6 +23,8 @@ export function loggerOptions(config: Config, pretty: boolean): LoggerOptions {
       'headers["x-api-key"]',
       "req.headers.authorization",
       'req.headers["x-api-key"]',
+      "UPSTREAM_KEY",
+      "config.UPSTREAM_KEY",
     ],
     transport: {
       targets: [
