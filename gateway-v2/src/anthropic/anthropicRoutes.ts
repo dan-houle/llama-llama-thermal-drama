@@ -32,7 +32,22 @@ export const anthropicRoutes: FastifyPluginAsyncTypebox = async (app) => {
 async function handleMessagesRequest(
   request: MessagesRequest,
 ): Promise<MessagesRequest["body"]> {
-  return request.body;
+  const { body, headers } = request;
+  // Counts and IDs only: the messages hold code and prompts.
+  request.log.debug(
+    {
+      hasAuthorization: headers.authorization !== undefined,
+      hasXApiKey: headers["x-api-key"] !== undefined,
+      sessionId: headers["x-claude-code-session-id"],
+      promptId: headers["x-claude-code-prompt-id"],
+      model: body.model,
+      requestClass: headers["x-claude-code-request-class"],
+      messages: body.messages.length,
+      retryCount: headers["x-stainless-retry-count"],
+    },
+    "messages request",
+  );
+  return body;
 }
 
 // A placeholder until requests are forwarded. Both routes use it, so it takes

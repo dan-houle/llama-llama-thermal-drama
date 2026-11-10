@@ -1,10 +1,11 @@
 import { buildApp } from "./buildApp.ts";
 import { resolveConfig } from "./config/resolveConfig.ts";
+import { loggerOptions } from "./log/loggerOptions.ts";
 
 const config = resolveConfig(process.env);
 
 const app = buildApp(config, {
-  logger: { level: config.GATEWAY_LOG_LEVEL },
+  logger: loggerOptions(config, process.stdout.isTTY === true),
 });
 
 try {
