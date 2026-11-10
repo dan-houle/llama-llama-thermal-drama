@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, test } from "node:test";
+import { after, afterEach, before, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import Fastify, {
   type FastifyInstance,
@@ -10,16 +10,32 @@ import {
   messagesRequest,
   tool,
 } from "./anthropicRequests.mock.ts";
+import { LlamaServer } from "../upstream/LlamaServer.mock.ts";
 import { anthropicRoutes } from "./anthropicRoutes.ts";
+
+// Echoes each body back, so an accepted request's response is what
+// llama-server received.
+const llama = new LlamaServer();
+before(() => llama.start());
+after(() => llama.stop());
 
 // The routes alone on a bare app, without buildApp's prefix and host check,
 // fresh for each test.
 let app: FastifyInstance;
 
 beforeEach(() => {
+  llama.requests.length = 0;
   app = Fastify();
+  app.decorate("clientToken", "client-token");
+  app.decorate("upstream", {
+    host: "127.0.0.1",
+    port: llama.port,
+    key: "llama-key",
+  });
   app.register(anthropicRoutes);
 });
+
+const auth = { authorization: "Bearer client-token" };
 
 afterEach(() => app.close());
 
@@ -45,7 +61,7 @@ async function post(
   return await app.inject({
     method: "POST",
     url,
-    headers: { "anthropic-version": "2023-06-01" },
+    headers: { ...auth, "anthropic-version": "2023-06-01" },
     payload,
   });
 }
@@ -86,7 +102,22 @@ async function assertStatusForEach(
   assert.deepEqual(unexpected, []);
 }
 
-test("accepts a Messages request shaped like Claude Code's, and echoes its body", async () => {
+test("forwards each route to llama-server's path, without the query, with llama-server's key", async () => {
+  await post("/v1/messages?beta=true", messagesRequest);
+  await post("/v1/messages/count_tokens?beta=true", countTokensRequest);
+  assert.deepEqual(
+    llama.requests.map((request) => [
+      request.url,
+      request.headers.authorization,
+    ]),
+    [
+      ["/v1/messages", "Bearer llama-key"],
+      ["/v1/messages/count_tokens", "Bearer llama-key"],
+    ],
+  );
+});
+
+test("forwards a Messages request shaped like Claude Code's unchanged", async () => {
   await assertAccepted("/v1/messages?beta=true", messagesRequest);
 });
 
@@ -246,7 +277,7 @@ test("refuses on Messages values outside the API's types and limits", async () =
   ]);
 });
 
-test("accepts count_tokens requests shaped like Claude Code's, and echoes their bodies", async () => {
+test("forwards count_tokens requests shaped like Claude Code's unchanged", async () => {
   await assertAccepted(
     "/v1/messages/count_tokens?beta=true",
     countTokensRequest,
@@ -325,7 +356,7 @@ test("refuses a missing or different anthropic-version, an unknown request class
       const response = await app.inject({
         method: "POST",
         url,
-        headers,
+        headers: { ...auth, ...headers },
         payload,
       });
       assert.equal(
@@ -344,6 +375,7 @@ test("accepts both request classes", async () => {
         method: "POST",
         url,
         headers: {
+          ...auth,
           "anthropic-version": "2023-06-01",
           "x-claude-code-request-class": requestClass,
         },
@@ -360,6 +392,7 @@ test("accepts headers it doesn't read, such as Claude Code's telemetry", async (
       method: "POST",
       url,
       headers: {
+        ...auth,
         "Anthropic-Version": "2023-06-01",
         "x-stainless-os": "Linux",
         "x-stainless-package-version": "0.128.0",

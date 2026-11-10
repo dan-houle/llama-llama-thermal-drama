@@ -14,13 +14,21 @@ test("reads each variable", () => {
   assert.deepEqual(
     resolveConfig({
       GATEWAY_PORT: "5000",
+      GATEWAY_CLIENT_TOKEN: "client-token",
+      UPSTREAM_HOST: "llama.internal",
       UPSTREAM_PORT: "65535",
+      UPSTREAM_KEY_FILE: "/keys/llama",
+      GATEWAY_MAX_BODY_MB: "1024",
       GATEWAY_REWRITE_SYSTEM_MESSAGES: "0",
       GATEWAY_LOG_LEVEL: "warn",
     }),
     {
       GATEWAY_PORT: 5000,
+      GATEWAY_CLIENT_TOKEN: "client-token",
+      UPSTREAM_HOST: "llama.internal",
       UPSTREAM_PORT: 65535,
+      UPSTREAM_KEY_FILE: "/keys/llama",
+      GATEWAY_MAX_BODY_MB: 1024,
       GATEWAY_REWRITE_SYSTEM_MESSAGES: false,
       GATEWAY_LOG_LEVEL: "warn",
     },
@@ -38,6 +46,23 @@ test("refuses values TypeBox's own conversion would accept", () => {
       () => resolveConfig({ GATEWAY_PORT: port }),
       /^Error: GATEWAY_PORT must /,
       JSON.stringify(port),
+    );
+  }
+  for (const size of ["", "0", "1025", "1.5", " 16"]) {
+    assert.throws(
+      () => resolveConfig({ GATEWAY_MAX_BODY_MB: size }),
+      /^Error: GATEWAY_MAX_BODY_MB must /,
+      JSON.stringify(size),
+    );
+  }
+  for (const name of [
+    "GATEWAY_CLIENT_TOKEN",
+    "UPSTREAM_HOST",
+    "UPSTREAM_KEY_FILE",
+  ]) {
+    assert.throws(
+      () => resolveConfig({ [name]: "" }),
+      new RegExp(`^Error: ${name} must `),
     );
   }
   for (const flag of ["", "true", "yes"]) {

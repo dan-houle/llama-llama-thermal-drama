@@ -1,9 +1,18 @@
-import { test } from "node:test";
+import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import type { FastifyInstance } from "fastify";
 import { buildApp } from "../buildApp.ts";
 import { defaults } from "../config/defaults.ts";
 import { countTokensRequest } from "../anthropic/anthropicRequests.mock.ts";
+import { LlamaServer } from "../upstream/LlamaServer.mock.ts";
+
+const llama = new LlamaServer();
+before(() => llama.start());
+after(() => llama.stop());
+
+function testApp(): FastifyInstance {
+  return buildApp({ ...defaults, UPSTREAM_PORT: llama.port }, "llama-key");
+}
 
 async function statusCodeForHost(
   app: FastifyInstance,
@@ -13,14 +22,18 @@ async function statusCodeForHost(
   const response = await app.inject({
     method: "POST",
     url: "/anthropic/v1/messages/count_tokens",
-    headers: { host, "anthropic-version": "2023-06-01" },
+    headers: {
+      host,
+      authorization: `Bearer ${defaults.GATEWAY_CLIENT_TOKEN}`,
+      "anthropic-version": "2023-06-01",
+    },
     payload,
   });
   return response.statusCode;
 }
 
 test("routes requests to localhost, 127.0.0.1 or ltd-gateway, on any port", async (t) => {
-  const app = buildApp(defaults);
+  const app = testApp();
   t.after(() => app.close());
   for (const host of [
     "localhost",
@@ -40,7 +53,7 @@ test("routes requests to localhost, 127.0.0.1 or ltd-gateway, on any port", asyn
 });
 
 test("answers 404 to any other host", async (t) => {
-  const app = buildApp(defaults);
+  const app = testApp();
   t.after(() => app.close());
   for (const host of [
     "evil.example",
@@ -60,7 +73,7 @@ test("answers 404 to any other host", async (t) => {
 });
 
 test("answers an unknown host exactly as an unknown path", async (t) => {
-  const app = buildApp(defaults);
+  const app = testApp();
   t.after(() => app.close());
   const cases: [string, string][] = [
     ["evil.example:9929", "/anthropic/v1/messages/count_tokens"],
@@ -87,7 +100,7 @@ test("answers an unknown host exactly as an unknown path", async (t) => {
 });
 
 test("checks the host before the body", async (t) => {
-  const app = buildApp(defaults);
+  const app = testApp();
   t.after(() => app.close());
   assert.equal(await statusCodeForHost(app, "localhost:9929", {}), 400);
   assert.equal(await statusCodeForHost(app, "evil.example:9929", {}), 404);

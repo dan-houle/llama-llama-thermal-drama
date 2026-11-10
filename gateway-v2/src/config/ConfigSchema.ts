@@ -10,6 +10,16 @@ const Port = Type.Codec(
   .Decode((value) => Number(value))
   .Encode((value) => String(value));
 
+const Megabytes = Type.Codec(
+  Type.Refine(
+    Type.String({ pattern: "^[0-9]{1,4}$" }),
+    (value) => Number(value) >= 1 && Number(value) <= 1024,
+    () => "must be a size in MB from 1 to 1024",
+  ),
+)
+  .Decode((value) => Number(value))
+  .Encode((value) => String(value));
+
 const Flag = Type.Codec(Type.Union([Type.Literal("0"), Type.Literal("1")]))
   .Decode((value) => value === "1")
   .Encode((value) => (value ? "1" : "0"));
@@ -28,7 +38,11 @@ const LogLevel = Type.Union([
 export const ConfigSchema = Type.Partial(
   Type.Object({
     GATEWAY_PORT: Port,
+    GATEWAY_CLIENT_TOKEN: Type.String({ minLength: 1 }),
+    UPSTREAM_HOST: Type.String({ minLength: 1 }),
     UPSTREAM_PORT: Port,
+    UPSTREAM_KEY_FILE: Type.String({ minLength: 1 }),
+    GATEWAY_MAX_BODY_MB: Megabytes,
     GATEWAY_REWRITE_SYSTEM_MESSAGES: Flag,
     GATEWAY_LOG_LEVEL: LogLevel,
   }),

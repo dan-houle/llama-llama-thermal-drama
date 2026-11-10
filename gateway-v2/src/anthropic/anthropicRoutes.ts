@@ -2,36 +2,44 @@ import {
   TypeBoxValidatorCompiler,
   type FastifyPluginAsyncTypebox,
 } from "@fastify/type-provider-typebox";
-import { CountTokensRouteSchema } from "./schemas/CountTokensRoute.ts";
+import type { FastifyReply } from "fastify";
+import { rejectWithoutClientToken } from "../guards/rejectWithoutClientToken.ts";
+import { buildUpstreamRequestOptions } from "../upstream/buildUpstreamRequestOptions.ts";
+import { sendUpstreamRequest } from "../upstream/sendUpstreamRequest.ts";
+import { rewriteSystemMessages } from "../systemMessages/rewriteSystemMessages.ts";
+import {
+  CountTokensRouteSchema,
+  type CountTokensRequest,
+} from "./schemas/CountTokensRoute.ts";
 import {
   MessagesRouteSchema,
   type MessagesRequest,
 } from "./schemas/MessagesRoute.ts";
-import type { FastifyRequest } from "fastify";
 
 /**
- * The Anthropic API's routes used by Claude Code.
+ * The Anthropic API's routes used by Claude Code, forwarded to llama-server.
  *
- * buildApp() registers them under /anthropic
+ * buildApp() registers them under /anthropic, and decorates the app with the
+ * clientToken and upstream they use.
  */
 export const anthropicRoutes: FastifyPluginAsyncTypebox = async (app) => {
   app.setValidatorCompiler(TypeBoxValidatorCompiler);
-  app.post(
-    "/v1/messages",
-    { schema: MessagesRouteSchema },
-    handleMessagesRequest,
-  );
+
+  app.addHook("onRequest", rejectWithoutClientToken);
+
+  app.post("/v1/messages", { schema: MessagesRouteSchema }, forwardMessages);
+
   app.post(
     "/v1/messages/count_tokens",
     { schema: CountTokensRouteSchema },
-    echoBody,
+    forwardCountTokens,
   );
 };
 
-// A placeholder until requests are forwarded: echoes the body.
-async function handleMessagesRequest(
+async function forwardMessages(
   request: MessagesRequest,
-): Promise<MessagesRequest["body"]> {
+  reply: FastifyReply,
+): Promise<FastifyReply> {
   const { body, headers } = request;
   // Counts and IDs only: the messages hold code and prompts.
   request.log.debug(
@@ -47,11 +55,22 @@ async function handleMessagesRequest(
     },
     "messages request",
   );
-  return body;
+  const options = buildUpstreamRequestOptions({
+    upstream: request.server.upstream,
+    path: "/v1/messages",
+    body: rewriteSystemMessages(body),
+  });
+  return await sendUpstreamRequest(reply, options);
 }
 
-// A placeholder until requests are forwarded. Both routes use it, so it takes
-// only the headers they share.
-async function echoBody(request: FastifyRequest): Promise<unknown> {
-  return request.body;
+async function forwardCountTokens(
+  request: CountTokensRequest,
+  reply: FastifyReply,
+): Promise<FastifyReply> {
+  const options = buildUpstreamRequestOptions({
+    upstream: request.server.upstream,
+    path: "/v1/messages/count_tokens",
+    body: request.body,
+  });
+  return await sendUpstreamRequest(reply, options);
 }

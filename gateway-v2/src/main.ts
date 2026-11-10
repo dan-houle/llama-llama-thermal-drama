@@ -1,10 +1,12 @@
+import { readFileSync } from "node:fs";
 import { buildApp } from "./buildApp.ts";
 import { resolveConfig } from "./config/resolveConfig.ts";
 import { loggerOptions } from "./log/loggerOptions.ts";
 
 const config = resolveConfig(process.env);
+const upstreamKey = readFileSync(config.UPSTREAM_KEY_FILE, "utf8").trim();
 
-const app = buildApp(config, {
+const app = buildApp(config, upstreamKey, {
   logger: loggerOptions(config, process.stdout.isTTY === true),
 });
 
