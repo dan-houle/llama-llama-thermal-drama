@@ -74,6 +74,7 @@ async function forwardToUpstream(
     host: config.UPSTREAM_HOST,
     port: config.UPSTREAM_PORT,
     key: config.UPSTREAM_KEY,
+    method: 'POST',
     path,
     body: upstreamRequestBody,
   });

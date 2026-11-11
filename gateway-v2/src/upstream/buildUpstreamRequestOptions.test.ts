@@ -10,12 +10,14 @@ test('sends the body as JSON to the upstream, with only the key, type and length
       host: '127.0.0.1',
       port: 9931,
       key: 'llama-key',
+      method: 'POST',
       path: '/v1/messages',
       body,
     }),
     {
       host: '127.0.0.1',
       port: 9931,
+      method: 'POST',
       path: '/v1/messages',
       headers: {
         authorization: 'Bearer llama-key',
