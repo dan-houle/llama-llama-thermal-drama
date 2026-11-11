@@ -28,7 +28,7 @@ Seen with Claude Code 2.1.316 and qwen3.6 on 2026-11-02, in 5 of 33 requests of 
 
 ### llama-server puts a message's text before its tool results
 
-When a user message holds tool results and text, llama-server's Anthropic converter emits the text first, so the model sees them in the wrong order. Seen with Claude Code's compaction instruction, which is appended after the last tool results: about 1.6k tokens were redone. Next step: measure how often it happens in normal turns, then decide whether a gateway rule is worth it.
+When a user message holds tool results and text, llama-server's Anthropic converter emits the text first, so the model sees them in the wrong order. Seen with Claude Code's compaction instruction, which is appended after the last tool results: about 1.6k tokens were redone. Next step: measure how often it happens in normal turns, then decide whether a gateway rule is worth it. Mapping requests in the gateway would fix it at the source ("Map Claude Code's requests to OpenAI chat completions in the gateway").
 
 ### Compaction re-attaches files the agent had read
 
@@ -40,7 +40,7 @@ At `GATEWAY_LOG_LEVEL=debug`, each record holds the full request, so a long sess
 
 ### A rebinding page can pass the gateway's Host check as `ltd-gateway`
 
-Found in review 2026-11-08, untested. The Host check (`gateway/src/access/accessRefusalFor.ts`) allows `ltd-gateway`, the name the agent uses on `ltd-internal`. On the Mac, that name goes to whatever DNS server the network provides, so on a hostile network a page could load from `http://ltd-gateway:9930`, rebind the name to 127.0.0.1, and reach the model through the published port with the public placeholder. It needs control of DNS, browsers' local-network protections may block it, and it gains only use of the model through `/v1/messages`. Next step: allow `ltd-gateway` only on connections from `ltd-internal`, or give the agent a name under `.localhost`, which browsers resolve only to loopback; check that either works with Docker's DNS.
+Found in review 2026-11-08, untested. The Host check (`gateway/src/access/accessRefusalFor.ts`, and gateway-v2's `src/guards/rejectUnknownHosts.ts`) allows `ltd-gateway`, the name the agent uses on `ltd-internal`. On the Mac, that name goes to whatever DNS server the network provides, so on a hostile network a page could load from `http://ltd-gateway:9930`, rebind the name to 127.0.0.1, and reach the model through the published port with the public placeholder. It needs control of DNS, browsers' local-network protections may block it, and it gains only use of the model through `/v1/messages`. Next step: allow `ltd-gateway` only on connections from `ltd-internal`, or give the agent a name under `.localhost`, which browsers resolve only to loopback; check that either works with Docker's DNS.
 
 ### Slash-command output goes into the model's context with terminal color codes
 
@@ -62,7 +62,7 @@ A disposable config dir with per-project history closed more of this and was tes
 
 ### The agent can write files git doesn't show
 
-Security principles 6 and 7 require anything the agent writes to be reviewable in a git diff, and reviewed before it can alter the agent's permissions or run on the host. That includes generated and gitignored files (decided 2026-11-05), but the agent can write gitignored paths such as `node_modules`, `dist` and `.env` (`agent/README.md`, "What the sandbox doesn't cover"). In this repo, that includes a `.env` or `compose.override.yaml` beside `compose.yaml`, which `docker compose up` loads; adding `!/.env` to `.gitignore` would make it visible.
+Security principles 6 and 7 require anything the agent writes to be reviewable in a git diff, and reviewed before it can alter the agent's permissions or run on the host. That includes generated and gitignored files (decided 2026-11-05), but the agent can write gitignored paths such as `node_modules`, `dist` and `.env` (`agent/README.md`, "What the sandbox doesn't cover"). In this repo, that includes a `.env` or `compose.override.yaml` beside `compose.yaml`, which `docker compose up` loads; adding `!/.env` to `.gitignore` would make it visible. It also includes `gateway-v2/.env`, which `pnpm start` loads on the Mac (chosen 2026-11-09, to fix later).
 
 Installs have to write `node_modules` somewhere, so how to meet the rule is open. Untested options:
 
@@ -85,6 +85,26 @@ An alternative to the shared dir, as in Claude Code's dev container. Each projec
 ### Tests and CI for the boundary
 
 The gateway's unit tests check that a refused request isn't forwarded or read, that a body over the limit gets `413`, and that the key goes to `llama-server` but never into a record. Nothing checked in covers the compose network, and there's no CI, so `pnpm check` and `pnpm test` only run by hand. Next step: CI for those commands. The network checks need Docker, so they stay in Verify for now.
+
+### Map Claude Code's requests to OpenAI chat completions in the gateway
+
+llama-server's Anthropic support is a lossy conversion we don't control. Read in the source of build 12110 (commit `cd959bae9`, the one installed now) on 2026-11-09: `tools/server/README.md` gives the two Anthropic routes a few lines and makes "no strong claims of compatibility", so the code is the spec. `server_chat_convert_anthropic_to_oai` (`tools/server/server-chat.cpp`) turns each request into an OpenAI chat completions request, which then goes through the same parser as `/v1/chat/completions` (`oaicompat_chat_params_parse`, `tools/server/server-common.cpp`). With what Claude Code sends, it:
+
+- Keeps only the `text` blocks of `system`, joined with no separator. A prompt starting `x-anthropic-billing-header:` has its `cch=` stamp overwritten, so the prompt cache survives it.
+- Passes roles through unchecked, leaving them to the chat template. Qwen's templates answer a mid-conversation `system` message with `500`, which the first gateway rewrote.
+- Drops `is_error` from tool results, so the model never sees it, and moves a message's tool results after its text (the open issue above).
+- Keeps a thinking block's text and drops its `signature`.
+- Ignores `cache_control`, `metadata` (copied to a field nothing reads), `tool_choice` `none` and the tool named by `tool_choice` `tool`. Unknown block types and top-level fields are dropped silently, so llama-server never refuses a change in what Claude Code sends: only the gateway's schemas can.
+- Accepts three fields the Anthropic API doesn't have: `chat_template_kwargs`, `id_slot` and `extra_params`, whose keys become llama.cpp request parameters, grammars and sampling included. gateway-v2's schemas refuse all three.
+- Answers `500` to an image, since the server runs without a vision projector. Other errors are `400` when the code throws `std::invalid_argument` and `500` otherwise.
+
+The OpenAI route validates no more: it shares the parser and makes the same "no strong claims" disclaimer. It is more faithful, since messages, tool calls and roles reach the template as sent and an unknown content part type gets `400`, but more permissive: every top-level field the parser doesn't use is copied into llama.cpp's request parameters, on purpose. Token counting has its own route there, `/v1/chat/completions/input_tokens`.
+
+**Proposed:** the gateway maps Claude Code's requests to `/v1/chat/completions` itself, from the hand-written schemas in `gateway-v2/src/anthropic/schemas/`, building every field it sends so nothing reaches llama.cpp's parameters by accident. The system message rewrite, tool result order, `is_error` and how system blocks are joined become ours to decide and test, and stop changing with llama.cpp releases. count_tokens maps to `/v1/chat/completions/input_tokens`. If it's ever refused instead, the answer must be `400` or `404`, not `501`: Claude Code 2.1.316's code can answer `501` by counting with a real Messages request, which llama-server would run in full.
+
+**Costs:** the response side is most of the work. llama-server builds Anthropic's responses today, streaming included (`to_json_anthropic_stream`, `tools/server/server-task.cpp`): content blocks, thinking with its `signature_delta`, tool use, stop reasons and usage. The mapping must also render the history identically on every request, or the prompt cache stops matching, and it's a second translation to keep current with Claude Code.
+
+**Next step:** write the request half only, render some logged Claude Code requests through it with llama-server's `/apply-template`, and diff them against the prompts llama-server rendered from its own conversion, in `logs/llama-server/<run>/prompts/`. That shows what a mapping would change before anyone writes the response half.
 
 ### Per-project Node versions in the sandbox
 
