@@ -21,9 +21,6 @@ RUN pnpm --filter ltd-gateway build
 
 FROM node:24-trixie-slim
 
-# /app stands in for the repo root, so the log file is
-# /app/logs/gateway/gateway.jsonl. package.json sets "type": "module".
-# Root-owned, so the gateway can't change its code.
 WORKDIR /app/gateway
 COPY gateway/package.json ./
 COPY --from=build /deploy/node_modules/ node_modules/
