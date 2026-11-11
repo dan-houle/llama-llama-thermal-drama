@@ -3,25 +3,22 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { request, type IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { setTimeout } from 'node:timers/promises';
 import type { FastifyInstance } from 'fastify';
-import { countTokensRequest } from './anthropic/anthropicRequests.mock.ts';
+import { countTokensRequest, messagesRequest } from './anthropic/anthropicRequests.mock.ts';
 import { buildApp } from './buildApp.ts';
 import { defaults } from './config/defaults.ts';
 import { LlamaServer } from './upstream/LlamaServer.mock.ts';
 
-// Answers 200 to anything forwarded, with a CORS header.
+// The whole app, in front of a stand-in llama-server that answers 200 to anything forwarded, with
+// a CORS header.
 const llama = new LlamaServer();
 let app: FastifyInstance;
 let appPort: number;
 
 before(async () => {
   await llama.start();
-  // Closing ends open connections, so a test that fails with a request still
-  // sending its body doesn't hold up the rest.
-  app = buildApp(
-    { ...defaults, UPSTREAM_PORT: llama.port, UPSTREAM_KEY: 'llama-key' },
-    { forceCloseConnections: true },
-  );
+  app = buildApp({ ...defaults, UPSTREAM_PORT: llama.port, UPSTREAM_KEY: 'llama-key' });
   await app.listen({ port: 0, host: '127.0.0.1' });
   appPort = (app.server.address() as AddressInfo).port;
 });
@@ -32,30 +29,58 @@ after(async () => {
 });
 
 const auth = { authorization: `Bearer ${defaults.GATEWAY_CLIENT_TOKEN}` };
+const version = { 'anthropic-version': '2023-06-01' };
 const messagesUrl = '/anthropic/v1/messages';
+const countTokensUrl = '/anthropic/v1/messages/count_tokens';
+
+// Polls the log, since an upstream request's outcome is logged when its response closes, which can
+// be just after the client has its answer.
+async function loggedEventually(
+  lines: Record<string, unknown>[],
+  msg: string,
+): Promise<Record<string, unknown> | undefined> {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    const line = lines.find((logged) => logged['msg'] === msg);
+    if (line !== undefined) return line;
+    await setTimeout(10);
+  }
+  return undefined;
+}
 
 test('answers 413 to a body over GATEWAY_MAX_BODY_MB', async (t) => {
   const smallApp = buildApp({
     ...defaults,
     GATEWAY_MAX_BODY_MB: 1,
+    UPSTREAM_PORT: llama.port,
     UPSTREAM_KEY: 'llama-key',
   });
   t.after(() => smallApp.close());
   const response = await smallApp.inject({
     method: 'POST',
     url: messagesUrl,
-    headers: {
-      ...auth,
-      'anthropic-version': '2023-06-01',
-      'content-type': 'application/json',
-    },
+    headers: { ...auth, ...version, 'content-type': 'application/json' },
     payload: JSON.stringify({ text: 'x'.repeat(1024 * 1024) }),
   });
   assert.equal(response.statusCode, 413);
 });
 
-// A web page can send these cross-origin without a preflight: a POST with no
-// headers of its own and one of three content types.
+test('checks the host and path before the token, answering both alike', async () => {
+  const cases: [string, string][] = [
+    ['evil.example', messagesUrl],
+    ['localhost', '/slots'],
+  ];
+  for (const [host, url] of cases) {
+    const response = await app.inject({ method: 'POST', url, headers: { host }, payload: {} });
+    assert.deepEqual(
+      response.json(),
+      { message: `Route POST:${url} not found`, error: 'Not Found', statusCode: 404 },
+      `${host} ${url}`,
+    );
+  }
+});
+
+// A web page can send these cross-origin without a preflight: a POST with no headers of its own
+// and one of three content types.
 test('forwards no request a web page can send without a preflight', async () => {
   const forwarded = llama.requests.length;
   const body = JSON.stringify(countTokensRequest);
@@ -92,8 +117,8 @@ test('answers a preflight 404, without CORS headers', async () => {
 test('passes no CORS header from llama-server back to the client', async () => {
   const response = await app.inject({
     method: 'POST',
-    url: `${messagesUrl}/count_tokens`,
-    headers: { ...auth, 'anthropic-version': '2023-06-01' },
+    url: countTokensUrl,
+    headers: { ...auth, ...version },
     payload: countTokensRequest,
   });
   assert.equal(response.statusCode, 200);
@@ -109,6 +134,80 @@ test(
   },
 );
 
+test("never logs llama-server's key, even at trace", async (t) => {
+  const key = 'llama-key-never-logged';
+  const lines: string[] = [];
+  const tracedApp = buildApp(
+    { ...defaults, UPSTREAM_PORT: llama.port, UPSTREAM_KEY: key },
+    { logger: { level: 'trace', stream: { write: (line: string) => lines.push(line) } } },
+  );
+  t.after(async () => {
+    llama.mode = 'echo';
+    await tracedApp.close();
+  });
+  const headers = { ...auth, ...version };
+
+  // A rewritten body, logged whole at trace; count_tokens; the key sent as the client's token; and
+  // llama-server refusing the key.
+  await tracedApp.inject({ method: 'POST', url: messagesUrl, headers, payload: messagesRequest });
+  assert.equal(llama.requests.at(-1)?.headers.authorization, `Bearer ${key}`);
+  await tracedApp.inject({
+    method: 'POST',
+    url: countTokensUrl,
+    headers,
+    payload: countTokensRequest,
+  });
+  await tracedApp.inject({
+    method: 'POST',
+    url: messagesUrl,
+    headers: { ...headers, authorization: `Bearer ${key}` },
+    payload: messagesRequest,
+  });
+  llama.mode = 'unauthorized';
+  const refused = await tracedApp.inject({
+    method: 'POST',
+    url: messagesUrl,
+    headers,
+    payload: messagesRequest,
+  });
+  assert.equal(refused.statusCode, 502);
+
+  assert.ok(lines.some((line) => line.includes('"upstream request body"')));
+  assert.equal(lines.filter((line) => line.includes(key)).length, 0);
+});
+
+test('closing ends an open response, which logs as aborted', { timeout: 5000 }, async (t) => {
+  const lines: Record<string, unknown>[] = [];
+  const closingApp = buildApp(
+    { ...defaults, UPSTREAM_PORT: llama.port, UPSTREAM_KEY: 'llama-key' },
+    {
+      logger: { level: 'info', stream: { write: (line: string) => lines.push(JSON.parse(line)) } },
+    },
+  );
+  await closingApp.listen({ port: 0, host: '127.0.0.1' });
+  llama.mode = 'hold';
+  t.after(() => {
+    llama.mode = 'echo';
+  });
+
+  const clientRequest = request({
+    port: (closingApp.server.address() as AddressInfo).port,
+    method: 'POST',
+    path: countTokensUrl,
+    headers: { ...auth, ...version, 'content-type': 'application/json' },
+  });
+  clientRequest.on('error', () => {});
+  clientRequest.end(JSON.stringify(countTokensRequest));
+  const [response] = (await once(clientRequest, 'response')) as [IncomingMessage];
+  response.on('error', () => {});
+  assert.equal(response.statusCode, 200);
+
+  const closedEarly = once(llama.events, 'closedEarly');
+  await closingApp.close();
+  await closedEarly;
+  assert.ok(await loggedEventually(lines, 'upstream request aborted'));
+});
+
 function corsHeaderNames(headers: Record<string, unknown>): string[] {
   return Object.keys(headers).filter((name) => name.startsWith('access-control-'));
 }
@@ -121,7 +220,7 @@ async function statusBeforeBody(headers: Record<string, string>): Promise<number
     path: messagesUrl,
     headers: {
       ...headers,
-      'anthropic-version': '2023-06-01',
+      ...version,
       'content-length': String(1024 * 1024),
     },
   });
