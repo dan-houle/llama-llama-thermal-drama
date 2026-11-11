@@ -10,7 +10,7 @@ Responses stream through as they arrive. Request bodies go through re-encoded as
 
 ## Run
 
-`docker compose up`, from the repo root, runs it with its log on the console. It needs `UPSTREAM_API_KEY`, `llama-server`'s key, copied from `~/.config/ltd/llama-api-key` into the shell or the repo root's `.env`. Each start rebuilds the image, which needs Docker Hub, and npm when the dependencies or base image change.
+`docker compose up`, from the repo root, runs it with its log on the console. It needs `UPSTREAM_API_KEY`, `llama-server`'s key, copied from `~/.config/ltd/llama-api-key` into `gateway/.env`. Each start rebuilds the image, which needs Docker Hub, and npm when the dependencies or base image change.
 
 ## Configuration
 
@@ -29,7 +29,7 @@ Environment variables override the defaults in `src/config/defaults.ts`. `src/co
 | `GATEWAY_LOG_LEVEL`               | `info`                                   | The lowest level logged: `trace`, `debug`, `info`, `warn`, `error`, `fatal`     |
 | `GATEWAY_LOG_FILE`                | `logs/gateway/gateway.jsonl` in the repo | The log file, created if missing; a relative path is from the working directory |
 
-Under compose, the container always listens on `0.0.0.0:9930`, and `GATEWAY_PORT` instead sets the port published on `127.0.0.1`, which the agent doesn't use. `UPSTREAM_API_KEY`, `UPSTREAM_PORT`, `GATEWAY_REWRITE_SYSTEM_MESSAGES`, `GATEWAY_MAX_BODY_MB` and `GATEWAY_LOG_LEVEL` are passed through when set, from the shell or from a `.env` file at the repo root, which Compose reads: copy [`.env.example`](../.env.example). `compose.yaml` sets the rest.
+`pnpm start` and compose both read `gateway/.env`: copy [`.env.example`](.env.example), which lists each setting at its default. In the container, `compose.yaml` sets `GATEWAY_HOST`, `GATEWAY_PORT`, `UPSTREAM_HOST`, `GATEWAY_CLIENT_TOKEN` and `GATEWAY_LOG_FILE`, which win over the file, and publishes the port on `127.0.0.1:9930` only. Under `pnpm start`, a variable set in the shell wins over the file. Under compose the shell doesn't count, so `GATEWAY_LOG_LEVEL=trace docker compose up` changes nothing: set it in the file.
 
 ## The container
 
@@ -103,11 +103,11 @@ pnpm format         # or pnpm format:check
 pnpm build          # compiles to dist/, as the image does
 ```
 
-`pnpm --filter ltd-gateway start` runs it without Docker, on `127.0.0.1:9930`, reading `gateway/.env` if there is one: copy [`.env.example`](.env.example) and set `UPSTREAM_API_KEY`. The scripts in `requests/` send it requests shaped like Claude Code's, on another port if given one. To run Claude Code through it, set `ANTHROPIC_BASE_URL=http://localhost:9930/anthropic` and `ANTHROPIC_AUTH_TOKEN=ltd-sandbox-placeholder`.
+`pnpm --filter ltd-gateway start` runs it without Docker, on `127.0.0.1:9930`, reading the same `gateway/.env`. That's the container's port too, so to run both, move this one from the shell, which wins over the file here: `GATEWAY_PORT=9929 pnpm --filter ltd-gateway start`. The scripts in `requests/` send it requests shaped like Claude Code's, on another port if given one. To run Claude Code through it, set `ANTHROPIC_BASE_URL=http://localhost:9930/anthropic`, with the port it's on, and `ANTHROPIC_AUTH_TOKEN=ltd-sandbox-placeholder`.
 
 ## Verify
 
-Run from the repo root with the server up and the gateway started with `GATEWAY_LOG_LEVEL=trace docker compose up`, since steps 3 and 5 read bodies:
+Run from the repo root with the server up and the gateway started by `docker compose up` with `GATEWAY_LOG_LEVEL=trace` in `gateway/.env`, since steps 3 and 5 read bodies:
 
 ```sh
 auth="Authorization: Bearer ltd-sandbox-placeholder"
