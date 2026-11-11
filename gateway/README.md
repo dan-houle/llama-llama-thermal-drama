@@ -65,7 +65,7 @@ On both routes, `src/anthropic/rewriteAnthropicSystemMessages.ts` turns each suc
 
 ## Logs
 
-The gateway logs through Fastify's pino logger at `GATEWAY_LOG_LEVEL` and above, as JSON lines to `logs/gateway/gateway.jsonl`, and to the console through pino-pretty, colored only on a terminal. `pnpm start` and the container write to the same file, which is appended to and never rotated. Each line of a request carries its `reqId`, a UUIDv7, which is how a request's lines are found together. A request logs:
+The gateway logs through Fastify's pino logger at `GATEWAY_LOG_LEVEL` and above, as JSON lines to `logs/gateway/gateway.jsonl` and to the console. On a terminal, as under `pnpm start`, the console uses pino-pretty instead, without the request bodies. `pnpm start` and the container write to the same file, which is appended to and never rotated. Each line of a request carries its `reqId`, a UUIDv7, which is how a request's lines are found together. A request logs:
 
 | Level            | `msg`                                                | Fields                                                                                     |
 | ---------------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------ |
@@ -77,9 +77,9 @@ The gateway logs through Fastify's pino logger at `GATEWAY_LOG_LEVEL` and above,
 | `info`           | `request completed`                                  | `res.statusCode` and `responseTime`, in ms                                                 |
 | `info` or `warn` | `upstream request completed`, `aborted` or `errored` | `upstreamStatus`, `upstreamFirstByteTime` and `upstreamResponseTime`, in ms                |
 
-So `info`, the default, keeps each request's method, URL, status and timings, with no headers or bodies. `debug` adds Claude Code's headers, among them its request class (`x-claude-code-request-class`: `main`, `subagent`, `compaction`, `auxiliary` and so on), and `trace` adds whole request bodies, your code and prompts included. Responses aren't logged at any level. An upstream request is a warning when it failed or got an error status. Fastify logs a refused request's error at `info`, naming the fields that failed but never their values, a `5xx` at `error`, and an unknown host or path as `Route POST:<url> not found`. The gateway's own lines are `Server listening at <address>` and `stopping`, with the signal, both at `info`. An invalid configuration stops it before the logger exists, with the error on stderr.
+So `info`, the default, keeps each request's method, URL, status and timings, with no headers or bodies. `debug` adds Claude Code's headers, among them its request class (`x-claude-code-request-class`: `main`, `subagent`, `compaction`, `auxiliary` and so on), and `trace` adds whole request bodies, your code and prompts included. Responses aren't logged at any level. An upstream request is a warning when it failed or got an error status. Fastify logs a refused request's error at `info`, naming the fields that failed but never their values, a `5xx` at `error`, and an unknown host or path as `Route POST:<url> not found`. A client that leaves mid-response, as Claude Code does when interrupted, logs Fastify's `stream closed prematurely` and `upstream request aborted`, both at `info`, and `llama-server` stops generating. The gateway's own lines are `Server listening at <address>`, once per network interface when the host is `0.0.0.0`, and `stopping`, with the signal, all at `info`. An invalid configuration stops it before the logger exists, with the error on stderr.
 
-Each line of the file is pino's JSON: `level` as a number (`10` trace, `20` debug, `30` info, `40` warn, `50` error, `60` fatal), `time`, `msg` and `reqId`, then the line's fields. The console prints the same lines without `clientRequestBody` and `upstreamRequestBody`, so bodies never reach Docker's own logs (`src/log/buildLoggerOptions.test.ts`).
+Each line of the file is pino's JSON: `level` as a number (`10` trace, `20` debug, `30` info, `40` warn, `50` error, `60` fatal), `time`, `msg` and `reqId`, then the line's fields. Under compose, stdout isn't a terminal, so Docker's own logs get the same JSON, request bodies included at `trace`.
 
 pino redacts `authorization` and `x-api-key` at the top of a line and under `headers` and `req.headers`, and `UPSTREAM_API_KEY` at the top and under `config`. That's a safety net: the gateway logs no credential itself, and only those exact paths are caught. Everything else is logged as sent, including your code and prompts at `trace`, which is why `logs/` is gitignored.
 
@@ -132,7 +132,7 @@ tokens() { curl -s -o /dev/null -w '%{http_code}\n' localhost:9930/anthropic/v1/
    head -c 17000000 /dev/zero | curl -s -o /dev/null -w '%{http_code}\n' localhost:9930/anthropic/v1/messages -H "$auth" -H "$version" -H 'content-type: application/json' --data-binary @-
    ```
 
-3. Bodies reach the file but not the console, and the key reaches neither. Expect `200`, a count of at least `1`, then `0` three times.
+3. Bodies reach the file and Docker's logs, and the key reaches neither. Expect `200`, a count of at least `1` twice, then `0` twice.
 
    ```sh
    curl -s -o /dev/null -w '%{http_code}\n' localhost:9930/anthropic/v1/messages/count_tokens -H "$auth" -H "$version" -H 'content-type: application/json' -d '{"model":"m","messages":[{"role":"user","content":"verify-marker"}]}'

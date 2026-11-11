@@ -6,7 +6,7 @@ const config = resolveConfig(process.env);
 const isTTY: boolean = process.stdout.isTTY === true;
 const loggerOptions = buildLoggerOptions({
   logLevel: config.GATEWAY_LOG_LEVEL,
-  colorize: isTTY,
+  pretty: isTTY,
 });
 const app = buildApp(config, { logger: loggerOptions });
 

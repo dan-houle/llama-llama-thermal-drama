@@ -10,10 +10,10 @@ import {
 // rotated.
 const logFile = fileURLToPath(new URL('../../../logs/gateway/gateway.jsonl', import.meta.url));
 
-// Pino options: every line to the log file as JSON, and to stdout through pino-pretty, colored only
-// on a terminal.
-export function buildLoggerOptions(options: { logLevel: Level; colorize: boolean }): LoggerOptions {
-  const { logLevel: level, colorize } = options;
+// Pino options: every line as JSON to the log file and to stdout, or on a terminal, to stdout
+// through pino-pretty without the request bodies.
+export function buildLoggerOptions(options: { logLevel: Level; pretty: boolean }): LoggerOptions {
+  const { logLevel: level, pretty } = options;
 
   const fileTarget: TransportTargetOptions = {
     target: 'pino/file',
@@ -21,13 +21,18 @@ export function buildLoggerOptions(options: { logLevel: Level; colorize: boolean
     options: { destination: logFile, mkdir: true },
   };
 
-  // Without the request bodies, which would otherwise reach Docker's own logs too.
   const consoleTarget: TransportTargetOptions = {
+    target: 'pino/file',
+    level,
+    options: { destination: 1 },
+  };
+
+  const prettyConsoleTarget: TransportTargetOptions = {
     target: import.meta.resolve('pino-pretty'),
     level,
     options: {
       destination: 1,
-      colorize,
+      colorize: true,
       translateTime: 'SYS:HH:MM:ss.l',
       ignore: 'clientRequestBody,upstreamRequestBody',
     },
@@ -51,7 +56,7 @@ export function buildLoggerOptions(options: { logLevel: Level; colorize: boolean
       'config.UPSTREAM_API_KEY',
     ],
     transport: {
-      targets: [consoleTarget, fileTarget],
+      targets: [pretty ? prettyConsoleTarget : consoleTarget, fileTarget],
     },
   };
 }

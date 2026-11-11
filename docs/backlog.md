@@ -158,7 +158,7 @@ Not scoped yet. It includes the TODO in `agent/claude-local.sh` to add back Ente
 
 ### Feature flag to turn logging off
 
-`logs/gateway/` and `logs/llama-server/<run>/prompts/` hold, in plaintext, every file the agent read and everything the model wrote. That's the point while debugging the cache, but not every session is for debugging.
+`logs/gateway/` and `logs/llama-server/<run>/prompts/` hold, in plaintext, every file the agent read and everything the model wrote, and at `GATEWAY_LOG_LEVEL=trace` so does Docker's log of the gateway's container. That's the point while debugging the cache, but not every session is for debugging.
 
 The gateway's half is done: `GATEWAY_LOG_LEVEL` defaults to `info`, which logs each request's method, URL, status and timings with no headers or bodies. `debug` adds Claude Code's headers and counts, and `trace` whole requests. Responses aren't logged.
 
