@@ -18,7 +18,7 @@ let appPort: number;
 
 before(async () => {
   await llama.start();
-  app = buildApp({ ...defaults, UPSTREAM_PORT: llama.port, UPSTREAM_KEY: 'llama-key' });
+  app = buildApp({ ...defaults, UPSTREAM_PORT: llama.port, UPSTREAM_API_KEY: 'llama-key' });
   await app.listen({ port: 0, host: '127.0.0.1' });
   appPort = (app.server.address() as AddressInfo).port;
 });
@@ -52,7 +52,7 @@ test('answers 413 to a body over GATEWAY_MAX_BODY_MB', async (t) => {
     ...defaults,
     GATEWAY_MAX_BODY_MB: 1,
     UPSTREAM_PORT: llama.port,
-    UPSTREAM_KEY: 'llama-key',
+    UPSTREAM_API_KEY: 'llama-key',
   });
   t.after(() => smallApp.close());
   const response = await smallApp.inject({
@@ -138,7 +138,7 @@ test("never logs llama-server's key, even at trace", async (t) => {
   const key = 'llama-key-never-logged';
   const lines: string[] = [];
   const tracedApp = buildApp(
-    { ...defaults, UPSTREAM_PORT: llama.port, UPSTREAM_KEY: key },
+    { ...defaults, UPSTREAM_PORT: llama.port, UPSTREAM_API_KEY: key },
     { logger: { level: 'trace', stream: { write: (line: string) => lines.push(line) } } },
   );
   t.after(async () => {
@@ -179,7 +179,7 @@ test("never logs llama-server's key, even at trace", async (t) => {
 test('closing ends an open response, which logs as aborted', { timeout: 5000 }, async (t) => {
   const lines: Record<string, unknown>[] = [];
   const closingApp = buildApp(
-    { ...defaults, UPSTREAM_PORT: llama.port, UPSTREAM_KEY: 'llama-key' },
+    { ...defaults, UPSTREAM_PORT: llama.port, UPSTREAM_API_KEY: 'llama-key' },
     {
       logger: { level: 'info', stream: { write: (line: string) => lines.push(JSON.parse(line)) } },
     },

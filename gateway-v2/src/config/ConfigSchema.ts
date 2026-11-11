@@ -34,18 +34,18 @@ const LogLevel = Type.Union([
   Type.Literal('fatal'),
 ]);
 
-// Partial since these all have defaults
-export const ConfigSchema = Type.Partial(
-  Type.Object({
-    GATEWAY_PORT: Port,
-    GATEWAY_CLIENT_TOKEN: Type.String({ minLength: 1 }),
-    UPSTREAM_HOST: Type.String({ minLength: 1 }),
-    UPSTREAM_PORT: Port,
-    UPSTREAM_KEY_FILE: Type.String({ minLength: 1 }),
-    GATEWAY_MAX_BODY_MB: Megabytes,
-    GATEWAY_REWRITE_SYSTEM_MESSAGES: Flag,
-    GATEWAY_LOG_LEVEL: LogLevel,
-  }),
-);
+export const ConfigSchema = Type.Object({
+  // required configs
+  UPSTREAM_API_KEY: Type.String({ minLength: 1 }),
+
+  // optional configs that have defaults
+  GATEWAY_PORT: Type.Optional(Port),
+  GATEWAY_CLIENT_TOKEN: Type.Optional(Type.String({ minLength: 1 })),
+  UPSTREAM_HOST: Type.Optional(Type.String({ minLength: 1 })),
+  UPSTREAM_PORT: Type.Optional(Port),
+  GATEWAY_MAX_BODY_MB: Type.Optional(Megabytes),
+  GATEWAY_REWRITE_SYSTEM_MESSAGES: Type.Optional(Flag),
+  GATEWAY_LOG_LEVEL: Type.Optional(LogLevel),
+});
 
 export type Config = Required<StaticDecode<typeof ConfigSchema>>;

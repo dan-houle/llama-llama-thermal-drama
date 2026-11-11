@@ -51,8 +51,8 @@ export function buildLoggerOptions(options: { logLevel: Level; pretty: boolean }
       'headers["x-api-key"]',
       'req.headers.authorization',
       'req.headers["x-api-key"]',
-      'UPSTREAM_KEY',
-      'config.UPSTREAM_KEY',
+      'UPSTREAM_API_KEY',
+      'config.UPSTREAM_API_KEY',
     ],
     transport: {
       targets: [pretty ? prettyConsoleTarget : consoleTarget, fileTarget],

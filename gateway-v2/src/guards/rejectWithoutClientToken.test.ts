@@ -10,7 +10,7 @@ const app = Fastify();
 app.decorate('config', {
   ...defaults,
   GATEWAY_CLIENT_TOKEN: 'client-token',
-  UPSTREAM_KEY: 'llama-key',
+  UPSTREAM_API_KEY: 'llama-key',
 });
 app.addHook('onRequest', rejectWithoutClientToken);
 app.post('/route', route);

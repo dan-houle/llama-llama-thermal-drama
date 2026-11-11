@@ -36,7 +36,7 @@ function buildRoutesApp(rewriteSystemMessages: boolean): FastifyInstance {
     GATEWAY_CLIENT_TOKEN: 'client-token',
     UPSTREAM_HOST: '127.0.0.1',
     UPSTREAM_PORT: llama.port,
-    UPSTREAM_KEY: 'llama-key',
+    UPSTREAM_API_KEY: 'llama-key',
     GATEWAY_REWRITE_SYSTEM_MESSAGES: rewriteSystemMessages,
   });
   routesApp.register(anthropicRoutes);

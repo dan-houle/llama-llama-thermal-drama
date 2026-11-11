@@ -58,7 +58,7 @@ async function forwardToUpstream(
   const upstreamRequestOptions = buildUpstreamRequestOptions({
     host: config.UPSTREAM_HOST,
     port: config.UPSTREAM_PORT,
-    key: config.UPSTREAM_KEY,
+    key: config.UPSTREAM_API_KEY,
     method: 'POST',
     path,
     body: upstreamRequestBody,
