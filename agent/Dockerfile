@@ -8,7 +8,7 @@
 # packageManager in the root package.json. No audit: it sends the dependency
 # list to the registry.
 FROM node:24-trixie-slim AS claude-code
-RUN npm install --global --no-audit --no-fund pnpm@12.16.1
+RUN npm install --global --no-audit --no-fund pnpm@12.18.0
 WORKDIR /build
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY agent/package.json agent/

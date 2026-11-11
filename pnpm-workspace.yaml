@@ -1,6 +1,5 @@
 packages:
   - agent
-  - gateway
   - gateway-v2
 
 # Dependencies allowed to run install scripts; any other fails the install.
