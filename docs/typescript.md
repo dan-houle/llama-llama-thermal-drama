@@ -4,13 +4,13 @@ How the TypeScript packages here are written. Each is a pnpm workspace package t
 
 ## Layout
 
-- Code and tests live in `src/`, in a folder per feature or component, such as `src/access/` or `src/log/`.
+- Code and tests live in `src/`, in a folder per feature or component, such as `src/guards/` or `src/log/`.
 - The entry point is `src/main.ts`. It reads the configuration, builds the objects and starts them. Nothing else reads `process.env`.
-- Configuration lives in `src/config/`: the defaults in `defaults.ts`, and a pure function that reads environment variables over them and checks them. In `gateway`, `readConfig(env)` throws one error listing every problem. In `gateway-v2`, `resolveConfig(env)` checks them against `ConfigSchema.ts` and throws on the first invalid variable, naming it but not its value. A value someone might tune belongs there. A fixed rule, such as which paths access control allows, stays with the code it defines.
+- Configuration lives in `src/config/`: the defaults in `defaults.ts`, and a pure function that reads environment variables over them and checks them. In `gateway`, `resolveConfig(env)` checks them against `ConfigSchema.ts` and throws on the first invalid variable, naming it but not its value. A value someone might tune belongs there. A fixed rule, such as which paths access control allows, stays with the code it defines.
 - Each file holds one class, or one exported function plus any helpers only it uses.
-- Class files are named after the class, in PascalCase (`GatewayServer.ts`), and function files after the function (`accessRefusalFor.ts`).
+- Class files are named after the class, in PascalCase (`LlamaServer.mock.ts`), and function files after the function (`rejectUnknownHosts.ts`).
 - Types and interfaces live in a `types/` folder beside the code that owns them, one per file, named after the type.
-- In `gateway-v2`, a TypeBox schema and the type derived from it share a file, in a `schemas/` folder beside the routes that use it rather than in `types/`. The smaller schemas it's built from may share the file too.
+- In `gateway`, a TypeBox schema and the type derived from it share a file, in a `schemas/` folder beside the routes that use it rather than in `types/`. The smaller schemas it's built from may share the file too.
 
 ## Classes and functions
 
@@ -18,14 +18,12 @@ How the TypeScript packages here are written. Each is a pnpm workspace package t
 - Other stateless steps, such as sending an error response or reading a file, are functions too, side effects and all.
 - One request in progress is an async function that reads top to bottom, in the order things happen. A short callback, such as an event listener, may use the function's local variables. A step worth testing on its own goes in its own file.
 - Something that outlives one request and keeps state across events, such as a server or a log file, may be a class. Its event handlers are arrow-function fields, so they can be passed as listeners as they are.
-- `gateway` predates this: one request in progress there is a class, `ForwardedExchange`, and no function declares another inside it.
 - A helper only one class uses is a private method of that class, whether or not it uses the instance. If its logic is worth testing on its own, it's a function in its own file instead.
 - No `static` members.
 - Members are `private`, not `#`.
 - An upstream's address and key are passed in as values, to the constructor or the function. Functions are imported rather than passed in, and a test stands in for the upstream with a loopback fake such as `LlamaServer`.
 - A type in `types/` is data: an object isn't changed once it's made, though its fields needn't be marked `readonly`. State that changes over time stays in a function's local variables or a class's private fields, and a result is built in one go when it's complete.
-- In `gateway`, logging goes through LogTape: code gets a logger with `getLogger` and a category rather than having one passed in, and `main.ts` configures the sinks once. A test that checks what was logged configures its own sink and calls `reset()` afterwards.
-- In `gateway-v2`, logging goes through Fastify's pino logger: code logs with `request.log` or `reply.log`, so each line carries its request's ID, and `main.ts` builds the logger's options once. A test that checks what was logged gives the logger a stream that collects the lines.
+- In `gateway`, logging goes through Fastify's pino logger: code logs with `request.log` or `reply.log`, so each line carries its request's ID, and `main.ts` builds the logger's options once. A test that checks what was logged gives the logger a stream that collects the lines.
 
 ## Tests and mocks
 
@@ -34,7 +32,7 @@ How the TypeScript packages here are written. Each is a pnpm workspace package t
 
 ## Comments
 
-- Comment only intent or constraints the code can't show, as briefly as you can, wrapped at the package's Prettier width: 100 columns in `gateway-v2`, 80 in `gateway`.
+- Comment only intent or constraints the code can't show, as briefly as you can, wrapped at the package's Prettier width: 100 columns in `gateway`.
 - Don't describe where the code runs, such as the Mac or a container: the code doesn't depend on it.
 
 ## TypeScript
@@ -52,4 +50,4 @@ From the repo root, before committing:
 pnpm check && pnpm lint && pnpm format:check && pnpm test
 ```
 
-`pnpm format` fixes formatting. ESLint runs with its recommended rules, unchanged. Prettier runs with its default settings, except that `gateway-v2/.prettierrc` sets 100 columns and single quotes.
+`pnpm format` fixes formatting. ESLint runs with its recommended rules, unchanged. Prettier runs with its default settings, except that `gateway/.prettierrc` sets 100 columns and single quotes.

@@ -36,11 +36,11 @@ After compacting, Claude Code re-sends the files the agent had read, as a system
 
 ### Gateway logs grow with the square of session length
 
-At `GATEWAY_LOG_LEVEL=debug`, each record holds the full request, so a long session writes the conversation again on every turn: 55 KB at the start, ~270 KB by request 8, and roughly 100 MB for a few hundred requests at ~100k tokens. Rotation caps the disk used, but pushes out earlier records sooner. Next step: store each request as a delta from the previous one.
+At `GATEWAY_LOG_LEVEL=trace`, each request's body is logged whole, and again as forwarded when the system message rewrite changed it, so a long session writes the conversation again on every turn. The first gateway's `debug` records, which also held the response, measured 55 KB at the start, ~270 KB by request 8, and roughly 100 MB for a few hundred requests at ~100k tokens. Nothing caps the disk used, since the log isn't rotated. Next step: store each request as a delta from the previous one.
 
 ### A rebinding page can pass the gateway's Host check as `ltd-gateway`
 
-Found in review 2026-11-08, untested. The Host check (`gateway/src/access/accessRefusalFor.ts`, and gateway-v2's `src/guards/rejectUnknownHosts.ts`) allows `ltd-gateway`, the name the agent uses on `ltd-internal`. On the Mac, that name goes to whatever DNS server the network provides, so on a hostile network a page could load from `http://ltd-gateway:9930`, rebind the name to 127.0.0.1, and reach the model through the published port with the public placeholder. It needs control of DNS, browsers' local-network protections may block it, and it gains only use of the model through `/v1/messages`. Next step: allow `ltd-gateway` only on connections from `ltd-internal`, or give the agent a name under `.localhost`, which browsers resolve only to loopback; check that either works with Docker's DNS.
+Found in review 2026-11-08, untested. The Host check (`gateway/src/guards/rejectUnknownHosts.ts`) allows `ltd-gateway`, the name the agent uses on `ltd-internal`. On the Mac, that name goes to whatever DNS server the network provides, so on a hostile network a page could load from `http://ltd-gateway:9930`, rebind the name to 127.0.0.1, and reach the model through the published port with the public placeholder. It needs control of DNS, browsers' local-network protections may block it, and it gains only use of the model through `/anthropic/v1/messages`. Next step: allow `ltd-gateway` only on connections from `ltd-internal`, or give the agent a name under `.localhost`, which browsers resolve only to loopback; check that either works with Docker's DNS.
 
 ### Slash-command output goes into the model's context with terminal color codes
 
@@ -62,7 +62,7 @@ A disposable config dir with per-project history closed more of this and was tes
 
 ### The agent can write files git doesn't show
 
-Security principles 6 and 7 require anything the agent writes to be reviewable in a git diff, and reviewed before it can alter the agent's permissions or run on the host. That includes generated and gitignored files (decided 2026-11-05), but the agent can write gitignored paths such as `node_modules`, `dist` and `.env` (`agent/README.md`, "What the sandbox doesn't cover"). In this repo, that includes a `.env` or `compose.override.yaml` beside `compose.yaml`, which `docker compose up` loads; adding `!/.env` to `.gitignore` would make it visible. It also includes `gateway-v2/.env`, which `pnpm start` loads on the Mac (chosen 2026-11-09, to fix later).
+Security principles 6 and 7 require anything the agent writes to be reviewable in a git diff, and reviewed before it can alter the agent's permissions or run on the host. That includes generated and gitignored files (decided 2026-11-05), but the agent can write gitignored paths such as `node_modules`, `dist` and `.env` (`agent/README.md`, "What the sandbox doesn't cover"). In this repo, that includes a `.env` or `compose.override.yaml` beside `compose.yaml`, which `docker compose up` loads; adding `!/.env` to `.gitignore` would make it visible. It also includes `gateway/.env`, which `pnpm start` loads on the Mac (chosen 2026-11-09, to fix later).
 
 Installs have to write `node_modules` somewhere, so how to meet the rule is open. Untested options:
 
@@ -84,7 +84,7 @@ An alternative to the shared dir, as in Claude Code's dev container. Each projec
 
 ### Tests and CI for the boundary
 
-The gateway's unit tests check that a refused request isn't forwarded or read, that a body over the limit gets `413`, and that the key goes to `llama-server` but never into a record. Nothing checked in covers the compose network, and there's no CI, so `pnpm check` and `pnpm test` only run by hand. Next step: CI for those commands. The network checks need Docker, so they stay in Verify for now.
+The gateway's unit tests check that a refused request isn't forwarded or read, that a body over the limit gets `413`, and that the key goes to `llama-server` but never into the log. Nothing checked in covers the compose network, and there's no CI, so `pnpm check` and `pnpm test` only run by hand. Next step: CI for those commands. The network checks need Docker, so they stay in Verify for now.
 
 ### Map Claude Code's requests to OpenAI chat completions in the gateway
 
@@ -95,12 +95,12 @@ llama-server's Anthropic support is a lossy conversion we don't control. Read in
 - Drops `is_error` from tool results, so the model never sees it, and moves a message's tool results after its text (the open issue above).
 - Keeps a thinking block's text and drops its `signature`.
 - Ignores `cache_control`, `metadata` (copied to a field nothing reads), `tool_choice` `none` and the tool named by `tool_choice` `tool`. Unknown block types and top-level fields are dropped silently, so llama-server never refuses a change in what Claude Code sends: only the gateway's schemas can.
-- Accepts three fields the Anthropic API doesn't have: `chat_template_kwargs`, `id_slot` and `extra_params`, whose keys become llama.cpp request parameters, grammars and sampling included. gateway-v2's schemas refuse all three.
+- Accepts three fields the Anthropic API doesn't have: `chat_template_kwargs`, `id_slot` and `extra_params`, whose keys become llama.cpp request parameters, grammars and sampling included. The gateway's schemas refuse all three.
 - Answers `500` to an image, since the server runs without a vision projector. Other errors are `400` when the code throws `std::invalid_argument` and `500` otherwise.
 
 The OpenAI route validates no more: it shares the parser and makes the same "no strong claims" disclaimer. It is more faithful, since messages, tool calls and roles reach the template as sent and an unknown content part type gets `400`, but more permissive: every top-level field the parser doesn't use is copied into llama.cpp's request parameters, on purpose. Token counting has its own route there, `/v1/chat/completions/input_tokens`.
 
-**Proposed:** the gateway maps Claude Code's requests to `/v1/chat/completions` itself, from the hand-written schemas in `gateway-v2/src/anthropic/schemas/`, building every field it sends so nothing reaches llama.cpp's parameters by accident. The system message rewrite, tool result order, `is_error` and how system blocks are joined become ours to decide and test, and stop changing with llama.cpp releases. count_tokens maps to `/v1/chat/completions/input_tokens`. If it's ever refused instead, the answer must be `400` or `404`, not `501`: Claude Code 2.1.316's code can answer `501` by counting with a real Messages request, which llama-server would run in full.
+**Proposed:** the gateway maps Claude Code's requests to `/v1/chat/completions` itself, from the hand-written schemas in `gateway/src/anthropic/schemas/`, building every field it sends so nothing reaches llama.cpp's parameters by accident. The system message rewrite, tool result order, `is_error` and how system blocks are joined become ours to decide and test, and stop changing with llama.cpp releases. count_tokens maps to `/v1/chat/completions/input_tokens`. If it's ever refused instead, the answer must be `400` or `404`, not `501`: Claude Code 2.1.316's code can answer `501` by counting with a real Messages request, which llama-server would run in full.
 
 **Costs:** the response side is most of the work. llama-server builds Anthropic's responses today, streaming included (`to_json_anthropic_stream`, `tools/server/server-task.cpp`): content blocks, thinking with its `signature_delta`, tool use, stop reasons and usage. The mapping must also render the history identically on every request, or the prompt cache stops matching, and it's a second translation to keep current with Claude Code.
 
@@ -160,7 +160,7 @@ Not scoped yet. It includes the TODO in `agent/claude-local.sh` to add back Ente
 
 `logs/gateway/` and `logs/llama-server/<run>/prompts/` hold, in plaintext, every file the agent read and everything the model wrote. That's the point while debugging the cache, but not every session is for debugging.
 
-The gateway's half is done: `GATEWAY_LOG_LEVEL` defaults to `info`, which logs a summary of each request with no headers or bodies, and `debug` logs whole requests and responses.
+The gateway's half is done: `GATEWAY_LOG_LEVEL` defaults to `info`, which logs each request's method, URL, status and timings with no headers or bodies. `debug` adds Claude Code's headers and counts, and `trace` whole requests. Responses aren't logged.
 
 **Proposed:** `LOG_PROMPTS=0 model/serve.sh` to leave out `--log-prompts-dir`. `server.log` stays, since at the default level it holds timings and slot choices rather than text. Today's behavior stays the default. The Verify section in `model/README.md` depends on the prompt logs, so it must say so.
 
@@ -178,7 +178,7 @@ The agent's 8 CPUs and 8 GB have no recorded reason. Held there on 2026-11-05 un
 
 Measured 2026-11-05 on Docker Engine 29.9.2, whose VM has 18 CPUs and 23.4 GiB. A headless turn of Claude Code peaks at 107 to 129 MiB of process memory; long sessions are unmeasured. Full scratch space leaves 4 GB of the 8. Under `--cpus 8`, `nproc` and `os.cpus()` report 18, so tools sizing a worker pool from those start too many and get throttled.
 
-The gateway was measured under 60 back-to-back 3 MB requests: 143 MiB, 20 processes, no throttling at 1 CPU. At 256 MB, Node's heap limit (259 MiB) would be above the container's, so running out would get it killed rather than fail cleanly.
+The first gateway, before Fastify, was measured under 60 back-to-back 3 MB requests: 143 MiB, 20 processes, no throttling at 1 CPU. The Fastify gateway hasn't been measured. At 256 MB, Node's heap limit (259 MiB) would be above the container's, so running out would get it killed rather than fail cleanly.
 
 `NODE_OPTIONS=--max-old-space-size=4096` would give Node the Mac's heap without raising the limit, but a process could then be killed at the container's limit rather than fail with a heap error.
 
@@ -188,4 +188,4 @@ Docker's VM holds memory it has used: about 9 GB on the Mac with no containers r
 
 Nothing removes old runs, and every run holds code and prompts in plaintext.
 
-**Proposed:** a bash 3.2 script that deletes either all runs or those started before a given date, in `logs/llama-server/`. It goes by the `YYYYMMDD-HHMMSS` prefix of each run directory rather than file times, and prints what it would delete until it's confirmed. It refuses while `serve.sh` is running, since it writes into its newest run. The gateway's log rotates instead.
+**Proposed:** a bash 3.2 script that deletes either all runs or those started before a given date, in `logs/llama-server/`. It goes by the `YYYYMMDD-HHMMSS` prefix of each run directory rather than file times, and prints what it would delete until it's confirmed. It refuses while `serve.sh` is running, since it writes into its newest run. The gateway's log is one file that's never rotated, so nothing removes its old lines either.

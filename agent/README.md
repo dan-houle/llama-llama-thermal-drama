@@ -75,7 +75,7 @@ JSON can't hold comments, so the groups are explained here, in file order.
 - **No traffic to Anthropic:** `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` covers telemetry, error reports, feature flags, updates, feedback and release notes. The keys after it, through `CLAUDE_CODE_IDE_SKIP_AUTO_INSTALL`, back it up or cover marketplace auto-install, claude.ai integrations, artifacts and IDE extension auto-install.
 - **A stable start of the prompt,** so the KV cache stays valid, from `CLAUDE_CODE_ATTRIBUTION_HEADER` through `CLAUDE_CODE_DISABLE_TERMINAL_TITLE`: no attribution block; no thinking or effort fields (the server would turn effort into a preamble at the top, and the model still reasons because its template turns that on); no pre-release request fields; no tool search, which changes the tool list mid-session; no auto memory; no skill list (the Skill tool is off); no title-generation request. To set effort, use `--reasoning-effort` on the server, so it stays fixed for a run.
 - **Context size:** `CLAUDE_CODE_MAX_CONTEXT_TOKENS` is the server slot, 131072 tokens. Claude Code compacts at `CLAUDE_CODE_AUTO_COMPACT_WINDOW` minus a 33k buffer, so ~98k. The window can't go above the slot setting or below 100000; Claude Code changes other values without saying so. The buffer is the room to compact in: the compaction request is the last main request plus ~1.6k of instruction, leaving out the newest round, so ~31k stays free for the summary however large the last tool result was, and a normal response keeps its full 32k. A summary that runs out of room is cut off, and Claude Code retries, then carries on uncompacted. A prompt over the slot gets a `400`, which ends the turn. Tested with 2.1.316 against a stub server, and against `llama-server` for its two responses. `/context` shows the window and the buffer.
-- **Timeouts:** `API_TIMEOUT_MS` and `API_FORCE_IDLE_TIMEOUT` are `0`, since a cache miss on a long context can take minutes before the first token.
+- **Timeouts:** `API_TIMEOUT_MS` and `API_FORCE_IDLE_TIMEOUT` are `0`, since a cache miss on a long context can take minutes before the first token, and the gateway sends no response headers until it arrives. `CLAUDE_STREAM_FIRST_BYTE_TIMEOUT_MS` stays unset, since it arms a watchdog on those headers.
 - **`permissions`:** `disableAutoMode` rules out auto mode, which would have a classifier (here the local model) approve actions. The `deny` rules block `aws`, `terraform`, `gh`, database clients and git commands that change state. They still apply under bypass, but only to the command as written, so `sh -c '...'` gets past them: they aren't a boundary.
 - **`allowManagedPermissionRulesOnly`, `allowManagedHooksOnly`:** only this file's permission rules and hooks apply. It has no allow rules and no hooks, so a project can't pre-approve tools or add hooks.
 - **`includeGitInstructions: false`** drops the commit and PR instructions from the system prompt: the agent can't commit, and they'd add to every prompt.
@@ -84,7 +84,7 @@ JSON can't hold comments, so the groups are explained here, in file order.
 
 ## Sizing
 
-`compose.yaml` caps the agent at 8 CPUs and 8 GB, and the gateway at 1 CPU and 1 GB. The gateway's numbers are measured; the agent's are a starting point, to raise only if real work needs it. To find out, run this from the repo root in its own terminal while you work, and press Ctrl-C when you're done:
+`compose.yaml` caps the agent at 8 CPUs and 8 GB, and the gateway at 1 CPU and 1 GB. The gateway's numbers were measured before it moved to Fastify, and not since; the agent's are a starting point, to raise only if real work needs it. To find out, run this from the repo root in its own terminal while you work, and press Ctrl-C when you're done:
 
 ```sh
 ./monitor.sh
@@ -150,16 +150,17 @@ auth="Authorization: Bearer ltd-sandbox-placeholder"
    head -c $((<offset> + 300)) "$run/prompts/<current>" | tail -c 600
    ```
 
-6. Prompt size per variant. For each `PROMPT` value, start a fresh session, send `hi`, run `/context`, then exit. For exact counts, with the gateway at `GATEWAY_LOG_LEVEL=debug`, this sends each session's first `main` request through the gateway to the server's token counter. `fixed` is the system prompt and tools with a one-word message; `first_request` is the whole first request, with CLAUDE.md and the environment reminder.
+6. Prompt size per variant. For each `PROMPT` value, start a fresh session, send `hi`, run `/context`, then exit. For exact counts, with the gateway at `GATEWAY_LOG_LEVEL=trace`, this sends each session's first `main` request through the gateway to the server's token counter. The class and session are on the request's `client request` line and the body on its `client request body` line, matched by `reqId`. `fixed` is the system prompt and tools with a one-word message; `first_request` is the whole first request, with CLAUDE.md and the environment reminder. The gateway's count_tokens route accepts only the model, system prompt, tools and messages, so both send just those.
 
    ```sh
-   count() { curl -s localhost:9930/v1/messages/count_tokens -H "$auth" -H 'content-type: application/json' -d @- | jq .input_tokens; }
-   jq -c -s 'map(select(.level == "DEBUG" and .class == "main"))
-     | group_by(.request.headers["x-claude-code-session-id"]) | map(.[0])
-     | sort_by(.started_at) | .[]' logs/gateway/gateway.jsonl | while read -r f; do
-     fixed=$(printf '%s\n' "$f" | jq '.request.body | {model, system, tools, messages: [{role: "user", content: "hi"}]}' | count)
-     total=$(printf '%s\n' "$f" | jq '.request.body' | count)
-     printf '%s  tools=%s  fixed=%s  first_request=%s\n' "$(printf '%s\n' "$f" | jq -r .started_at)" "$(printf '%s\n' "$f" | jq '.request.body.tools | length')" "$fixed" "$total"
+   count() { curl -s localhost:9930/anthropic/v1/messages/count_tokens -H "$auth" -H 'anthropic-version: 2023-06-01' -H 'content-type: application/json' -d @- | jq .input_tokens; }
+   jq -c -s '(map(select(.msg == "client request body") | {key: .reqId, value: .clientRequestBody}) | from_entries) as $bodies
+     | map(select(.msg == "client request" and .clientRequestHeaders["x-claude-code-request-class"] == "main"))
+     | group_by(.clientRequestHeaders["x-claude-code-session-id"]) | map(.[0])
+     | sort_by(.time) | .[] | {time, body: $bodies[.reqId]}' logs/gateway/gateway.jsonl | while read -r f; do
+     fixed=$(printf '%s\n' "$f" | jq '.body | {model, system, tools, messages: [{role: "user", content: "hi"}]}' | count)
+     total=$(printf '%s\n' "$f" | jq '.body | {model, system, tools, messages}' | count)
+     printf '%s  tools=%s  fixed=%s  first_request=%s\n' "$(printf '%s\n' "$f" | jq -r .time)" "$(printf '%s\n' "$f" | jq '.body.tools | length')" "$fixed" "$total"
    done
    ```
 
