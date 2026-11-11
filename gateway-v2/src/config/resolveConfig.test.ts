@@ -16,6 +16,7 @@ test('uses the defaults for what is unset, and ignores other variables', () => {
 test('reads each variable', () => {
   assert.deepEqual(
     resolveConfig({
+      GATEWAY_HOST: '0.0.0.0',
       GATEWAY_PORT: '5000',
       GATEWAY_CLIENT_TOKEN: 'client-token',
       UPSTREAM_HOST: 'llama.internal',
@@ -26,6 +27,7 @@ test('reads each variable', () => {
       GATEWAY_LOG_LEVEL: 'warn',
     }),
     {
+      GATEWAY_HOST: '0.0.0.0',
       GATEWAY_PORT: 5000,
       GATEWAY_CLIENT_TOKEN: 'client-token',
       UPSTREAM_HOST: 'llama.internal',
@@ -65,7 +67,12 @@ test("refuses values TypeBox's own conversion would accept", () => {
       JSON.stringify(size),
     );
   }
-  for (const name of ['GATEWAY_CLIENT_TOKEN', 'UPSTREAM_HOST', 'UPSTREAM_API_KEY']) {
+  for (const name of [
+    'GATEWAY_HOST',
+    'GATEWAY_CLIENT_TOKEN',
+    'UPSTREAM_HOST',
+    'UPSTREAM_API_KEY',
+  ]) {
     assert.throws(
       () => resolveConfig({ ...required, [name]: '' }),
       new RegExp(`^Error: ${name} must `),

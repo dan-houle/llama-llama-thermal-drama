@@ -16,8 +16,8 @@ services:
     extends:
       file: compose.base.yaml
       service: hardened
-    # Measured far above a session's load: ~140 MiB, 20 processes, never
-    # throttled at 1 CPU.
+      # Measured far above a session's load: ~140 MiB, 20 processes, never
+      # throttled at 1 CPU.
     mem_limit: 1g
     cpus: 1
     pids_limit: 256
@@ -27,31 +27,24 @@ services:
       - "127.0.0.1:${GATEWAY_PORT:-9930}:9930"
     environment:
       - GATEWAY_HOST=0.0.0.0
+      # Where the agent reaches it. GATEWAY_PORT from the shell or .env sets
+      # only the published port, above.
+      - GATEWAY_PORT=9930
       # llama-server stays on the Mac's loopback, which Docker Desktop exposes
       # under this name.
       - UPSTREAM_HOST=host.docker.internal
       # What the agent sends in place of the server's key. It isn't a secret,
       # and it must match the agent's ANTHROPIC_AUTH_TOKEN below.
       - GATEWAY_CLIENT_TOKEN=ltd-sandbox-placeholder
-      - UPSTREAM_KEY_FILE=/run/llama-api-key
+      # Required: llama-server's key, from the shell or .env.
+      - UPSTREAM_API_KEY
       # Passed through only if set; the gateway has the defaults.
       - UPSTREAM_PORT
       - GATEWAY_REWRITE_SYSTEM_MESSAGES
       - GATEWAY_MAX_BODY_MB
       - GATEWAY_LOG_LEVEL
-      - GATEWAY_LOG_MAX_MB
-      - GATEWAY_LOG_ROTATED_FILES
     volumes:
       - ./logs/gateway:/app/logs/gateway
-      # Needs ~/.config/ltd in Docker Desktop's file sharing. Without
-      # create_host_path: false, a missing key file would leave a directory in
-      # its place, which breaks model/serve.sh too.
-      - type: bind
-        source: ${HOME}/.config/ltd/llama-api-key
-        target: /run/llama-api-key
-        read_only: true
-        bind:
-          create_host_path: false
     networks:
       - ltd-bridge
       - ltd-internal

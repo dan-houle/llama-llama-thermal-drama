@@ -6,7 +6,7 @@ const config = resolveConfig(process.env);
 const isTTY: boolean = process.stdout.isTTY === true;
 const loggerOptions = buildLoggerOptions({
   logLevel: config.GATEWAY_LOG_LEVEL,
-  pretty: isTTY,
+  colorize: isTTY,
 });
 const app = buildApp(config, { logger: loggerOptions });
 
@@ -14,7 +14,10 @@ process.once('SIGINT', stop);
 process.once('SIGTERM', stop);
 
 try {
-  await app.listen({ port: app.config.GATEWAY_PORT });
+  await app.listen({
+    host: app.config.GATEWAY_HOST,
+    port: app.config.GATEWAY_PORT,
+  });
 } catch (err) {
   app.log.error(err);
   process.exit(1);
