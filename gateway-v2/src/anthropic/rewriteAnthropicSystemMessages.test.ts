@@ -76,9 +76,8 @@ test('wraps block content without dropping any block', () => {
 });
 
 test('earlier history is rewritten identically as the conversation grows', () => {
-  // Request N, then request N+1 = N plus new turns. The rewritten form of N
-  // must be an exact prefix of the rewritten form of N+1, or the cache would
-  // miss.
+  // Request N, then request N+1 = N plus new turns. The rewritten form of N must be an exact prefix
+  // of the rewritten form of N+1, or the cache would miss.
   const requestN: MessageParam[] = [
     { role: 'user', content: 'go' },
     { role: 'system', content: env },

@@ -1,8 +1,8 @@
 import type { UpstreamRequest } from './types/UpstreamRequest.ts';
 import type { UpstreamRequestOptions } from './types/UpstreamRequestOptions.ts';
 
-// The request sent upstream in place of the client's: these headers and no
-// others, and the body as JSON.
+// The request sent upstream in place of the client's: these headers and no others, and the body as
+// JSON.
 export function buildUpstreamRequestOptions(
   upstreamRequest: UpstreamRequest,
 ): UpstreamRequestOptions {

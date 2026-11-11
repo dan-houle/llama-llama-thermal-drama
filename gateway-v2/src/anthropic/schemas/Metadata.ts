@@ -3,8 +3,8 @@ import { Type, type Static } from 'typebox';
 /**
  * Metadata
  *
- * Claude code sends a stringified JSON object in user_id with device_id,
- * account_uuid, and session_id
+ * Claude code sends a stringified JSON object in user_id with device_id, account_uuid, and
+ * session_id
  *
  * @see: https://platform.claude.com/docs/en/api/typescript/messages/create#create.metadata
  */

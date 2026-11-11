@@ -16,20 +16,18 @@ type ReceivedRequest = {
 };
 
 /**
- * A stand-in llama-server on a free port. In each mode it reads the whole
- * request first, then:
- * - echo: answers 200 with the request's body, and a CORS header that lets
- *   any web page read it.
+ * A stand-in llama-server on a free port. In each mode it reads the whole request first, then:
+ * - echo: answers 200 with the request's body, and a CORS header that lets any web page read it.
  * - fail: answers 500 with a JSON error.
  * - unauthorized: answers 401, as when the key is wrong.
  * - hold: starts an event stream, sends one event and never ends it.
  * - drop: starts an event stream, sends one event and cuts the connection.
- * - headersOnly: sends an event stream's headers and nothing more, as
- *   llama-server does for a streamed request while it reads the prompt.
+ * - headersOnly: sends an event stream's headers and nothing more, as llama-server does for a
+ *   streamed request while it reads the prompt.
  * - silent: never answers.
  *
- * `events` emits `request` once a request is read, and `closedEarly` when a
- * connection closes before its response ended.
+ * `events` emits `request` once a request is read, and `closedEarly` when a connection closes
+ * before its response ended.
  */
 export class LlamaServer {
   mode: 'echo' | 'fail' | 'unauthorized' | 'hold' | 'drop' | 'headersOnly' | 'silent' = 'echo';

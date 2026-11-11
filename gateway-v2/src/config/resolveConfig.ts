@@ -2,9 +2,7 @@ import { Value } from 'typebox/value';
 import { ConfigSchema, type Config } from './ConfigSchema.ts';
 import { defaults } from './defaults.ts';
 
-/**
- * Resolve config from env vars and defaults.
- */
+// Throws on the first invalid variable, naming it but not its value.
 export function resolveConfig(env: Record<string, string | undefined>): Config {
   const [error] = Value.Errors(ConfigSchema, env);
   if (error !== undefined) {

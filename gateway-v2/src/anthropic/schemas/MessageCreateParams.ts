@@ -5,11 +5,10 @@ import { MessageParamSchema } from './MessageParam.ts';
 import { ToolSchema } from './Tool.ts';
 
 /**
- * Schema adapted from the claude docs based on what we actually see from
- * Claude Code Sessions.
+ * Schema adapted from the claude docs based on what we actually see from Claude Code Sessions.
  *
- * These other properties are available in the schema, but Claude Code does not
- * send them with our current config:
+ * These other properties are available in the schema, but Claude Code does not send them with our
+ * current config:
  * - cache_control
  * - container
  * - diagnostics
@@ -21,8 +20,8 @@ import { ToolSchema } from './Tool.ts';
  * - thinking
  * - tool_choice
  *
- * `tools` actually supports several different tools, listed below. None of
- * these tools are supported by our local backend:
+ * `tools` actually supports several different tools, listed below. None of these tools are
+ * supported by our local backend:
  * - ToolBash20250124
  * - CodeExecutionTool20250522
  * - CodeExecutionTool20250825
@@ -48,7 +47,7 @@ import { ToolSchema } from './Tool.ts';
  */
 export const MessageCreateParamsSchema = Type.Object(
   {
-    max_tokens: Type.Number({ minimum: 0 }),
+    max_tokens: Type.Integer({ minimum: 1 }),
     messages: Type.Array(MessageParamSchema),
     model: Type.String(),
     metadata: Type.Optional(MetadataSchema),

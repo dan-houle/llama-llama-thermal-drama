@@ -13,10 +13,9 @@ const closeTag = '</system-reminder>';
 
 /**
  * Qwen templates only allow system messages at the start of the prompt, and
- * MessageCreateParams.system is rendered there by llama-server. llama-server
- * includes all messages in the prompt in order, so the Qwen template fails
- * validation. This function rewrites all SystemMessageParam messages as
- * UserMessageParam, wrapping the content in system-reminder tags.
+ * MessageCreateParams.system is rendered there by llama-server. llama-server includes all messages
+ * in the prompt in order, so the Qwen template fails validation. This function rewrites all
+ * SystemMessageParam messages as UserMessageParam, wrapping the content in system-reminder tags.
  */
 export function rewriteAnthropicSystemMessages(
   messages: MessageParam[],

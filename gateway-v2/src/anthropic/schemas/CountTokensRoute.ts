@@ -1,4 +1,3 @@
-import type { Simplify } from 'type-fest';
 import type { ValidatedRequest } from '../../types/ValidatedRequest.ts';
 import { MessageCountTokensParamsSchema } from './ClaudeCodeCountTokensBody.ts';
 import { MessageBaseHeadersSchema } from './MessageBaseHeaders.ts';
@@ -10,4 +9,4 @@ export const CountTokensRouteSchema = {
   body: MessageCountTokensParamsSchema,
 };
 
-export type CountTokensRequest = Simplify<ValidatedRequest<typeof CountTokensRouteSchema>>;
+export type CountTokensRequest = ValidatedRequest<typeof CountTokensRouteSchema>;

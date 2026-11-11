@@ -4,9 +4,8 @@ import { MessageParamSchema } from './MessageParam.ts';
 import { TextBlockParamSchema } from './TextBlockParam.ts';
 
 /**
- *
- * These other properties are available in the schema, but Claude Code does not
- * send them with our current config:
+ * These other properties are available in the schema, but Claude Code does not send them with our
+ * current config:
  * - cache_control
  * - output_config
  * - speed

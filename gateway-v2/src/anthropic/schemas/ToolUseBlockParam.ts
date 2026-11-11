@@ -14,8 +14,7 @@ export const ToolUseBlockParamSchema = Type.Object(
     caller: Type.Optional(
       Type.Object(
         {
-          // The schema supports other server-side callers, but our local model
-          // backend doesn't support this.
+          // The schema supports other server-side callers, but our local model backend doesn't.
           type: Type.Literal('direct'),
         },
         { additionalProperties: false },

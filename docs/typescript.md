@@ -10,6 +10,7 @@ How the TypeScript packages here are written. Each is a pnpm workspace package t
 - Each file holds one class, or one exported function plus any helpers only it uses.
 - Class files are named after the class, in PascalCase (`GatewayServer.ts`), and function files after the function (`accessRefusalFor.ts`).
 - Types and interfaces live in a `types/` folder beside the code that owns them, one per file, named after the type.
+- In `gateway-v2`, a TypeBox schema and the type derived from it share a file, in a `schemas/` folder beside the routes that use it rather than in `types/`. The smaller schemas it's built from may share the file too.
 
 ## Classes and functions
 
@@ -29,7 +30,7 @@ How the TypeScript packages here are written. Each is a pnpm workspace package t
 ## Tests and mocks
 
 - A test sits beside the file it covers, as `<name>.test.ts`, and runs under `node --test` with no network.
-- A stand-in sits beside what it replaces, as `<name>.mock.ts`, and a type only tests use ends in `.mock.ts` too. Neither goes into an image.
+- A stand-in sits beside what it replaces, as `<name>.mock.ts`, and a type or helper only tests use ends in `.mock.ts` too. None of them goes into an image.
 
 ## Comments
 

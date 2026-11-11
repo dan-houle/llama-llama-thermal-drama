@@ -81,8 +81,8 @@ function loggedWith(msg: string): Record<string, unknown> | undefined {
   return logLines.find((line) => line['msg'] === msg);
 }
 
-// The summary is logged when llama-server's response closes, which can be
-// just after the client has its answer.
+// The summary is logged when llama-server's response closes, which can be just after the client
+// has its answer.
 async function loggedEventually(msg: string): Promise<Record<string, unknown> | undefined> {
   for (let attempt = 0; attempt < 100; attempt++) {
     const line = loggedWith(msg);

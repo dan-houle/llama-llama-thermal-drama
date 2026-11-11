@@ -18,8 +18,7 @@ export const ToolSchema = Type.Object(
       pattern: '^[a-zA-Z0-9_-]{1,128}$',
     }),
     allowed_callers: Type.Optional(
-      // The schema supports other server-side callers, but our local model
-      // backend doesn't support this.
+      // The schema supports other server-side callers, but our local model backend doesn't.
       Type.Array(Type.Literal('direct')),
     ),
     cache_control: Type.Optional(CacheControlEphemeralSchema),
