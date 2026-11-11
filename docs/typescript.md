@@ -15,14 +15,16 @@ How the TypeScript packages here are written. Each is a pnpm workspace package t
 
 - A small stateless decision or transformation is a pure function: plain values in, plain values out, so a test needs no network or file system.
 - Other stateless steps, such as sending an error response or reading a file, are functions too, side effects and all.
-- Anything that keeps state across events or callbacks, such as a server, one request in progress or a log file, is a class. Its event handlers are arrow-function fields, so they can be passed as listeners as they are.
-- In production code, no function declares another function inside it. State that callbacks share belongs in a class.
+- One request in progress is an async function that reads top to bottom, in the order things happen. A short callback, such as an event listener, may use the function's local variables. A step worth testing on its own goes in its own file.
+- Something that outlives one request and keeps state across events, such as a server or a log file, may be a class. Its event handlers are arrow-function fields, so they can be passed as listeners as they are.
+- `gateway` predates this: one request in progress there is a class, `ForwardedExchange`, and no function declares another inside it.
 - A helper only one class uses is a private method of that class, whether or not it uses the instance. If its logic is worth testing on its own, it's a function in its own file instead.
 - No `static` members.
 - Members are `private`, not `#`.
 - Dependencies such as an upstream are passed in, to the constructor or the function, so a test can pass a stand-in.
-- A type in `types/` is data: an object isn't changed once it's made, though its fields needn't be marked `readonly`. State that changes over time is a class's private fields, and a result is built in one go when it's complete.
-- Logging goes through LogTape: code gets a logger with `getLogger` and a category rather than having one passed in, and `main.ts` configures the sinks once. A test that checks what was logged configures its own sink and calls `reset()` afterwards.
+- A type in `types/` is data: an object isn't changed once it's made, though its fields needn't be marked `readonly`. State that changes over time stays in a function's local variables or a class's private fields, and a result is built in one go when it's complete.
+- In `gateway`, logging goes through LogTape: code gets a logger with `getLogger` and a category rather than having one passed in, and `main.ts` configures the sinks once. A test that checks what was logged configures its own sink and calls `reset()` afterwards.
+- In `gateway-v2`, logging goes through Fastify's pino logger: code logs with `request.log` or `reply.log`, so each line carries its request's ID, and `main.ts` builds the logger's options once. A test that checks what was logged gives the logger a stream that collects the lines.
 
 ## Tests and mocks
 
@@ -31,7 +33,7 @@ How the TypeScript packages here are written. Each is a pnpm workspace package t
 
 ## Comments
 
-- Comment only intent or constraints the code can't show, as briefly as you can, wrapped at 80 columns.
+- Comment only intent or constraints the code can't show, as briefly as you can, wrapped at the package's Prettier width: 100 columns in `gateway-v2`, 80 in `gateway`.
 - Don't describe where the code runs, such as the Mac or a container: the code doesn't depend on it.
 
 ## TypeScript
@@ -49,4 +51,4 @@ From the repo root, before committing:
 pnpm check && pnpm lint && pnpm format:check && pnpm test
 ```
 
-`pnpm format` fixes formatting. ESLint and Prettier run with their default settings.
+`pnpm format` fixes formatting. ESLint runs with its recommended rules, unchanged. Prettier runs with its default settings, except that `gateway-v2/.prettierrc` sets 100 columns and single quotes.
