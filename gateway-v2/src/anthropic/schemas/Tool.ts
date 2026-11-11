@@ -1,34 +1,32 @@
-import { Type, type Static } from "typebox";
-import { CacheControlEphemeralSchema } from "./CacheControlEphemeral.ts";
+import { Type, type Static } from 'typebox';
+import { CacheControlEphemeralSchema } from './CacheControlEphemeral.ts';
 
 /**
  * @see: https://platform.claude.com/docs/en/api/typescript/messages#tool_union:tool
  */
 export const ToolSchema = Type.Object(
   {
-    type: Type.Optional(Type.Literal("custom")),
+    type: Type.Optional(Type.Literal('custom')),
     input_schema: Type.Object({
-      type: Type.Literal("object"),
+      type: Type.Literal('object'),
       properties: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
       required: Type.Optional(Type.Array(Type.String())),
     }),
     name: Type.String({
       minLength: 1,
       maxLength: 128,
-      pattern: "^[a-zA-Z0-9_-]{1,128}$",
+      pattern: '^[a-zA-Z0-9_-]{1,128}$',
     }),
     allowed_callers: Type.Optional(
       // The schema supports other server-side callers, but our local model
       // backend doesn't support this.
-      Type.Array(Type.Literal("direct")),
+      Type.Array(Type.Literal('direct')),
     ),
     cache_control: Type.Optional(CacheControlEphemeralSchema),
     defer_loading: Type.Optional(Type.Boolean()),
     description: Type.Optional(Type.String()),
     eager_input_streaming: Type.Optional(Type.Boolean()),
-    input_examples: Type.Optional(
-      Type.Array(Type.Record(Type.String(), Type.Unknown())),
-    ),
+    input_examples: Type.Optional(Type.Array(Type.Record(Type.String(), Type.Unknown()))),
     strict: Type.Optional(Type.Boolean()),
   },
   { additionalProperties: false },

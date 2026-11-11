@@ -1,14 +1,14 @@
-import { Type, type Static } from "typebox";
-import { CacheControlEphemeralSchema } from "./CacheControlEphemeral.ts";
-import { TextBlockParamSchema } from "./TextBlockParam.ts";
+import { Type, type Static } from 'typebox';
+import { CacheControlEphemeralSchema } from './CacheControlEphemeral.ts';
+import { TextBlockParamSchema } from './TextBlockParam.ts';
 
 const ToolReferenceBlockParamSchema = Type.Object(
   {
-    type: Type.Literal("tool_reference"),
+    type: Type.Literal('tool_reference'),
     tool_name: Type.String({
       minLength: 1,
       maxLength: 256,
-      pattern: "^[a-zA-Z0-9_-]{1,256}$",
+      pattern: '^[a-zA-Z0-9_-]{1,256}$',
     }),
     cache_control: Type.Optional(CacheControlEphemeralSchema),
   },
@@ -20,23 +20,21 @@ const ToolReferenceBlockParamSchema = Type.Object(
  */
 export const ToolResultBlockParamSchema = Type.Object(
   {
-    type: Type.Literal("tool_result"),
-    tool_use_id: Type.String({ pattern: "^[a-zA-Z0-9_-]+$" }),
+    type: Type.Literal('tool_result'),
+    tool_use_id: Type.String({ pattern: '^[a-zA-Z0-9_-]+$' }),
     cache_control: Type.Optional(CacheControlEphemeralSchema),
     content: Type.Optional(
       Type.Union([
         Type.String(),
         // ImageBlockParam, SearchResultBlockParam, DocumentBlockParam, and
         // BrowserStateBlockParam are also supported by anthropic backends
-        Type.Array(
-          Type.Union([TextBlockParamSchema, ToolReferenceBlockParamSchema]),
-        ),
+        Type.Array(Type.Union([TextBlockParamSchema, ToolReferenceBlockParamSchema])),
       ]),
     ),
     is_error: Type.Optional(Type.Boolean()),
     toolset_name: Type.Optional(
       Type.String({
-        pattern: "^[a-zA-Z0-9_-]+$",
+        pattern: '^[a-zA-Z0-9_-]+$',
         minLength: 1,
         maxLength: 64,
       }),

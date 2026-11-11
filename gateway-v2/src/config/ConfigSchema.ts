@@ -1,10 +1,10 @@
-import { Type, type StaticDecode } from "typebox";
+import { Type, type StaticDecode } from 'typebox';
 
 const Port = Type.Codec(
   Type.Refine(
-    Type.String({ pattern: "^[0-9]{1,5}$" }),
+    Type.String({ pattern: '^[0-9]{1,5}$' }),
     (value) => Number(value) >= 1 && Number(value) <= 65535,
-    () => "must be a port from 1 to 65535",
+    () => 'must be a port from 1 to 65535',
   ),
 )
   .Decode((value) => Number(value))
@@ -12,26 +12,26 @@ const Port = Type.Codec(
 
 const Megabytes = Type.Codec(
   Type.Refine(
-    Type.String({ pattern: "^[0-9]{1,4}$" }),
+    Type.String({ pattern: '^[0-9]{1,4}$' }),
     (value) => Number(value) >= 1 && Number(value) <= 1024,
-    () => "must be a size in MB from 1 to 1024",
+    () => 'must be a size in MB from 1 to 1024',
   ),
 )
   .Decode((value) => Number(value))
   .Encode((value) => String(value));
 
-const Flag = Type.Codec(Type.Union([Type.Literal("0"), Type.Literal("1")]))
-  .Decode((value) => value === "1")
-  .Encode((value) => (value ? "1" : "0"));
+const Flag = Type.Codec(Type.Union([Type.Literal('0'), Type.Literal('1')]))
+  .Decode((value) => value === '1')
+  .Encode((value) => (value ? '1' : '0'));
 
 // pino's levels.
 const LogLevel = Type.Union([
-  Type.Literal("trace"),
-  Type.Literal("debug"),
-  Type.Literal("info"),
-  Type.Literal("warn"),
-  Type.Literal("error"),
-  Type.Literal("fatal"),
+  Type.Literal('trace'),
+  Type.Literal('debug'),
+  Type.Literal('info'),
+  Type.Literal('warn'),
+  Type.Literal('error'),
+  Type.Literal('fatal'),
 ]);
 
 // Partial since these all have defaults

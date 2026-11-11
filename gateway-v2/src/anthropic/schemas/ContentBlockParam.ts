@@ -1,8 +1,8 @@
-import { Type, type Static } from "typebox";
-import { TextBlockParamSchema } from "./TextBlockParam.ts";
-import { ThinkingBlockParamSchema } from "./ThinkingBlockParam.ts";
-import { ToolUseBlockParamSchema } from "./ToolUseBlockParam.ts";
-import { ToolResultBlockParamSchema } from "./ToolResultBlockParam.ts";
+import { Type, type Static } from 'typebox';
+import { TextBlockParamSchema } from './TextBlockParam.ts';
+import { ThinkingBlockParamSchema } from './ThinkingBlockParam.ts';
+import { ToolUseBlockParamSchema } from './ToolUseBlockParam.ts';
+import { ToolResultBlockParamSchema } from './ToolResultBlockParam.ts';
 
 /**
  * @see: https://platform.claude.com/docs/en/api/typescript/messages#content_block_param

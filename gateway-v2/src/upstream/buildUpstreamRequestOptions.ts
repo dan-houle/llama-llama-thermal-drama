@@ -1,5 +1,5 @@
-import type { UpstreamRequest } from "./types/UpstreamRequest.ts";
-import type { UpstreamRequestOptions } from "./types/UpstreamRequestOptions.ts";
+import type { UpstreamRequest } from './types/UpstreamRequest.ts';
+import type { UpstreamRequestOptions } from './types/UpstreamRequestOptions.ts';
 
 // The request sent upstream in place of the client's: these headers and no
 // others, and the body as JSON.
@@ -14,8 +14,8 @@ export function buildUpstreamRequestOptions(
     path,
     headers: {
       authorization: `Bearer ${key}`,
-      "content-type": "application/json",
-      "content-length": String(Buffer.byteLength(json)),
+      'content-type': 'application/json',
+      'content-length': String(Buffer.byteLength(json)),
     },
     body: json,
   };

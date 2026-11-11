@@ -1,7 +1,7 @@
-import { Type, type Static } from "typebox";
-import { ToolSchema } from "./Tool.ts";
-import { MessageParamSchema } from "./MessageParam.ts";
-import { TextBlockParamSchema } from "./TextBlockParam.ts";
+import { Type, type Static } from 'typebox';
+import { ToolSchema } from './Tool.ts';
+import { MessageParamSchema } from './MessageParam.ts';
+import { TextBlockParamSchema } from './TextBlockParam.ts';
 
 /**
  *
@@ -19,14 +19,10 @@ export const MessageCountTokensParamsSchema = Type.Object(
   {
     messages: Type.Array(MessageParamSchema),
     model: Type.String(),
-    system: Type.Optional(
-      Type.Union([Type.String(), Type.Array(TextBlockParamSchema)]),
-    ),
+    system: Type.Optional(Type.Union([Type.String(), Type.Array(TextBlockParamSchema)])),
     tools: Type.Optional(Type.Array(ToolSchema)),
   },
   { additionalProperties: false },
 );
 
-export type MessageCountTokensParams = Static<
-  typeof MessageCountTokensParamsSchema
->;
+export type MessageCountTokensParams = Static<typeof MessageCountTokensParamsSchema>;

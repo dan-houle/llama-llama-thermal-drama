@@ -1,4 +1,4 @@
-import { Type, type Static } from "typebox";
+import { Type, type Static } from 'typebox';
 
 /**
  * The headers that the gateway reads for logging or routing, or anything
@@ -15,17 +15,17 @@ import { Type, type Static } from "typebox";
 export const MessageBaseHeadersSchema = Type.Object({
   host: Type.String(),
   authorization: Type.Optional(Type.String()),
-  "content-length": Type.Optional(Type.Integer()),
-  "content-type": Type.Optional(Type.String()),
-  "anthropic-version": Type.Literal("2023-06-01"),
-  "anthropic-beta": Type.Optional(Type.String()),
-  "x-claude-code-session-id": Type.Optional(Type.String()),
-  "x-claude-code-prompt-id": Type.Optional(Type.String()),
-  "x-claude-code-request-class": Type.Optional(
-    Type.Union([Type.Literal("main"), Type.Literal("auxiliary")]),
+  'content-length': Type.Optional(Type.Integer()),
+  'content-type': Type.Optional(Type.String()),
+  'anthropic-version': Type.Literal('2023-06-01'),
+  'anthropic-beta': Type.Optional(Type.String()),
+  'x-claude-code-session-id': Type.Optional(Type.String()),
+  'x-claude-code-prompt-id': Type.Optional(Type.String()),
+  'x-claude-code-request-class': Type.Optional(
+    Type.Union([Type.Literal('main'), Type.Literal('auxiliary')]),
   ),
-  "x-claude-code-prev-tool-durations": Type.Optional(Type.String()),
-  "x-stainless-retry-count": Type.Optional(Type.Integer()),
+  'x-claude-code-prev-tool-durations': Type.Optional(Type.String()),
+  'x-stainless-retry-count': Type.Optional(Type.Integer()),
 });
 
 export type MessageBaseHeaders = Static<typeof MessageBaseHeadersSchema>;

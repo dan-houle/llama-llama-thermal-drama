@@ -1,8 +1,8 @@
-import { Type, type Static } from "typebox";
-import { MetadataSchema } from "./Metadata.ts";
-import { TextBlockParamSchema } from "./TextBlockParam.ts";
-import { MessageParamSchema } from "./MessageParam.ts";
-import { ToolSchema } from "./Tool.ts";
+import { Type, type Static } from 'typebox';
+import { MetadataSchema } from './Metadata.ts';
+import { TextBlockParamSchema } from './TextBlockParam.ts';
+import { MessageParamSchema } from './MessageParam.ts';
+import { ToolSchema } from './Tool.ts';
 
 /**
  * Schema adapted from the claude docs based on what we actually see from
@@ -53,9 +53,7 @@ export const MessageCreateParamsSchema = Type.Object(
     model: Type.String(),
     metadata: Type.Optional(MetadataSchema),
     stream: Type.Optional(Type.Boolean()),
-    system: Type.Optional(
-      Type.Union([Type.String(), Type.Array(TextBlockParamSchema)]),
-    ),
+    system: Type.Optional(Type.Union([Type.String(), Type.Array(TextBlockParamSchema)])),
     tools: Type.Optional(Type.Array(ToolSchema)),
   },
   { additionalProperties: false },

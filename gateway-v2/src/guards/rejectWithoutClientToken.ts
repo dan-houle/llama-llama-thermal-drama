@@ -1,8 +1,4 @@
-import type {
-  FastifyReply,
-  FastifyRequest,
-  HookHandlerDoneFunction,
-} from "fastify";
+import type { FastifyReply, FastifyRequest, HookHandlerDoneFunction } from 'fastify';
 
 /**
  * Use an onRequest hook to verify that the client is sending the agreed
@@ -21,5 +17,5 @@ export function rejectWithoutClientToken(
     return;
   }
   reply.code(401);
-  done(new Error("missing or wrong client token"));
+  done(new Error('missing or wrong client token'));
 }

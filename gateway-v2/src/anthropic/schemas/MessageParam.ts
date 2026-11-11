@@ -1,6 +1,6 @@
-import { Type, type Static } from "typebox";
-import { MessageContentParamSchema } from "./MessageContentParam.ts";
-import { TextBlockParamSchema } from "./TextBlockParam.ts";
+import { Type, type Static } from 'typebox';
+import { MessageContentParamSchema } from './MessageContentParam.ts';
+import { TextBlockParamSchema } from './TextBlockParam.ts';
 
 /**
  * @see: https://platform.claude.com/docs/en/api/typescript/messages#user_message_param
@@ -8,7 +8,7 @@ import { TextBlockParamSchema } from "./TextBlockParam.ts";
 const UserMessageParamSchema = Type.Object(
   {
     content: MessageContentParamSchema,
-    role: Type.Literal("user"),
+    role: Type.Literal('user'),
   },
   { additionalProperties: false },
 );
@@ -21,7 +21,7 @@ export type UserMessageParam = Static<typeof UserMessageParamSchema>;
 const AssistantMessageParamSchema = Type.Object(
   {
     content: MessageContentParamSchema,
-    role: Type.Literal("assistant"),
+    role: Type.Literal('assistant'),
   },
   { additionalProperties: false },
 );
@@ -34,7 +34,7 @@ export type AssistantMessageParam = Static<typeof AssistantMessageParamSchema>;
 const SystemMessageParamSchema = Type.Object(
   {
     content: Type.Union([Type.String(), Type.Array(TextBlockParamSchema)]),
-    role: Type.Literal("system"),
+    role: Type.Literal('system'),
   },
   { additionalProperties: false },
 );

@@ -3,13 +3,13 @@ import type {
   MessageParam,
   SystemMessageParam,
   UserMessageParam,
-} from "./schemas/MessageParam.ts";
-import { isSystemMessageParam } from "./typeGuards/isSystemMessageParam.ts";
-import type { TextBlockParam } from "./schemas/TextBlockParam.ts";
-import { isTextBlockSystemMessageContent } from "./typeGuards/isTextBlockSystemMessageContent.ts";
+} from './schemas/MessageParam.ts';
+import { isSystemMessageParam } from './typeGuards/isSystemMessageParam.ts';
+import type { TextBlockParam } from './schemas/TextBlockParam.ts';
+import { isTextBlockSystemMessageContent } from './typeGuards/isTextBlockSystemMessageContent.ts';
 
-const openTag = "<system-reminder>";
-const closeTag = "</system-reminder>";
+const openTag = '<system-reminder>';
+const closeTag = '</system-reminder>';
 
 /**
  * Qwen templates only allow system messages at the start of the prompt, and
@@ -26,30 +26,26 @@ export function rewriteAnthropicSystemMessages(
   );
 }
 
-function buildUserSystemReminder(
-  message: SystemMessageParam,
-): UserMessageParam {
+function buildUserSystemReminder(message: SystemMessageParam): UserMessageParam {
   const { content } = message;
   if (isTextBlockSystemMessageContent(content)) {
-    return { role: "user", content: wrapTextBlocksInReminderTags(content) };
+    return { role: 'user', content: wrapTextBlocksInReminderTags(content) };
   }
-  return { role: "user", content: wrapStringInReminderTags(content) };
+  return { role: 'user', content: wrapStringInReminderTags(content) };
 }
 
-function wrapTextBlocksInReminderTags(
-  blocks: TextBlockParam[],
-): TextBlockParam[] {
+function wrapTextBlocksInReminderTags(blocks: TextBlockParam[]): TextBlockParam[] {
   if (blocks[0]?.text.trimStart().startsWith(openTag)) return blocks;
   // Separate blocks, so each block's cache_control stays where it was.
   return [
-    { type: "text", text: `${openTag}\n` },
+    { type: 'text', text: `${openTag}\n` },
     ...blocks,
-    { type: "text", text: `\n${closeTag}` },
+    { type: 'text', text: `\n${closeTag}` },
   ];
 }
 
 function wrapStringInReminderTags(text: string): string {
   if (text.trimStart().startsWith(openTag)) return text;
-  const newline = text.endsWith("\n") ? "" : "\n";
+  const newline = text.endsWith('\n') ? '' : '\n';
   return `${openTag}\n${text}${newline}${closeTag}`;
 }
