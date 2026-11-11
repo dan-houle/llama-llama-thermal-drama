@@ -2,57 +2,57 @@
 // block types in its logged requests, with made-up content.
 
 export const tool = {
-  name: "Read",
-  description: "Reads a file.",
+  name: 'Read',
+  description: 'Reads a file.',
   input_schema: {
-    $schema: "https://json-schema.org/draft/2020-12/schema",
-    type: "object",
-    properties: { file_path: { type: "string" } },
-    required: ["file_path"],
+    $schema: 'https://json-schema.org/draft/2020-12/schema',
+    type: 'object',
+    properties: { file_path: { type: 'string' } },
+    required: ['file_path'],
     additionalProperties: false,
   },
 };
 
 export const messagesRequest = {
-  model: "qwen3.6",
+  model: 'qwen3.6',
   max_tokens: 32000,
   stream: true,
-  metadata: { user_id: "user-1" },
+  metadata: { user_id: 'user-1' },
   system: [
     {
-      type: "text",
-      text: "You are a coding assistant.",
-      cache_control: { type: "ephemeral" },
+      type: 'text',
+      text: 'You are a coding assistant.',
+      cache_control: { type: 'ephemeral' },
     },
   ],
   tools: [tool],
   messages: [
-    { role: "user", content: "Read the README." },
-    { role: "system", content: "<system-reminder>…</system-reminder>" },
+    { role: 'user', content: 'Read the README.' },
+    { role: 'system', content: '<system-reminder>…</system-reminder>' },
     {
-      role: "assistant",
+      role: 'assistant',
       content: [
-        { type: "thinking", thinking: "I'll read it.", signature: "" },
-        { type: "text", text: "Reading it." },
+        { type: 'thinking', thinking: "I'll read it.", signature: '' },
+        { type: 'text', text: 'Reading it.' },
         {
-          type: "tool_use",
-          id: "toolu_1",
-          name: "Read",
-          input: { file_path: "README.md" },
+          type: 'tool_use',
+          id: 'toolu_1',
+          name: 'Read',
+          input: { file_path: 'README.md' },
         },
       ],
     },
     {
-      role: "user",
+      role: 'user',
       content: [
         {
-          type: "tool_result",
-          tool_use_id: "toolu_1",
-          content: "# Project",
+          type: 'tool_result',
+          tool_use_id: 'toolu_1',
+          content: '# Project',
           is_error: false,
-          cache_control: { type: "ephemeral" },
+          cache_control: { type: 'ephemeral' },
         },
-        { type: "text", text: "Summarize it." },
+        { type: 'text', text: 'Summarize it.' },
       ],
     },
   ],
@@ -60,14 +60,14 @@ export const messagesRequest = {
 
 // /context counts each part of the context on its own, with no tools.
 export const countTokensRequest = {
-  model: "qwen3.6",
-  messages: [{ role: "user", content: "Contents of CLAUDE.md" }],
+  model: 'qwen3.6',
+  messages: [{ role: 'user', content: 'Contents of CLAUDE.md' }],
   tools: [],
 };
 
 // And the tools, with a placeholder message.
 export const countToolsRequest = {
-  model: "qwen3.6",
-  messages: [{ role: "user", content: "foo" }],
+  model: 'qwen3.6',
+  messages: [{ role: 'user', content: 'foo' }],
   tools: [tool],
 };
