@@ -47,6 +47,7 @@ export const ConfigSchema = Type.Object({
   GATEWAY_MAX_BODY_MB: Type.Optional(Megabytes),
   GATEWAY_REWRITE_SYSTEM_MESSAGES: Type.Optional(Flag),
   GATEWAY_LOG_LEVEL: Type.Optional(LogLevel),
+  GATEWAY_LOG_FILE: Type.Optional(Type.String({ minLength: 1 })),
 });
 
 export type Config = Required<StaticDecode<typeof ConfigSchema>>;

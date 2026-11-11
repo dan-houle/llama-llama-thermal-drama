@@ -16,17 +16,18 @@ Responses stream through as they arrive. Request bodies go through re-encoded as
 
 Environment variables override the defaults in `src/config/defaults.ts`. `src/config/resolveConfig.ts` checks them against `src/config/ConfigSchema.ts` at startup: the first invalid one stops the gateway, with an error that names it but not its value. An empty variable is invalid, not unset.
 
-| Variable                          | Default                   | What it does                                                                |
-| --------------------------------- | ------------------------- | --------------------------------------------------------------------------- |
-| `GATEWAY_HOST`                    | `127.0.0.1`               | The address to listen on                                                    |
-| `GATEWAY_PORT`                    | `9930`                    | The port to listen on                                                       |
-| `GATEWAY_CLIENT_TOKEN`            | `ltd-sandbox-placeholder` | The token clients must send                                                 |
-| `UPSTREAM_HOST`                   | `127.0.0.1`               | `llama-server`'s host                                                       |
-| `UPSTREAM_PORT`                   | `9931`                    | `llama-server`'s port                                                       |
-| `UPSTREAM_API_KEY`                | none: required            | `llama-server`'s key                                                        |
-| `GATEWAY_MAX_BODY_MB`             | `16`                      | The largest request body, in MiB, from 1 to 100; a bigger one gets `413`    |
-| `GATEWAY_REWRITE_SYSTEM_MESSAGES` | `1`                       | `0` turns the system message rewrite off                                    |
-| `GATEWAY_LOG_LEVEL`               | `info`                    | The lowest level logged: `trace`, `debug`, `info`, `warn`, `error`, `fatal` |
+| Variable                          | Default                                  | What it does                                                                    |
+| --------------------------------- | ---------------------------------------- | ------------------------------------------------------------------------------- |
+| `GATEWAY_HOST`                    | `127.0.0.1`                              | The address to listen on                                                        |
+| `GATEWAY_PORT`                    | `9930`                                   | The port to listen on                                                           |
+| `GATEWAY_CLIENT_TOKEN`            | `ltd-sandbox-placeholder`                | The token clients must send                                                     |
+| `UPSTREAM_HOST`                   | `127.0.0.1`                              | `llama-server`'s host                                                           |
+| `UPSTREAM_PORT`                   | `9931`                                   | `llama-server`'s port                                                           |
+| `UPSTREAM_API_KEY`                | none: required                           | `llama-server`'s key                                                            |
+| `GATEWAY_MAX_BODY_MB`             | `16`                                     | The largest request body, in MiB, from 1 to 100; a bigger one gets `413`        |
+| `GATEWAY_REWRITE_SYSTEM_MESSAGES` | `1`                                      | `0` turns the system message rewrite off                                        |
+| `GATEWAY_LOG_LEVEL`               | `info`                                   | The lowest level logged: `trace`, `debug`, `info`, `warn`, `error`, `fatal`     |
+| `GATEWAY_LOG_FILE`                | `logs/gateway/gateway.jsonl` in the repo | The log file, created if missing; a relative path is from the working directory |
 
 Under compose, the container always listens on `0.0.0.0:9930`, and `GATEWAY_PORT` instead sets the port published on `127.0.0.1`, which the agent doesn't use. `UPSTREAM_API_KEY`, `UPSTREAM_PORT`, `GATEWAY_REWRITE_SYSTEM_MESSAGES`, `GATEWAY_MAX_BODY_MB` and `GATEWAY_LOG_LEVEL` are passed through when set, from the shell or from a `.env` file at the repo root, which Compose reads: copy [`.env.example`](../.env.example). `compose.yaml` sets the rest.
 
@@ -34,7 +35,7 @@ Under compose, the container always listens on `0.0.0.0:9930`, and `GATEWAY_PORT
 
 The image holds the compiled JavaScript, `package.json` and the runtime dependencies, built in a stage that installs everything from `pnpm-lock.yaml`. `Dockerfile.dockerignore` sends the build only what it copies, so the tests, the mocks and `gateway/.env` stay out.
 
-`compose.yaml` runs it as `node` (uid 1000) with no capabilities, `no-new-privileges`, a read-only root filesystem, and limits of 1 CPU, 1 GB and 256 processes. It mounts `logs/gateway/` read-write, so this repo must be shared with Docker Desktop. The key is in the container's environment, where `docker inspect` and any process in the container can read it: it's there to stop web pages, not local processes. Without it the gateway doesn't start.
+`compose.yaml` runs it as `node` (uid 1000) with no capabilities, `no-new-privileges`, a read-only root filesystem, and limits of 1 CPU, 1 GB and 256 processes. It mounts `logs/gateway/` read-write and sets `GATEWAY_LOG_FILE` inside it, so this repo must be shared with Docker Desktop. The key is in the container's environment, where `docker inspect` and any process in the container can read it: it's there to stop web pages, not local processes. Without it the gateway doesn't start.
 
 `llama-server` runs on the Mac for the Metal GPU, and the gateway reaches it at `host.docker.internal`. The gateway is on `ltd-bridge`, for that route and its published port, and on `ltd-internal`, the agent's only network.
 
@@ -65,7 +66,7 @@ On both routes, `src/anthropic/rewriteAnthropicSystemMessages.ts` turns each suc
 
 ## Logs
 
-The gateway logs through Fastify's pino logger at `GATEWAY_LOG_LEVEL` and above, as JSON lines to `logs/gateway/gateway.jsonl` and to the console. On a terminal, as under `pnpm start`, the console uses pino-pretty instead, without the request bodies. `pnpm start` and the container write to the same file, which is appended to and never rotated. Each line of a request carries its `reqId`, a UUIDv7, which is how a request's lines are found together. A request logs:
+The gateway logs through Fastify's pino logger at `GATEWAY_LOG_LEVEL` and above, as JSON lines to `GATEWAY_LOG_FILE` and to the console. On a terminal, as under `pnpm start`, the console uses pino-pretty instead, without the request bodies. By default `pnpm start` and the container write to the same file, `logs/gateway/gateway.jsonl`, which is appended to and never rotated. Each line of a request carries its `reqId`, a UUIDv7, which is how a request's lines are found together. A request logs:
 
 | Level            | `msg`                                                | Fields                                                                                     |
 | ---------------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------ |
@@ -179,4 +180,4 @@ Until 2026-11-11, `gateway/` was a Node server without a framework, logging thro
 - The key comes from `UPSTREAM_API_KEY` rather than a file.
 - Log levels are pino's, so `warn` rather than `warning`, and request bodies are logged at `trace` rather than `debug`.
 - Only listed request headers are logged, and no response headers, bodies or returned byte counts. Claude Code's request class is on the `debug` line, not the default `info` one.
-- There's no log rotation, `GATEWAY_LOG_FILE` or startup summary, and a configuration error reports only the first problem.
+- There's no log rotation or startup summary, and a configuration error reports only the first problem.

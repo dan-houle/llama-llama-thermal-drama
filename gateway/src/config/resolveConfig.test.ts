@@ -25,6 +25,7 @@ test('reads each variable', () => {
       GATEWAY_MAX_BODY_MB: '100',
       GATEWAY_REWRITE_SYSTEM_MESSAGES: '0',
       GATEWAY_LOG_LEVEL: 'warn',
+      GATEWAY_LOG_FILE: '/var/log/gateway.jsonl',
     }),
     {
       GATEWAY_HOST: '0.0.0.0',
@@ -36,6 +37,7 @@ test('reads each variable', () => {
       GATEWAY_MAX_BODY_MB: 100,
       GATEWAY_REWRITE_SYSTEM_MESSAGES: false,
       GATEWAY_LOG_LEVEL: 'warn',
+      GATEWAY_LOG_FILE: '/var/log/gateway.jsonl',
     },
   );
   assert.equal(
@@ -72,6 +74,7 @@ test("refuses values TypeBox's own conversion would accept", () => {
     'GATEWAY_CLIENT_TOKEN',
     'UPSTREAM_HOST',
     'UPSTREAM_API_KEY',
+    'GATEWAY_LOG_FILE',
   ]) {
     assert.throws(
       () => resolveConfig({ ...required, [name]: '' }),

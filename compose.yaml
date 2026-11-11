@@ -38,6 +38,8 @@ services:
       - GATEWAY_CLIENT_TOKEN=ltd-sandbox-placeholder
       # Required: llama-server's key, from the shell or .env.
       - UPSTREAM_API_KEY
+      # In the logs/gateway mount, below.
+      - GATEWAY_LOG_FILE=/app/logs/gateway/gateway.jsonl
       # Passed through only if set; the gateway has the defaults.
       - UPSTREAM_PORT
       - GATEWAY_REWRITE_SYSTEM_MESSAGES

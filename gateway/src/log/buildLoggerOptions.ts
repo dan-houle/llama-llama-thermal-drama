@@ -1,4 +1,3 @@
-import { fileURLToPath } from 'node:url';
 import {
   stdTimeFunctions,
   type LoggerOptions,
@@ -6,14 +5,14 @@ import {
   type TransportTargetOptions,
 } from 'pino';
 
-// The repo's logs folder, from src/log/ here or dist/log/ once built. It's appended to and never
-// rotated.
-const logFile = fileURLToPath(new URL('../../../logs/gateway/gateway.jsonl', import.meta.url));
-
 // Pino options: every line as JSON to the log file and to stdout, or on a terminal, to stdout
 // through pino-pretty without the request bodies.
-export function buildLoggerOptions(options: { logLevel: Level; pretty: boolean }): LoggerOptions {
-  const { logLevel: level, pretty } = options;
+export function buildLoggerOptions(options: {
+  logLevel: Level;
+  logFile: string;
+  pretty: boolean;
+}): LoggerOptions {
+  const { logLevel: level, logFile, pretty } = options;
 
   const fileTarget: TransportTargetOptions = {
     target: 'pino/file',
