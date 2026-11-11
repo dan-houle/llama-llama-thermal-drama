@@ -216,6 +216,46 @@ importers:
         specifier: ~8.72.1
         version: 8.72.1(eslint@10.14.0)(typescript@6.0.3)
 
+  gateway-v2:
+    dependencies:
+      '@fastify/type-provider-typebox':
+        specifier: ~6.3.0
+        version: 6.3.0(ajv-formats@3.0.1)(typebox@1.4.5)
+      fastify:
+        specifier: ~5.12.8
+        version: 5.12.8
+      pino:
+        specifier: ~10.4.0
+        version: 10.4.0
+      pino-pretty:
+        specifier: ~13.2.0
+        version: 13.2.0
+      typebox:
+        specifier: ~1.4.5
+        version: 1.4.5
+    devDependencies:
+      '@eslint/js':
+        specifier: ~10.0.1
+        version: 10.0.1(eslint@10.14.0)
+      '@tsconfig/strictest':
+        specifier: ~2.0.8
+        version: 2.0.8
+      '@types/node':
+        specifier: ~24.19.2
+        version: 24.19.2
+      eslint:
+        specifier: ~10.14.0
+        version: 10.14.0
+      prettier:
+        specifier: ~3.9.10
+        version: 3.9.10
+      typescript:
+        specifier: ~6.0.3
+        version: 6.0.3
+      typescript-eslint:
+        specifier: ~8.72.1
+        version: 8.72.1(eslint@10.14.0)(typescript@6.0.3)
+
 packages:
 
   '@anthropic-ai/claude-code-darwin-arm64@2.1.316':
@@ -367,6 +407,9 @@ packages:
 
   '@keyv/serialize@1.1.1':
     resolution: {integrity: sha512-dXn3FZhPv0US+7dtJsIi2R+c7qWYiReoEh5zUntWCf4oSpMNib8FDhSoed6m3QyZdx5hK7iLFkYk3rNxwt8vTA==}
+
+  '@pinojs/redact@0.4.0':
+    resolution: {integrity: sha512-k2ENnmBugE/rzQfEcdWHcCY+/FM3VLzH9cYEsbdsoqrvzAKRhUZeRNhAZvB8OitQJ1TBed3yqWtdjzS6wJKBwg==}
 
   '@pinojs/redact@0.4.0':
     resolution: {integrity: sha512-k2ENnmBugE/rzQfEcdWHcCY+/FM3VLzH9cYEsbdsoqrvzAKRhUZeRNhAZvB8OitQJ1TBed3yqWtdjzS6wJKBwg==}
@@ -1175,6 +1218,8 @@ snapshots:
       keyv: 5.6.0
 
   '@keyv/serialize@1.1.1': {}
+
+  '@pinojs/redact@0.4.0': {}
 
   '@pinojs/redact@0.4.0': {}
 
