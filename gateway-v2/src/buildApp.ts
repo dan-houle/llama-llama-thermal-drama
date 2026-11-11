@@ -3,6 +3,7 @@ import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastif
 import { anthropicRoutes } from './anthropic/anthropicRoutes.ts';
 import type { Config } from './config/ConfigSchema.ts';
 import { rejectUnknownHosts } from './guards/rejectUnknownHosts.ts';
+import { logClientRequest } from './log/logClientRequest.ts';
 
 // app.decorate adds config; this declares its type.
 declare module 'fastify' {
@@ -21,6 +22,7 @@ export function buildApp(config: Config, options: FastifyServerOptions = {}): Fa
   });
 
   app.decorate('config', config);
+  app.addHook('onRequest', logClientRequest);
   app.addHook('onRequest', rejectUnknownHosts);
   // A web page can send text/plain cross-origin without a preflight.
   app.removeContentTypeParser('text/plain');

@@ -4,7 +4,6 @@ import {
 } from '@fastify/type-provider-typebox';
 import type { FastifyReply } from 'fastify';
 import { rejectWithoutClientToken } from '../guards/rejectWithoutClientToken.ts';
-import { logClientRequest } from '../log/logClientRequest.ts';
 import { logClientRequestBody } from '../log/logClientRequestBody.ts';
 import { buildUpstreamRequestOptions } from '../upstream/buildUpstreamRequestOptions.ts';
 import { sendUpstreamRequest } from '../upstream/sendUpstreamRequest.ts';
@@ -17,8 +16,8 @@ import { MessagesRouteSchema, type MessagesRequest } from './schemas/MessagesRou
 // same path.
 export const anthropicRoutes: FastifyPluginAsyncTypebox = async (app) => {
   app.setValidatorCompiler(TypeBoxValidatorCompiler);
-  app.addHook('onRequest', logClientRequest);
   app.addHook('onRequest', rejectWithoutClientToken);
+  // log the body (at trace) with a preValidation hook for debugging validation errors.
   app.addHook('preValidation', logClientRequestBody);
 
   app.post('/v1/messages', { schema: MessagesRouteSchema }, forwardMessages);
@@ -39,6 +38,10 @@ async function forwardCountTokens(
   return await forwardToUpstream(request, reply, '/v1/messages/count_tokens');
 }
 
+/*
+ * Both of the messages routes require the same system messages rewrite and request options, so
+ * we use this common function. If we add more routes this may need refactoring.
+ */
 async function forwardToUpstream(
   request: MessagesRequest | CountTokensRequest,
   reply: FastifyReply,

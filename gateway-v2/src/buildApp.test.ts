@@ -134,6 +134,64 @@ test(
   },
 );
 
+test('logs allowed headers at debug, even for a refused host or token, without credentials', async (t) => {
+  const lines: Record<string, unknown>[] = [];
+  const debugApp = buildApp(
+    { ...defaults, UPSTREAM_PORT: llama.port, UPSTREAM_API_KEY: 'llama-key' },
+    {
+      logger: { level: 'debug', stream: { write: (line: string) => lines.push(JSON.parse(line)) } },
+    },
+  );
+  t.after(() => debugApp.close());
+  const claudeCodeHeaders = {
+    'anthropic-beta': 'claude-code-20250219',
+    'user-agent': 'claude-cli/2.1.316 (external, cli)',
+    'x-claude-code-session-id': 'session-1',
+    'x-claude-code-prompt-id': 'prompt-1',
+    'x-claude-code-request-class': 'main',
+    'x-stainless-retry-count': '0',
+  };
+
+  const wrongToken = await debugApp.inject({
+    method: 'POST',
+    url: messagesUrl,
+    headers: { ...version, ...claudeCodeHeaders, authorization: 'Bearer wrong-token' },
+    payload: {},
+  });
+  const unknownHost = await debugApp.inject({
+    method: 'POST',
+    url: messagesUrl,
+    headers: { host: 'evil.example', 'x-api-key': 'wrong-key' },
+    payload: {},
+  });
+  assert.deepEqual([wrongToken.statusCode, unknownHost.statusCode], [401, 404]);
+
+  // pino's numbers: 20 is debug. light-my-request sends its own user-agent.
+  const logged = lines
+    .filter((line) => line['msg'] === 'client request')
+    .map(({ level, clientRequestHeaders, hasAuthorization, hasXApiKey }) => ({
+      level,
+      clientRequestHeaders,
+      hasAuthorization,
+      hasXApiKey,
+    }));
+  assert.deepEqual(logged, [
+    {
+      level: 20,
+      clientRequestHeaders: claudeCodeHeaders,
+      hasAuthorization: true,
+      hasXApiKey: false,
+    },
+    {
+      level: 20,
+      clientRequestHeaders: { 'user-agent': 'lightMyRequest' },
+      hasAuthorization: false,
+      hasXApiKey: true,
+    },
+  ]);
+  assert.doesNotMatch(JSON.stringify(lines), /wrong-token|wrong-key/);
+});
+
 test("never logs llama-server's key, even at trace", async (t) => {
   const key = 'llama-key-never-logged';
   const lines: string[] = [];

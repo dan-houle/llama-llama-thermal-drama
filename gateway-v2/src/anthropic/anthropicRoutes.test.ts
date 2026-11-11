@@ -169,44 +169,6 @@ test("accepts headers in any case, converts the retry count, and ignores headers
   }
 });
 
-test("logs Claude Code's identifying headers at debug, including for a refused token, without credentials", async () => {
-  const response = await app.inject({
-    method: 'POST',
-    url: '/v1/messages',
-    headers: {
-      authorization: 'Bearer wrong-token',
-      'anthropic-version': '2023-06-01',
-      'anthropic-beta': 'claude-code-20250219',
-      'user-agent': 'claude-cli/2.1.316 (external, cli)',
-      'x-claude-code-session-id': 'session-1',
-      'x-claude-code-prompt-id': 'prompt-1',
-      'x-claude-code-request-class': 'main',
-      'x-stainless-retry-count': '0',
-    },
-    payload: minimalRequest,
-  });
-  assert.equal(response.statusCode, 401);
-  const lines = loggedWith('client request');
-  assert.equal(lines.length, 1);
-  const { level, sessionId, promptId, requestClass, retryCount } = lines[0] ?? {};
-  // pino's numbers: 20 is debug.
-  assert.deepEqual(
-    { level, sessionId, promptId, requestClass, retryCount },
-    {
-      level: 20,
-      sessionId: 'session-1',
-      promptId: 'prompt-1',
-      requestClass: 'main',
-      retryCount: '0',
-    },
-  );
-  assert.equal(lines[0]?.['userAgent'], 'claude-cli/2.1.316 (external, cli)');
-  assert.equal(lines[0]?.['anthropicBeta'], 'claude-code-20250219');
-  assert.equal(lines[0]?.['hasAuthorization'], true);
-  assert.equal(lines[0]?.['hasXApiKey'], false);
-  assert.doesNotMatch(JSON.stringify(logLines), /wrong-token/);
-});
-
 test("logs the client's body at trace, including one the schema refuses", async () => {
   const refused = { ...minimalRequest, extra: 1 };
   await post('/v1/messages', messagesRequest);

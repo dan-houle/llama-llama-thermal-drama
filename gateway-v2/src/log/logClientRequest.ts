@@ -1,9 +1,17 @@
 import type { FastifyReply, FastifyRequest, HookHandlerDoneFunction } from 'fastify';
 
+// metadata and correlation ids from a request
+const loggedHeaders = [
+  'user-agent',
+  'anthropic-beta',
+  'x-claude-code-session-id',
+  'x-claude-code-prompt-id',
+  'x-claude-code-request-class',
+  'x-stainless-retry-count',
+];
+
 /**
- * Use an onRequest hook to log Claude Code's headers that say what a request is, at debug. Register
- * it before the client token check, so a refused request shows which credential headers it had,
- * though not their values.
+ * Debug log an allowed list of safe headers
  */
 export function logClientRequest(
   request: FastifyRequest,
@@ -11,14 +19,12 @@ export function logClientRequest(
   done: HookHandlerDoneFunction,
 ): void {
   const { headers } = request;
+  const clientRequestHeaders = Object.fromEntries(
+    loggedHeaders.map((name) => [name, headers[name]]),
+  );
   request.log.debug(
     {
-      sessionId: headers['x-claude-code-session-id'],
-      promptId: headers['x-claude-code-prompt-id'],
-      requestClass: headers['x-claude-code-request-class'],
-      retryCount: headers['x-stainless-retry-count'],
-      userAgent: headers['user-agent'],
-      anthropicBeta: headers['anthropic-beta'],
+      clientRequestHeaders,
       hasAuthorization: headers.authorization !== undefined,
       hasXApiKey: headers['x-api-key'] !== undefined,
     },
