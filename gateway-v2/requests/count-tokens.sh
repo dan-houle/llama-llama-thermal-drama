@@ -3,7 +3,7 @@
 # message and the tools. Made-up IDs and a placeholder token. Run `pnpm start`
 # first; pass a port to use another.
 set -eu
-port="${1:-9929}"
+port="${1:-9930}"
 
 curl -sS -w '\nstatus %{http_code}\n' "http://localhost:$port/anthropic/v1/messages/count_tokens?beta=true" \
   -H 'anthropic-version: 2023-06-01' \

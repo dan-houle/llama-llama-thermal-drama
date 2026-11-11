@@ -1,7 +1,8 @@
 import type { Config } from './ConfigSchema.ts';
 
 export const defaults: Omit<Config, 'UPSTREAM_API_KEY'> = {
-  GATEWAY_PORT: 9929,
+  GATEWAY_HOST: '127.0.0.1',
+  GATEWAY_PORT: 9930,
   GATEWAY_CLIENT_TOKEN: 'ltd-sandbox-placeholder', // not a secret
   UPSTREAM_HOST: '127.0.0.1',
   UPSTREAM_PORT: 9931,
