@@ -8,8 +8,8 @@ Ranked 2026-11-05 against `principles.md`. Details are in the items below, or in
 2. **48 GB server sizing** ("Server sizing"). A stated principle, and it needs no monitor data. Test it on a real 48 GB Mac.
 3. **Make gitignored writes visible** ("The agent can write files git doesn't show"). This blocks "Make bypass the default". Its `node_modules` volume needs installs in the container, so it follows the allowlist.
 4. **Log controls** ("Feature flag to turn logging off", "Script to prune old logs"). Opting out is a must in the principles, and following the allowlist lets the switch cover the egress proxy's logs.
-5. **Harden and test the gateway** ("The gateway has no limit on request size or log volume", "Tests and CI for the boundary").
-6. **Make bypass the default.** The goal of Security principle 9. It follows priority 5 because nobody watches an unattended session, which can fill the disk until the gateway's log limit exists.
+5. **Tests and CI for the gateway** ("Tests and CI for the boundary"). Its hardening half, the body limit, landed 2026-11-08.
+6. **Make bypass the default.** The goal of Security principle 9. It follows priority 5 because nobody watches an unattended session.
 7. **`ltd` CLI.** After the egress proxy (decided 2026-11-05). Nothing is blocked on it, but the slot size is set in two places until it lands ("Server sizing").
 8. **Container limits.** It needs monitor data from real work, so it follows the allowlist.
 9. **Per-project Node versions.** Pick the design during priority 1, since one option needs an allowlist entry.
@@ -36,7 +36,11 @@ After compacting, Claude Code re-sends the files the agent had read, as a system
 
 ### Gateway logs grow with the square of session length
 
-Each record holds the full request, so a long session writes the conversation again on every turn: 55 KB at the start, ~270 KB by request 8, and roughly 100 MB for a few hundred requests at ~100k tokens. Next step: store each request as a delta from the previous one, or prune old runs.
+At `GATEWAY_LOG_LEVEL=debug`, each record holds the full request, so a long session writes the conversation again on every turn: 55 KB at the start, ~270 KB by request 8, and roughly 100 MB for a few hundred requests at ~100k tokens. Rotation caps the disk used, but pushes out earlier records sooner. Next step: store each request as a delta from the previous one.
+
+### A rebinding page can pass the gateway's Host check as `ltd-gateway`
+
+Found in review 2026-11-08, untested. The Host check (`gateway/src/access/accessRefusalFor.ts`) allows `ltd-gateway`, the name the agent uses on `ltd-internal`. On the Mac, that name goes to whatever DNS server the network provides, so on a hostile network a page could load from `http://ltd-gateway:9930`, rebind the name to 127.0.0.1, and reach the model through the published port with the public placeholder. It needs control of DNS, browsers' local-network protections may block it, and it gains only use of the model through `/v1/messages`. Next step: allow `ltd-gateway` only on connections from `ltd-internal`, or give the agent a name under `.localhost`, which browsers resolve only to loopback; check that either works with Docker's DNS.
 
 ### Slash-command output goes into the model's context with terminal color codes
 
@@ -68,10 +72,6 @@ Installs have to write `node_modules` somewhere, so how to meet the rule is open
 
 **Proposed:** a volume for `node_modules` first, then the report for everything else. The volume needs installs in the container, so it can't land before the allowlist, and it ends the workaround of installing on the Mac before a session (reasoning, not a test).
 
-### The gateway has no limit on request size or log volume
-
-The gateway buffers each request body whole with no limit, so a huge body hits the container's 1 GB limit and kills it, which drops every session but fails closed. Nothing limits what it writes either: refused requests are logged with their bodies, so a session can fill the disk. Next step: refuse bodies over a limit well above the largest real request (262144 tokens is about 1 MB of text; the largest record so far is 542 KB), and cap or drop logged bodies for refused requests.
-
 ## Improvements
 
 ### Make bypass the default
@@ -84,7 +84,7 @@ An alternative to the shared dir, as in Claude Code's dev container. Each projec
 
 ### Tests and CI for the boundary
 
-`gateway/gate.ts` has unit tests, but nothing checked in covers `server.ts`: that a refused request stops there, that the key reaches upstream and never a record, or that the compose network holds. There's no CI, so `pnpm check` and `pnpm test` only run by hand. Next step: a test that starts `server.ts` against a fake upstream, then CI for those commands. The network checks need Docker, so they stay in Verify for now.
+The gateway's unit tests check that a refused request isn't forwarded or read, that a body over the limit gets `413`, and that the key goes to `llama-server` but never into a record. Nothing checked in covers the compose network, and there's no CI, so `pnpm check` and `pnpm test` only run by hand. Next step: CI for those commands. The network checks need Docker, so they stay in Verify for now.
 
 ### Per-project Node versions in the sandbox
 
@@ -97,9 +97,9 @@ Two designs came out of that:
 - **Baked versions.** The launcher reads the project's pin, including `volta.node`, and puts that version first on PATH. It needs no network and can fail loudly if the version isn't in the image. Four versions took the image from 1.05 GB to 1.72 GB.
 - **Download each session.** It needs `nodejs.org` on the allowlist and pnpm working through the egress proxy (untested). Images stay small and any version works.
 
-### TS dev tooling
+### TypeScript 7
 
-Better `tsconfig`, linting and a Prettier config for `gateway/`.
+`gateway/` uses TypeScript 6.0 because typescript-eslint supports only TypeScript below 6.1, as of 2026-11-08. Move it to 7 once typescript-eslint supports 7. oxlint, built on TypeScript 7's compiler, was the alternative to ESLint.
 
 ### `ltd` CLI
 
@@ -140,7 +140,9 @@ Not scoped yet. It includes the TODO in `agent/claude-local.sh` to add back Ente
 
 `logs/gateway/` and `logs/llama-server/<run>/prompts/` hold, in plaintext, every file the agent read and everything the model wrote. That's the point while debugging the cache, but not every session is for debugging.
 
-**Proposed:** `GATEWAY_LOG=full|meta|off` for the gateway, where `meta` drops the bodies and keeps the rest of the record, and `LOG_PROMPTS=0 model/serve.sh` to leave out `--log-prompts-dir`. `server.log` stays, since at the default level it holds timings and slot choices rather than text. Today's behavior stays the default, and header redaction is the same in every mode. The Verify sections in `agent/README.md`, `gateway/README.md` and `model/README.md` depend on full logs, so they must say so.
+The gateway's half is done: `GATEWAY_LOG_LEVEL` defaults to `info`, which logs a summary of each request with no headers or bodies, and `debug` logs whole requests and responses.
+
+**Proposed:** `LOG_PROMPTS=0 model/serve.sh` to leave out `--log-prompts-dir`. `server.log` stays, since at the default level it holds timings and slot choices rather than text. Today's behavior stays the default. The Verify section in `model/README.md` depends on the prompt logs, so it must say so.
 
 ### Server sizing: slots, context length and quantization
 
@@ -166,4 +168,4 @@ Docker's VM holds memory it has used: about 9 GB on the Mac with no containers r
 
 Nothing removes old runs, and every run holds code and prompts in plaintext.
 
-**Proposed:** a bash 3.2 script that deletes either all runs or those started before a given date, in both `logs/gateway/` and `logs/llama-server/`. It goes by the `YYYYMMDD-HHMMSS` prefix of each run directory rather than file times, and prints what it would delete until it's confirmed. It refuses while `serve.sh` or the gateway is running, since each writes into its newest run.
+**Proposed:** a bash 3.2 script that deletes either all runs or those started before a given date, in `logs/llama-server/`. It goes by the `YYYYMMDD-HHMMSS` prefix of each run directory rather than file times, and prints what it would delete until it's confirmed. It refuses while `serve.sh` is running, since it writes into its newest run. The gateway's log rotates instead.

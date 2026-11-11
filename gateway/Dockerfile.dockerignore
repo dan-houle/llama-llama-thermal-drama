@@ -1,6 +1,11 @@
-# Only the files the Dockerfile copies go in.
+# The context is the repo root. Only what the Dockerfile copies, without tests
+# or mocks.
 *
 !package.json
-!server.ts
-!gate.ts
-!fold-system.ts
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!gateway/package.json
+!gateway/tsconfig.json
+!gateway/src/
+gateway/src/**/*.test.ts
+gateway/src/**/*.mock.ts

@@ -1,18 +1,17 @@
 {
-  // Type-check only. Node runs the .ts files directly by stripping the types,
-  // so tsc never emits JavaScript, and the code must stick to syntax that can
-  // simply be erased (no enums, namespaces or parameter properties).
+  // docs/typescript.md explains these settings.
+  "extends": "@tsconfig/strictest/tsconfig.json",
   "compilerOptions": {
-    "noEmit": true,
     "target": "esnext",
     "module": "nodenext",
     "moduleResolution": "nodenext",
+    "rootDir": "src",
+    "outDir": "dist",
     "allowImportingTsExtensions": true,
+    "rewriteRelativeImportExtensions": true,
     "erasableSyntaxOnly": true,
     "verbatimModuleSyntax": true,
-    "strict": true,
-    "types": ["node"],
-    "skipLibCheck": true
+    "types": ["node"]
   },
-  "include": ["*.ts"]
+  "include": ["src/**/*.ts"]
 }

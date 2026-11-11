@@ -1,15 +1,14 @@
 # The project's containers. `docker compose up`, from the repo root, runs the
 # gateway; agent/sandbox.sh runs the agent in the project you start it from.
-#   GATEWAY_PORT         port published on the Mac's loopback (default 9930)
-#   UPSTREAM_PORT        llama-server's port (default 9931)
-#   GATEWAY_FOLD_SYSTEM  set to 0 to forward system messages unchanged
+# The gateway's settings are in .env.example and gateway/README.md.
 name: ltd
 
 services:
   gateway:
     # Rebuilt at every start, checking Docker Hub for a newer base image.
     build:
-      context: gateway
+      context: .
+      dockerfile: gateway/Dockerfile
       pull: true
     pull_policy: build
     image: ltd-gateway
@@ -34,10 +33,14 @@ services:
       # What the agent sends in place of the server's key. It isn't a secret,
       # and it must match the agent's ANTHROPIC_AUTH_TOKEN below.
       - GATEWAY_CLIENT_TOKEN=ltd-sandbox-placeholder
-      - GATEWAY_KEY_FILE=/run/llama-api-key
+      - UPSTREAM_KEY_FILE=/run/llama-api-key
       # Passed through only if set; the gateway has the defaults.
       - UPSTREAM_PORT
-      - GATEWAY_FOLD_SYSTEM
+      - GATEWAY_REWRITE_SYSTEM_MESSAGES
+      - GATEWAY_MAX_BODY_MB
+      - GATEWAY_LOG_LEVEL
+      - GATEWAY_LOG_MAX_MB
+      - GATEWAY_LOG_ROTATED_FILES
     volumes:
       - ./logs/gateway:/app/logs/gateway
       # Needs ~/.config/ltd in Docker Desktop's file sharing. Without

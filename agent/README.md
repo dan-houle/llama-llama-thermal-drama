@@ -150,17 +150,16 @@ auth="Authorization: Bearer ltd-sandbox-placeholder"
    head -c $((<offset> + 300)) "$run/prompts/<current>" | tail -c 600
    ```
 
-6. Prompt size per variant. For each `PROMPT` value, start a fresh session, send `hi`, run `/context`, then exit. For exact counts, this sends each session's first `main` request through the gateway to the server's token counter. `fixed` is the system prompt and tools with a one-word message; `first_request` is the whole first request, with CLAUDE.md and the environment reminder.
+6. Prompt size per variant. For each `PROMPT` value, start a fresh session, send `hi`, run `/context`, then exit. For exact counts, with the gateway at `GATEWAY_LOG_LEVEL=debug`, this sends each session's first `main` request through the gateway to the server's token counter. `fixed` is the system prompt and tools with a one-word message; `first_request` is the whole first request, with CLAUDE.md and the environment reminder.
 
    ```sh
-   gateway_run=$(ls -td logs/gateway/* | head -1)
-   for f in "$gateway_run"/*-main.json; do
-     printf '%s\t%s\n' "$(jq -r '.request.headers["x-claude-code-session-id"]' "$f")" "$f"
-   done | awk -F'\t' '!seen[$1]++ {print $2}' | while read -r f; do
-     count() { curl -s localhost:9930/v1/messages/count_tokens -H "$auth" -H 'content-type: application/json' -d @- | jq .input_tokens; }
-     fixed=$(jq '.request.body | {model, system, tools, messages: [{role: "user", content: "hi"}]}' "$f" | count)
-     total=$(jq '.request.body' "$f" | count)
-     printf '%s  tools=%s  fixed=%s  first_request=%s\n' "$(basename "$f")" "$(jq '.request.body.tools | length' "$f")" "$fixed" "$total"
+   count() { curl -s localhost:9930/v1/messages/count_tokens -H "$auth" -H 'content-type: application/json' -d @- | jq .input_tokens; }
+   jq -c -s 'map(select(.level == "DEBUG" and .class == "main"))
+     | group_by(.request.headers["x-claude-code-session-id"]) | map(.[0])
+     | sort_by(.started_at) | .[]' logs/gateway/gateway.jsonl | while read -r f; do
+     fixed=$(printf '%s\n' "$f" | jq '.request.body | {model, system, tools, messages: [{role: "user", content: "hi"}]}' | count)
+     total=$(printf '%s\n' "$f" | jq '.request.body' | count)
+     printf '%s  tools=%s  fixed=%s  first_request=%s\n' "$(printf '%s\n' "$f" | jq -r .started_at)" "$(printf '%s\n' "$f" | jq '.request.body.tools | length')" "$fixed" "$total"
    done
    ```
 
