@@ -1,24 +1,24 @@
 import { after, afterEach, before, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import Fastify, { type FastifyInstance, type LightMyRequestResponse } from 'fastify';
+import { defaults } from '../config/defaults.ts';
+import { LlamaServer } from '../upstream/LlamaServer.mock.ts';
 import {
   countTokensRequest,
   countToolsRequest,
   messagesRequest,
-  tool,
+  minimalRequest,
+  withMessage,
 } from './anthropicRequests.mock.ts';
-import { defaults } from '../config/defaults.ts';
-import { LlamaServer } from '../upstream/LlamaServer.mock.ts';
 import { anthropicRoutes } from './anthropicRoutes.ts';
 
-// Echoes each body back, so an accepted request's response is what
-// llama-server received.
+// Echoes each body back, so an accepted request's response is what llama-server received.
 const llama = new LlamaServer();
 before(() => llama.start());
 after(() => llama.stop());
 
-// The routes alone on a bare app, without buildApp's prefix and host check,
-// fresh for each test.
+// The routes alone on a bare app, without buildApp's prefix, host check or error handler, fresh for
+// each test.
 let app: FastifyInstance;
 // Everything the app logs, parsed.
 const logLines: Record<string, unknown>[] = [];
@@ -49,34 +49,23 @@ beforeEach(() => {
   app = buildRoutesApp(true);
 });
 
+afterEach(() => app.close());
+
 function loggedWith(msg: string): Record<string, unknown>[] {
   return logLines.filter((line) => line['msg'] === msg);
 }
 
 const auth = { authorization: 'Bearer client-token' };
 
-afterEach(() => app.close());
-
-const minimalRequest = {
-  model: 'qwen3.6',
-  max_tokens: 1024,
-  messages: [{ role: 'user', content: 'Hello' }],
-};
-
-const image = {
-  type: 'image',
-  source: { type: 'base64', media_type: 'image/png', data: 'aGk=' },
-};
-
-function withMessage(base: object, message: object): object {
-  return { ...base, messages: [message] };
-}
-
-async function post(url: string, payload: object): Promise<LightMyRequestResponse> {
+async function post(
+  url: string,
+  payload: object,
+  headers: Record<string, string> = {},
+): Promise<LightMyRequestResponse> {
   return await app.inject({
     method: 'POST',
     url,
-    headers: { ...auth, 'anthropic-version': '2023-06-01' },
+    headers: { ...auth, 'anthropic-version': '2023-06-01', ...headers },
     payload,
   });
 }
@@ -85,30 +74,6 @@ async function assertAccepted(path: string, payload: object): Promise<void> {
   const response = await post(path, payload);
   assert.equal(response.statusCode, 200, response.body);
   assert.deepEqual(response.json(), payload);
-}
-
-async function assertAllAccepted(path: string, cases: [string, object][]): Promise<void> {
-  await assertStatusForEach(path, 200, cases);
-}
-
-async function assertRefused(path: string, cases: [string, object][]): Promise<void> {
-  await assertStatusForEach(path, 400, cases);
-}
-
-// Sends every case before failing, so one failure doesn't hide the rest.
-async function assertStatusForEach(
-  path: string,
-  status: number,
-  cases: [string, object][],
-): Promise<void> {
-  const unexpected: string[] = [];
-  for (const [label, payload] of cases) {
-    const response = await post(path, payload);
-    if (response.statusCode !== status) {
-      unexpected.push(`${label}: ${response.statusCode}`);
-    }
-  }
-  assert.deepEqual(unexpected, []);
 }
 
 test("forwards each route to llama-server's path, without the query, with llama-server's key", async () => {
@@ -157,6 +122,51 @@ test('forwards system messages unchanged when the rewrite is off', async () => {
     '/v1/messages/count_tokens',
     withMessage(countTokensRequest, { role: 'system', content: 'Hi' }),
   );
+});
+
+test("forwards count_tokens requests shaped like Claude Code's unchanged", async () => {
+  await assertAccepted('/v1/messages/count_tokens?beta=true', countTokensRequest);
+  await assertAccepted('/v1/messages/count_tokens?beta=true', countToolsRequest);
+});
+
+test('refuses a header, query or body its schema refuses, and forwards none of them', async () => {
+  const cases: [string, string, Record<string, string>, object][] = [
+    ['a header', '/v1/messages', { 'x-stainless-retry-count': 'one' }, minimalRequest],
+    ['a query', '/v1/messages?beta=false', {}, minimalRequest],
+    ['a Messages body', '/v1/messages', {}, { ...minimalRequest, extra: 1 }],
+    [
+      'a count_tokens body',
+      '/v1/messages/count_tokens',
+      {},
+      { ...countTokensRequest, max_tokens: 1024 },
+    ],
+  ];
+  for (const [label, url, headers, payload] of cases) {
+    const response = await post(url, payload, headers);
+    assert.equal(response.statusCode, 400, label);
+  }
+  assert.equal(llama.requests.length, 0);
+});
+
+test("accepts headers in any case, converts the retry count, and ignores headers it doesn't read", async () => {
+  for (const [url, payload] of [
+    ['/v1/messages', minimalRequest],
+    ['/v1/messages/count_tokens', countTokensRequest],
+  ] as const) {
+    const response = await app.inject({
+      method: 'POST',
+      url,
+      headers: {
+        ...auth,
+        'Anthropic-Version': '2023-06-01',
+        'x-stainless-retry-count': '0',
+        'x-stainless-os': 'Linux',
+        'x-app': 'cli',
+      },
+      payload,
+    });
+    assert.equal(response.statusCode, 200, `${url} ${response.body}`);
+  }
 });
 
 test("logs Claude Code's identifying headers at debug, including for a refused token, without credentials", async () => {
@@ -240,6 +250,7 @@ test('logs the body sent upstream at trace only when it rewrote system messages,
 test('logs each upstream request at debug with counts and no body, on both routes', async () => {
   await post('/v1/messages', messagesRequest);
   await post('/v1/messages/count_tokens', countTokensRequest);
+  const sentBodies = llama.requests.map((request) => request.body);
   const lines = loggedWith('upstream request');
   assert.deepEqual(
     lines.map(({ level, path, bytes, model, messages, rewrittenMessages }) => ({
@@ -254,7 +265,7 @@ test('logs each upstream request at debug with counts and no body, on both route
       {
         level: 20,
         path: '/v1/messages',
-        bytes: Buffer.byteLength(llama.requests[0]?.body ?? ''),
+        bytes: Buffer.byteLength(sentBodies[0] ?? ''),
         model: 'qwen3.6',
         messages: 4,
         rewrittenMessages: 1,
@@ -262,7 +273,7 @@ test('logs each upstream request at debug with counts and no body, on both route
       {
         level: 20,
         path: '/v1/messages/count_tokens',
-        bytes: Buffer.byteLength(llama.requests[1]?.body ?? ''),
+        bytes: Buffer.byteLength(sentBodies[1] ?? ''),
         model: 'qwen3.6',
         messages: 1,
         rewrittenMessages: 0,
@@ -296,248 +307,4 @@ test('counts no rewritten messages when the rewrite is off', async () => {
     [0],
   );
   assert.deepEqual(loggedWith('upstream request body'), []);
-});
-
-test("accepts on Messages documented forms Claude Code doesn't send today", async () => {
-  await assertAllAccepted('/v1/messages', [
-    [
-      'a cache_control ttl',
-      withMessage(minimalRequest, {
-        role: 'user',
-        content: [
-          {
-            type: 'text',
-            text: 'Hi',
-            cache_control: { type: 'ephemeral', ttl: '1h' },
-          },
-        ],
-      }),
-    ],
-    ['system as a string', { ...minimalRequest, system: 'Be brief.' }],
-    [
-      'assistant content as a string',
-      withMessage(minimalRequest, { role: 'assistant', content: 'Hi' }),
-    ],
-    [
-      'tool_result content as blocks',
-      withMessage(minimalRequest, {
-        role: 'user',
-        content: [
-          {
-            type: 'tool_result',
-            tool_use_id: 'toolu_1',
-            content: [{ type: 'text', text: 'x' }],
-          },
-        ],
-      }),
-    ],
-    [
-      'a system message as blocks',
-      withMessage(minimalRequest, {
-        role: 'system',
-        content: [{ type: 'text', text: 'x' }],
-      }),
-    ],
-    [
-      'a tool with cache_control',
-      {
-        ...minimalRequest,
-        tools: [{ ...tool, cache_control: { type: 'ephemeral' } }],
-      },
-    ],
-    [
-      "an input_schema keyword Claude Code doesn't use",
-      {
-        ...minimalRequest,
-        tools: [{ ...tool, input_schema: { ...tool.input_schema, $defs: {} } }],
-      },
-    ],
-  ]);
-});
-
-test('refuses on Messages documented fields and blocks the gateway leaves out', async () => {
-  await assertRefused('/v1/messages', [
-    ['an image', withMessage(minimalRequest, { role: 'user', content: [image] })],
-    [
-      'citations',
-      withMessage(minimalRequest, {
-        role: 'user',
-        content: [{ type: 'text', text: 'Hi', citations: [] }],
-      }),
-    ],
-    [
-      'a null cache_control',
-      withMessage(minimalRequest, {
-        role: 'user',
-        content: [{ type: 'text', text: 'Hi', cache_control: null }],
-      }),
-    ],
-    ['tool_choice', { ...minimalRequest, tool_choice: { type: 'auto' } }],
-  ]);
-});
-
-test("refuses on Messages fields the API doesn't document", async () => {
-  await assertRefused('/v1/messages', [
-    ['a top-level field', { ...minimalRequest, extra: 1 }],
-    ['a field only the beta API has', { ...minimalRequest, context_management: { edits: [] } }],
-    [
-      'a field in a text block',
-      withMessage(minimalRequest, {
-        role: 'user',
-        content: [{ type: 'text', text: 'Hi', extra: 1 }],
-      }),
-    ],
-    ['a field in metadata', { ...minimalRequest, metadata: { user_id: 'u', extra: 1 } }],
-    [
-      'a field in a message',
-      withMessage(minimalRequest, { role: 'user', content: 'Hi', extra: 1 }),
-    ],
-    [
-      'a field in a tool_use caller',
-      withMessage(minimalRequest, {
-        role: 'assistant',
-        content: [
-          {
-            type: 'tool_use',
-            id: 'toolu_1',
-            name: 'Read',
-            input: {},
-            caller: { type: 'direct', tool_id: 'x' },
-          },
-        ],
-      }),
-    ],
-    ['an unknown role', withMessage(minimalRequest, { role: 'tool', content: 'x' })],
-  ]);
-});
-
-test("refuses on Messages values outside the API's types and limits", async () => {
-  await assertRefused('/v1/messages', [
-    ['no max_tokens', { model: 'qwen3.6', messages: minimalRequest.messages }],
-    ['no model', { max_tokens: 1024, messages: minimalRequest.messages }],
-    ['max_tokens below 0', { ...minimalRequest, max_tokens: -1 }],
-    ['max_tokens as a string', { ...minimalRequest, max_tokens: '1024' }],
-    ['content not text or blocks', withMessage(minimalRequest, { role: 'user', content: 1 })],
-    [
-      'an empty text block',
-      withMessage(minimalRequest, {
-        role: 'user',
-        content: [{ type: 'text', text: '' }],
-      }),
-    ],
-    ['a tool name with a space', { ...minimalRequest, tools: [{ ...tool, name: 'Read file' }] }],
-    [
-      'an input_schema not of type object',
-      {
-        ...minimalRequest,
-        tools: [{ ...tool, input_schema: { type: 'string' } }],
-      },
-    ],
-  ]);
-});
-
-test("forwards count_tokens requests shaped like Claude Code's unchanged", async () => {
-  await assertAccepted('/v1/messages/count_tokens?beta=true', countTokensRequest);
-  await assertAccepted('/v1/messages/count_tokens?beta=true', countToolsRequest);
-});
-
-test("accepts on count_tokens documented forms Claude Code doesn't send today", async () => {
-  await assertAllAccepted('/v1/messages/count_tokens', [
-    [
-      'content as blocks',
-      withMessage(countTokensRequest, {
-        role: 'user',
-        content: [{ type: 'text', text: 'Hi' }],
-      }),
-    ],
-    ['an assistant message', withMessage(countTokensRequest, { role: 'assistant', content: 'Hi' })],
-    ['a system message', withMessage(countTokensRequest, { role: 'system', content: 'Hi' })],
-    ['system', { ...countTokensRequest, system: 'Be brief.' }],
-  ]);
-});
-
-test("refuses on count_tokens what the gateway leaves out, or the API doesn't allow", async () => {
-  await assertRefused('/v1/messages/count_tokens', [
-    ['an image', withMessage(countTokensRequest, { role: 'user', content: [image] })],
-    ['max_tokens', { ...countTokensRequest, max_tokens: 1024 }],
-    ['stream', { ...countTokensRequest, stream: true }],
-    ['a top-level field', { ...countTokensRequest, extra: 1 }],
-    ['no model', { messages: countTokensRequest.messages }],
-  ]);
-});
-
-test('refuses a query other than beta=true', async () => {
-  for (const path of [
-    '/v1/messages?x=1',
-    '/v1/messages?beta=false',
-    '/v1/messages?beta=true&beta=true',
-    '/v1/messages/count_tokens?x=1',
-  ]) {
-    const payload = path.includes('count_tokens') ? countTokensRequest : minimalRequest;
-    const response = await post(path, payload);
-    assert.equal(response.statusCode, 400, path);
-  }
-});
-
-const routes: [string, object][] = [
-  ['/v1/messages', minimalRequest],
-  ['/v1/messages/count_tokens', countTokensRequest],
-];
-
-test("refuses a missing or different anthropic-version, an unknown request class, or a retry count that isn't a number", async () => {
-  for (const [url, payload] of routes) {
-    for (const headers of [
-      {},
-      { 'anthropic-version': '2026-10-21' },
-      {
-        'anthropic-version': '2023-06-01',
-        'x-claude-code-request-class': 'background',
-      },
-      { 'anthropic-version': '2023-06-01', 'x-stainless-retry-count': 'one' },
-    ]) {
-      const response = await app.inject({
-        method: 'POST',
-        url,
-        headers: { ...auth, ...headers },
-        payload,
-      });
-      assert.equal(response.statusCode, 400, `${url} ${JSON.stringify(headers)}`);
-    }
-  }
-});
-
-test('accepts both request classes', async () => {
-  for (const [url, payload] of routes) {
-    for (const requestClass of ['main', 'auxiliary']) {
-      const response = await app.inject({
-        method: 'POST',
-        url,
-        headers: {
-          ...auth,
-          'anthropic-version': '2023-06-01',
-          'x-claude-code-request-class': requestClass,
-        },
-        payload,
-      });
-      assert.equal(response.statusCode, 200, `${url} ${requestClass}`);
-    }
-  }
-});
-
-test("accepts headers it doesn't read, such as Claude Code's telemetry", async () => {
-  for (const [url, payload] of routes) {
-    const response = await app.inject({
-      method: 'POST',
-      url,
-      headers: {
-        ...auth,
-        'Anthropic-Version': '2023-06-01',
-        'x-stainless-os': 'Linux',
-        'x-stainless-package-version': '0.128.0',
-        'x-app': 'cli',
-      },
-      payload,
-    });
-    assert.equal(response.statusCode, 200, `${url} ${response.body}`);
-  }
 });

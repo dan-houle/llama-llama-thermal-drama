@@ -13,27 +13,18 @@ import { isSystemMessageParam } from './typeGuards/isSystemMessageParam.ts';
 import { CountTokensRouteSchema, type CountTokensRequest } from './schemas/CountTokensRoute.ts';
 import { MessagesRouteSchema, type MessagesRequest } from './schemas/MessagesRoute.ts';
 
-/**
- * The Anthropic API's routes used by Claude Code, forwarded to llama-server.
- * - register typebox validation
- * - register hooks for logging
- * - check the client's placeholder token
- * - register the routes
- */
+// The Anthropic API's routes that Claude Code uses, each forwarded to llama-server's route of the
+// same path.
 export const anthropicRoutes: FastifyPluginAsyncTypebox = async (app) => {
   app.setValidatorCompiler(TypeBoxValidatorCompiler);
   app.addHook('onRequest', logClientRequest);
-  app.addHook('preValidation', logClientRequestBody);
   app.addHook('onRequest', rejectWithoutClientToken);
+  app.addHook('preValidation', logClientRequestBody);
 
-  // routes
   app.post('/v1/messages', { schema: MessagesRouteSchema }, forwardMessages);
   app.post('/v1/messages/count_tokens', { schema: CountTokensRouteSchema }, forwardCountTokens);
 };
 
-/**
- * Forward anthropic API messages upstream
- */
 async function forwardMessages(
   request: MessagesRequest,
   reply: FastifyReply,
@@ -41,9 +32,6 @@ async function forwardMessages(
   return await forwardToUpstream(request, reply, '/v1/messages');
 }
 
-/**
- * Forward anthropic API count_tokens messages upstream
- */
 async function forwardCountTokens(
   request: CountTokensRequest,
   reply: FastifyReply,
@@ -51,9 +39,6 @@ async function forwardCountTokens(
   return await forwardToUpstream(request, reply, '/v1/messages/count_tokens');
 }
 
-/**
- * Forward either route's request upstream to the same path
- */
 async function forwardToUpstream(
   request: MessagesRequest | CountTokensRequest,
   reply: FastifyReply,
@@ -62,13 +47,13 @@ async function forwardToUpstream(
   const { body } = request;
   const { config } = request.server;
 
-  const rewrittenMessageCount = config.GATEWAY_REWRITE_SYSTEM_MESSAGES
-    ? body.messages.filter(isSystemMessageParam).length
-    : 0;
+  let upstreamRequestBody = body;
+  let rewrittenMessageCount = 0;
 
-  const upstreamRequestBody = config.GATEWAY_REWRITE_SYSTEM_MESSAGES
-    ? { ...body, messages: rewriteAnthropicSystemMessages(body.messages) }
-    : body;
+  if (config.GATEWAY_REWRITE_SYSTEM_MESSAGES) {
+    upstreamRequestBody = { ...body, messages: rewriteAnthropicSystemMessages(body.messages) };
+    rewrittenMessageCount = body.messages.filter(isSystemMessageParam).length;
+  }
 
   const upstreamRequestOptions = buildUpstreamRequestOptions({
     host: config.UPSTREAM_HOST,

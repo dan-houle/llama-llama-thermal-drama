@@ -1,5 +1,5 @@
-// Requests shaped like Claude Code 2.1.316's, from the fields, roles and
-// block types in its logged requests, with made-up content.
+// Requests shaped like Claude Code 2.1.316's, from the fields, roles and block types in its logged
+// requests, with made-up content.
 
 export const tool = {
   name: 'Read',
@@ -71,3 +71,20 @@ export const countToolsRequest = {
   messages: [{ role: 'user', content: 'foo' }],
   tools: [tool],
 };
+
+// The least the Messages route accepts.
+export const minimalRequest = {
+  model: 'qwen3.6',
+  max_tokens: 1024,
+  messages: [{ role: 'user', content: 'Hello' }],
+};
+
+// A block the gateway leaves out.
+export const image = {
+  type: 'image',
+  source: { type: 'base64', media_type: 'image/png', data: 'aGk=' },
+};
+
+export function withMessage(base: object, message: object): object {
+  return { ...base, messages: [message] };
+}
