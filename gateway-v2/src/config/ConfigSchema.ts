@@ -12,9 +12,9 @@ const Port = Type.Codec(
 
 const Megabytes = Type.Codec(
   Type.Refine(
-    Type.String({ pattern: '^[0-9]{1,4}$' }),
-    (value) => Number(value) >= 1 && Number(value) <= 1024,
-    () => 'must be a size in MB from 1 to 1024',
+    Type.String({ pattern: '^[0-9]{1,3}$' }),
+    (value) => Number(value) >= 1 && Number(value) <= 100,
+    () => 'must be a size in MB from 1 to 100',
   ),
 )
   .Decode((value) => Number(value))

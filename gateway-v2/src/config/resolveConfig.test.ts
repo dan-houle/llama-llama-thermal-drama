@@ -15,7 +15,7 @@ test('reads each variable', () => {
       UPSTREAM_HOST: 'llama.internal',
       UPSTREAM_PORT: '65535',
       UPSTREAM_KEY_FILE: '/keys/llama',
-      GATEWAY_MAX_BODY_MB: '1024',
+      GATEWAY_MAX_BODY_MB: '100',
       GATEWAY_REWRITE_SYSTEM_MESSAGES: '0',
       GATEWAY_LOG_LEVEL: 'warn',
     }),
@@ -25,7 +25,7 @@ test('reads each variable', () => {
       UPSTREAM_HOST: 'llama.internal',
       UPSTREAM_PORT: 65535,
       UPSTREAM_KEY_FILE: '/keys/llama',
-      GATEWAY_MAX_BODY_MB: 1024,
+      GATEWAY_MAX_BODY_MB: 100,
       GATEWAY_REWRITE_SYSTEM_MESSAGES: false,
       GATEWAY_LOG_LEVEL: 'warn',
     },
@@ -44,7 +44,7 @@ test("refuses values TypeBox's own conversion would accept", () => {
       JSON.stringify(port),
     );
   }
-  for (const size of ['', '0', '1025', '1.5', ' 16']) {
+  for (const size of ['', '0', '101', '1000', '1.5', ' 16']) {
     assert.throws(
       () => resolveConfig({ GATEWAY_MAX_BODY_MB: size }),
       /^Error: GATEWAY_MAX_BODY_MB must /,
