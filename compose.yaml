@@ -16,8 +16,8 @@ services:
     extends:
       file: compose.base.yaml
       service: hardened
-      # Measured far above a session's load: ~140 MiB, 20 processes, never
-      # throttled at 1 CPU.
+    # Measured far above a session's load: ~140 MiB, 20 processes, never
+    # throttled at 1 CPU.
     mem_limit: 1g
     cpus: 1
     pids_limit: 256
