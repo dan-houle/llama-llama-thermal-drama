@@ -101,6 +101,7 @@ test("returns llama-server's response as it is, and logs it as completed with it
 
   const completed = await loggedEventually('upstream request completed');
   assert.equal(completed?.['upstreamStatus'], 200);
+  assert.equal(completed?.['level'], 'info');
   const firstByte = completed?.['upstreamFirstByteTime'];
   const total = completed?.['upstreamResponseTime'];
   assert.equal(typeof firstByte, 'number');
@@ -116,6 +117,7 @@ test("passes llama-server's error status and body through, and logs only the sta
 
   const completed = await loggedEventually('upstream request completed');
   assert.equal(completed?.['upstreamStatus'], 500);
+  assert.equal(completed?.['level'], 'warn');
   assert.doesNotMatch(JSON.stringify(logLines), /llama failed/);
 });
 
@@ -125,7 +127,9 @@ test("answers 502 when llama-server refuses the gateway's key, without its body"
   assert.equal(response.statusCode, 502);
   assert.equal(response.json().message, "upstream refused the gateway's key with 401");
   assert.doesNotMatch(response.body, /Invalid API Key/);
-  assert.equal(loggedWith('upstream request completed')?.['upstreamStatus'], 401);
+  const completed = loggedWith('upstream request completed');
+  assert.equal(completed?.['upstreamStatus'], 401);
+  assert.equal(completed?.['level'], 'warn');
 });
 
 test("answers 502 when llama-server can't be reached, and logs the upstream request as errored", async () => {
@@ -136,6 +140,7 @@ test("answers 502 when llama-server can't be reached, and logs the upstream requ
   const errored = loggedWith('upstream request errored');
   assert.equal(typeof errored?.['upstreamResponseTime'], 'number');
   assert.equal(errored?.['upstreamStatus'], undefined);
+  assert.equal(errored?.['level'], 'warn');
 });
 
 test(
@@ -157,6 +162,7 @@ test(
 
     const aborted = await loggedEventually('upstream request aborted');
     assert.equal(aborted?.['upstreamStatus'], 200);
+    assert.equal(aborted?.['level'], 'info');
     assert.equal(typeof aborted?.['upstreamFirstByteTime'], 'number');
   },
 );
@@ -179,6 +185,7 @@ test(
     const aborted = await loggedEventually('upstream request aborted');
     assert.equal(typeof aborted?.['upstreamResponseTime'], 'number');
     assert.equal(aborted?.['upstreamStatus'], undefined);
+    assert.equal(aborted?.['level'], 'info');
     // Time for Fastify to log an error, if it were going to.
     await setTimeout(50);
     const problems = logLines.filter(
@@ -197,5 +204,6 @@ test(
 
     const errored = await loggedEventually('upstream request errored');
     assert.equal(errored?.['upstreamStatus'], 200);
+    assert.equal(errored?.['level'], 'warn');
   },
 );
