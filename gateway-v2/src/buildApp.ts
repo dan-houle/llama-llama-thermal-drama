@@ -11,8 +11,14 @@ declare module 'fastify' {
   }
 }
 
-// Separate from main.ts, so tests can build the app and inject requests
-// without listening.
+/**
+ * Bootstrap the app. This function can also be used in tests without bringing up a server.
+ *
+ * - decorate the app with config
+ * - add a hook to reject unknown hosts
+ * - remove the text/plain parser so only json is supported
+ * - register the routes
+ */
 export function buildApp(config: AppConfig, options: FastifyServerOptions = {}): FastifyInstance {
   const app = Fastify({
     genReqId: () => randomUUIDv7(),
@@ -21,13 +27,8 @@ export function buildApp(config: AppConfig, options: FastifyServerOptions = {}):
   });
 
   app.decorate('config', config);
-
   app.addHook('onRequest', rejectUnknownHosts);
-
-  // Only JSON, which a web page can't send cross-origin without a preflight.
   app.removeContentTypeParser('text/plain');
-
   app.register(anthropicRoutes, { prefix: '/anthropic' });
-
   return app;
 }
