@@ -237,3 +237,7 @@ Docker's VM holds memory it has used: about 9 GB on the Mac with no containers r
 Nothing removes old runs, and every run holds code and prompts in plaintext.
 
 **Proposed:** a bash 3.2 script that deletes either all runs or those started before a given date, in `logs/llama-server/`. It goes by the `YYYYMMDD-HHMMSS` prefix of each run directory rather than file times, and prints what it would delete until it's confirmed. It refuses while `serve.sh` is running, since it writes into its newest run. The gateway's log is one file that's never rotated, so nothing removes its old lines either.
+
+### Validate `GATEWAY_LOG_FILE` path at startup
+
+`pino/file` runs the file transport in a thread-stream worker, so when `GATEWAY_LOG_FILE` points to a path that can't be created (bad directory, a file in the path instead of a directory, no permission), the transport emits an unhandled `'error'` that crashes the process before `app.listen()` is reached. A `mkdir: true` option doesn't help — it tries to create the parent directories and fails with `ENOTDIR` or `EACCES`, with no graceful path. The gateway should check the log file's parent directory exists and is writable during config validation (`resolveConfig.ts`), and emit a clear error message naming the variable and path if it isn't.
