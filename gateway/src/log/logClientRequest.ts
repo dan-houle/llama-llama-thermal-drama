@@ -10,9 +10,6 @@ const loggedHeaders = [
   'x-stainless-retry-count',
 ];
 
-/**
- * Debug log an allowed list of safe headers
- */
 export function logClientRequest(
   request: FastifyRequest,
   _reply: FastifyReply,
