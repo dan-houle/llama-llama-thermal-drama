@@ -1,6 +1,6 @@
 import type { FastifyReply, FastifyRequest, HookHandlerDoneFunction } from 'fastify';
 
-// metadata and correlation ids from a request
+// None of these carries a credential, so their values can be logged.
 const loggedHeaders = [
   'user-agent',
   'anthropic-beta',

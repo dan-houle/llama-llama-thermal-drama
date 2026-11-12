@@ -1,7 +1,7 @@
 import { Type, type Static } from 'typebox';
 
 /**
- * @see: https://platform.claude.com/docs/en/api/typescript/messages#cache_control_ephemeral
+ * @see https://platform.claude.com/docs/en/api/typescript/messages#cache_control_ephemeral
  */
 export const CacheControlEphemeralSchema = Type.Object(
   {

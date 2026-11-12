@@ -1,10 +1,10 @@
 import { Type, type Static } from 'typebox';
 
 /**
- * The headers the gateway checks or logs. Others are allowed, but no client header is sent
- * upstream. Names are lowercase, as Node gives them.
+ * The headers the gateway checks. Others are allowed, since no client header is sent upstream.
+ * Names are lowercase, as Node gives them.
  *
- * @see: https://platform.claude.com/docs/en/api/versioning
+ * @see https://platform.claude.com/docs/en/api/versioning
  */
 export const MessageBaseHeadersSchema = Type.Object({
   host: Type.String(),

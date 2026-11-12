@@ -5,7 +5,7 @@ import { CacheControlEphemeralSchema } from './CacheControlEphemeral.ts';
  * `citations` is also available in this schema but our current model backend implementation would
  * never have them available.
  *
- * @see: https://platform.claude.com/docs/en/api/typescript/messages#text_block_param
+ * @see https://platform.claude.com/docs/en/api/typescript/messages#text_block_param
  */
 export const TextBlockParamSchema = Type.Object(
   {

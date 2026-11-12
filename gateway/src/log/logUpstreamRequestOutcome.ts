@@ -2,8 +2,7 @@ import type { FastifyBaseLogger } from 'fastify';
 import type { UpstreamRequestOutcome } from '../upstream/types/UpstreamRequestOutcome.ts';
 
 /**
- * One line per upstream request, named like Fastify's own "request completed". An error status or a
- * failure is a warning; Fastify logs any 502 itself.
+ * Fastify logs any 502 at error itself, so a failure here is only a warning.
  */
 export function logUpstreamRequestOutcome(
   log: FastifyBaseLogger,

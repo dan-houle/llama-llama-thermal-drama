@@ -35,10 +35,7 @@ const LogLevel = Type.Union([
 ]);
 
 export const ConfigSchema = Type.Object({
-  // required configs
   UPSTREAM_API_KEY: Type.String({ minLength: 1 }),
-
-  // optional configs that have defaults
   GATEWAY_HOST: Type.Optional(Type.String({ minLength: 1 })),
   GATEWAY_PORT: Type.Optional(Port),
   GATEWAY_CLIENT_TOKEN: Type.Optional(Type.String({ minLength: 1 })),

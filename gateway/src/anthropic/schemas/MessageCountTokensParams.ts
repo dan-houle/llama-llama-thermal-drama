@@ -4,15 +4,9 @@ import { MessageParamSchema } from './MessageParam.ts';
 import { TextBlockParamSchema } from './TextBlockParam.ts';
 
 /**
- * These other properties are available in the schema, but Claude Code does not send them with our
- * current config:
- * - cache_control
- * - output_config
- * - speed
- * - thinking
- * - tool_choice
+ * The API's schema, cut down to what Claude Code sessions here send. Anything else gets 400.
  *
- * @see: https://platform.claude.com/docs/en/api/typescript/messages/count_tokens
+ * @see https://platform.claude.com/docs/en/api/typescript/messages/count_tokens
  */
 export const MessageCountTokensParamsSchema = Type.Object(
   {

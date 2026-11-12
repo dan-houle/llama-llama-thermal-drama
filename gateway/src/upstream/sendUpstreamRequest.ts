@@ -40,7 +40,7 @@ export async function sendUpstreamRequest(
   const upstreamFirstByteTime = performance.now() - startedAt;
   const upstreamStatus = upstreamResponse.statusCode ?? 502;
 
-  // The gateway's key was refused, which the client can't fix
+  // The gateway's key was refused, which the client can't fix.
   if (upstreamStatus === 401 || upstreamStatus === 403) {
     upstreamResponse.destroy();
     logUpstreamRequestOutcome(reply.log, {

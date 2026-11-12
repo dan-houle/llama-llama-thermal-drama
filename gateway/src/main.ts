@@ -9,6 +9,7 @@ const loggerOptions = buildLoggerOptions({
 });
 const app = buildApp(config, { logger: loggerOptions });
 
+// Closing the app ends open responses and lets the log flush before Node exits.
 process.once('SIGINT', stop);
 process.once('SIGTERM', stop);
 
@@ -22,7 +23,6 @@ try {
   process.exit(1);
 }
 
-// allow the log to flush before shutdown
 async function stop(signal: NodeJS.Signals): Promise<void> {
   app.log.info({ signal }, 'stopping');
   await app.close();

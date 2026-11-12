@@ -20,11 +20,11 @@ export async function requestUpstream(
   });
   outgoing.end(options.body);
 
-  // events.once types every event's arguments as any[]; 'response' passes one IncomingMessage
+  // events.once types every event's arguments as any[]; 'response' passes one IncomingMessage.
   const [upstreamResponse] = (await once(outgoing, 'response', { signal })) as [IncomingMessage];
 
-  // Wait for the first bytes before the gateway answers: Fastify throws if a client leaves before
-  // them.
+  // Wait for the first bytes before answering: if the client left before them, Fastify would log a
+  // 500 error.
   await once(upstreamResponse, 'readable', { signal });
   return upstreamResponse;
 }

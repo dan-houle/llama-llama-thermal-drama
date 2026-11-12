@@ -5,7 +5,8 @@ import { MessageParamSchema } from './MessageParam.ts';
 import { ToolSchema } from './Tool.ts';
 
 /**
- * Schema adapted from the claude docs based on what we actually see from Claude Code Sessions.
+ * The API's schema, cut down to what Claude Code sessions here send. Anything else, server tools
+ * included, gets 400.
  *
  * These other properties are available in the schema, but Claude Code does not send them with our
  * current config:
@@ -43,7 +44,7 @@ import { ToolSchema } from './Tool.ts';
  * - ToolSearchToolBm25_20251119
  * - ToolSearchToolRegex20251119
  *
- * @see: https://platform.claude.com/docs/en/api/typescript/messages/create
+ * @see https://platform.claude.com/docs/en/api/typescript/messages/create
  */
 export const MessageCreateParamsSchema = Type.Object(
   {

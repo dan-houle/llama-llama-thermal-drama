@@ -10,7 +10,7 @@ How the TypeScript packages here are written. Each is a pnpm workspace package t
 - Each file holds one class, or one exported function plus any helpers only it uses.
 - Class files are named after the class, in PascalCase, and function files after the function (`rejectUnknownHosts.ts`).
 - Types and interfaces live in a `types/` folder beside the code that owns them, one per file, named after the type.
-- In `gateway`, a TypeBox schema and the type derived from it share a file, in a `schemas/` folder beside the routes that use it rather than in `types/`. The smaller schemas it's built from may share the file too.
+- In `gateway`, a TypeBox schema and the type derived from it share a file, in a `schemas/` folder beside the routes that use it. The smaller schemas it's built from may share the file too.
 
 ## Classes and functions
 
@@ -41,7 +41,7 @@ How the TypeScript packages here are written. Each is a pnpm workspace package t
 - Node runs the `.ts` files directly by stripping types, so only erasable syntax is allowed: no enums, namespaces or parameter properties. Imports name the `.ts` file.
 - `tsconfig.json` extends `@tsconfig/strictest`. Override a setting only with a comment that says why.
 - `pnpm build` compiles to `dist/`, beside `src/`, so paths from the code to the repo stay the same. Images run that output, and tests and mocks stay out of their build context.
-- TypeScript stays on 6.x until typescript-eslint supports 7 (`docs/backlog.md`).
+- TypeScript stays on 6.0 until typescript-eslint supports a newer version (`docs/backlog.md`).
 
 ## Checks
 

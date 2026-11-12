@@ -7,7 +7,7 @@ Ranked 2026-11-05 against `principles.md`. Details are in the items below, or in
 1. **Egress allowlist.** Without it the agent can't install packages, so it can't do real work, and it's how web traffic gets logged. Settle open decision 3 in `egress-control.md` first, since it can change the choice of proxy.
 2. **48 GB server sizing** ("Server sizing"). A stated principle, and it needs no monitor data. Test it on a real 48 GB Mac.
 3. **Make gitignored writes visible** ("The agent can write files git doesn't show"). This blocks "Make bypass the default". Its `node_modules` volume needs installs in the container, so it follows the allowlist.
-4. **Log controls** ("Feature flag to turn logging off", "Script to prune old logs"). Opting out is a must in the principles, and following the allowlist lets the switch cover the egress proxy's logs.
+4. **Log controls** ("Feature flag to turn prompt logging off", "Script to prune old logs"). Opting out is a must in the principles, and following the allowlist lets the switch cover the egress proxy's logs.
 5. **Tests and CI for the gateway** ("Tests and CI for the boundary"). Its hardening half, the body limit, landed 2026-11-08.
 6. **Make bypass the default.** The goal of Security principle 9. It follows priority 5 because nobody watches an unattended session.
 7. **`ltd` CLI.** After the egress proxy (decided 2026-11-05). Nothing is blocked on it, but the slot size is set in two places until it lands ("Server sizing").
@@ -91,7 +91,7 @@ The gateway's unit tests check that a refused request isn't forwarded or read, t
 llama-server's Anthropic support is a lossy conversion we don't control. Read in the source of build 12110 (commit `cd959bae9`, the one installed now) on 2026-11-09: `tools/server/README.md` gives the two Anthropic routes a few lines and makes "no strong claims of compatibility", so the code is the spec. `server_chat_convert_anthropic_to_oai` (`tools/server/server-chat.cpp`) turns each request into an OpenAI chat completions request, which then goes through the same parser as `/v1/chat/completions` (`oaicompat_chat_params_parse`, `tools/server/server-common.cpp`). With what Claude Code sends, it:
 
 - Keeps only the `text` blocks of `system`, joined with no separator. A prompt starting `x-anthropic-billing-header:` has its `cch=` stamp overwritten, so the prompt cache survives it.
-- Passes roles through unchecked, leaving them to the chat template. Qwen's templates answer a mid-conversation `system` message with `500`, which the first gateway rewrote.
+- Passes roles through unchecked, leaving them to the chat template. Qwen's templates answer a mid-conversation `system` message with `500`, which the gateway rewrites.
 - Drops `is_error` from tool results, so the model never sees it, and moves a message's tool results after its text (the open issue above).
 - Keeps a thinking block's text and drops its `signature`.
 - Ignores `cache_control`, `metadata` (copied to a field nothing reads), `tool_choice` `none` and the tool named by `tool_choice` `tool`. Unknown block types and top-level fields are dropped silently, so llama-server never refuses a change in what Claude Code sends: only the gateway's schemas can.
@@ -156,9 +156,9 @@ A fix newer than the 3-day delay needs an exclude. For Claude Code, list both `@
 
 Not scoped yet. It includes the TODO in `agent/claude-local.sh` to add back EnterPlanMode, ExitPlanMode and AskUserQuestion, whose descriptions are large.
 
-### Feature flag to turn logging off
+### Feature flag to turn prompt logging off
 
-`logs/gateway/` and `logs/llama-server/<run>/prompts/` hold, in plaintext, every file the agent read and everything the model wrote, and at `GATEWAY_LOG_LEVEL=trace` so does Docker's log of the gateway's container. That's the point while debugging the cache, but not every session is for debugging.
+`logs/llama-server/<run>/prompts/` holds, in plaintext, every file the agent read and everything the model wrote, and at `GATEWAY_LOG_LEVEL=trace` so do `logs/gateway/` and Docker's log of the gateway's container. That's the point while debugging the cache, but not every session is for debugging.
 
 The gateway's half is done: `GATEWAY_LOG_LEVEL` defaults to `info`, which logs each request's method, URL, status and timings with no headers or bodies. `debug` adds Claude Code's headers and counts, and `trace` whole requests. Responses aren't logged.
 

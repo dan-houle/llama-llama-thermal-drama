@@ -1,8 +1,5 @@
 import type { FastifyReply, FastifyRequest, HookHandlerDoneFunction } from 'fastify';
 
-/**
- * Trace log the full client request body
- */
 export function logClientRequestBody(
   request: FastifyRequest,
   _reply: FastifyReply,

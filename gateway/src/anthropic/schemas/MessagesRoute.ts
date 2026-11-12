@@ -1,7 +1,7 @@
 import type { ValidatedRequest } from '../../types/ValidatedRequest.ts';
 import { MessageBaseHeadersSchema } from './MessageBaseHeaders.ts';
 import { MessageCreateParamsSchema } from './MessageCreateParams.ts';
-import { MessageBaseQuerySchema } from './MessageCreateQuery.ts';
+import { MessageBaseQuerySchema } from './MessageBaseQuery.ts';
 
 export const MessagesRouteSchema = {
   headers: MessageBaseHeadersSchema,

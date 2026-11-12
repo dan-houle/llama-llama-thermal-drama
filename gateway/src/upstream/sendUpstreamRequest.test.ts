@@ -199,7 +199,7 @@ test('logs the request as aborted when the client leaves mid-response', async ()
   const upstream = fakeUpstreamResponse(200, { 'content-type': 'text/event-stream' });
   upstream.write('event: message_start\ndata: {}\n\n');
   respondWith(upstream);
-  // Fastify starts reading llama-server's response once it has the client's.
+  // Wait until Fastify is reading llama-server's response.
   const reading = once(upstream, 'resume');
   // inject rejects when the response is cut off.
   app.inject({ method: 'POST', url: '/forward' }).catch(() => {});

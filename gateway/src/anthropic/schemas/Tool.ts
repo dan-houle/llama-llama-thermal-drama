@@ -2,7 +2,7 @@ import { Type, type Static } from 'typebox';
 import { CacheControlEphemeralSchema } from './CacheControlEphemeral.ts';
 
 /**
- * @see: https://platform.claude.com/docs/en/api/typescript/messages#tool_union:tool
+ * @see https://platform.claude.com/docs/en/api/typescript/messages#tool_union:tool
  */
 export const ToolSchema = Type.Object(
   {
@@ -17,10 +17,8 @@ export const ToolSchema = Type.Object(
       maxLength: 128,
       pattern: '^[a-zA-Z0-9_-]{1,128}$',
     }),
-    allowed_callers: Type.Optional(
-      // The schema supports other server-side callers, but our local model backend doesn't.
-      Type.Array(Type.Literal('direct')),
-    ),
+    // The schema supports other server-side callers, but our local model backend doesn't.
+    allowed_callers: Type.Optional(Type.Array(Type.Literal('direct'))),
     cache_control: Type.Optional(CacheControlEphemeralSchema),
     defer_loading: Type.Optional(Type.Boolean()),
     description: Type.Optional(Type.String()),

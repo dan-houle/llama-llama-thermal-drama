@@ -16,7 +16,7 @@ const ToolReferenceBlockParamSchema = Type.Object(
 );
 
 /**
- * @see: https://platform.claude.com/docs/en/api/typescript/messages#content_block_param:tool_result_block_param
+ * @see https://platform.claude.com/docs/en/api/typescript/messages#content_block_param:tool_result_block_param
  */
 export const ToolResultBlockParamSchema = Type.Object(
   {

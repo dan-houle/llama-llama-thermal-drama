@@ -4,8 +4,7 @@ import type { FastifyReply, FastifyRequest, HookHandlerDoneFunction } from 'fast
 // issue about ltd-gateway.
 const knownHostnames = new Set(['localhost', '127.0.0.1', 'ltd-gateway']);
 
-// Register as an onRequest hook, so an unknown host gets the same 404 as an unknown path, before
-// its body is read.
+// Register as an onRequest hook, so an unknown host is refused before its body is read.
 export function rejectUnknownHosts(
   request: FastifyRequest,
   reply: FastifyReply,

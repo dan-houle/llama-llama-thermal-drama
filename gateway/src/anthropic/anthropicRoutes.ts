@@ -17,7 +17,7 @@ import { MessagesRouteSchema, type MessagesRequest } from './schemas/MessagesRou
 export const anthropicRoutes: FastifyPluginAsyncTypebox = async (app) => {
   app.setValidatorCompiler(TypeBoxValidatorCompiler);
   app.addHook('onRequest', rejectWithoutClientToken);
-  // log the body (at trace) with a preValidation hook for debugging validation errors.
+  // Before validation, so a body the schema refuses is logged too.
   app.addHook('preValidation', logClientRequestBody);
 
   app.post('/v1/messages', { schema: MessagesRouteSchema }, forwardMessages);

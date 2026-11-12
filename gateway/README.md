@@ -52,7 +52,7 @@ The agent holds a fixed placeholder, `ltd-sandbox-placeholder`, instead of `llam
 | A body up to `GATEWAY_MAX_BODY_MB`                                                            | `413`     | Fastify                                  |
 | Headers, query and body its route's schema accepts, including `anthropic-version: 2023-06-01` | `400`     | Fastify, with `src/anthropic/schemas/`   |
 
-The host and the token are checked from the headers alone, before the body is read, and an unknown host gets the same `404` as an unknown path. A body over the limit is refused from its `Content-Length`, or as it's read when it has none; over a real connection curl still gets the `413` rather than a reset (checked 2026-11-11 at 17 and 50 MB, and chunked). The schemas accept only what Claude Code sends: at most `?beta=true` as the query, and in the body, no field a schema doesn't name, except inside a tool's input schema. So a body can't carry `llama-server`'s own request fields, such as sampling settings or `chat_template_kwargs`.
+The host and the token are checked from the headers alone, before the body is read, and an unknown host gets the same `404` as an unknown path. A body over the limit is refused from its `Content-Length`, or as it's read when it has none; over a real connection curl still gets the `413` rather than a reset (checked 2026-11-11 at 17 and 50 MB, and chunked). The schemas accept only what Claude Code sends: at most `?beta=true` as the query, and in the body, no field a schema doesn't name, except inside tool inputs and their schemas. So a body can't carry `llama-server`'s own request fields, such as sampling settings or `chat_template_kwargs`.
 
 A request that passes goes to `llama-server` at the same path, without the query, re-encoded as JSON with only `authorization` (the real key), `content-type` and `content-length`: no client header goes upstream. The response comes back as it arrives, with `llama-server`'s status and only its `content-type` header. Its errors go to the client as they are, except a `401` or `403`, which means the gateway's key was refused and gets `502`, as does a failed connection. If the client leaves, the request to `llama-server` is dropped, so it stops reading a prompt nobody is waiting for. Stopping the gateway with SIGTERM or SIGINT ends open responses before it exits.
 
@@ -78,9 +78,9 @@ The gateway logs through Fastify's pino logger at `GATEWAY_LOG_LEVEL` and above,
 | `info`           | `request completed`                                  | `res.statusCode` and `responseTime`, in ms                                                 |
 | `info` or `warn` | `upstream request completed`, `aborted` or `errored` | `upstreamStatus`, `upstreamFirstByteTime` and `upstreamResponseTime`, in ms                |
 
-So `info`, the default, keeps each request's method, URL, status and timings, with no headers or bodies. `debug` adds Claude Code's headers, among them its request class (`x-claude-code-request-class`: `main`, `subagent`, `compaction`, `auxiliary` and so on), and `trace` adds whole request bodies, your code and prompts included. Responses aren't logged at any level. An upstream request is a warning when it failed or got an error status. Fastify logs a refused request's error at `info`, naming the fields that failed but never their values, a `5xx` at `error`, and an unknown host or path as `Route POST:<url> not found`. A client that leaves mid-response, as Claude Code does when interrupted, logs Fastify's `stream closed prematurely` and `upstream request aborted`, both at `info`, and `llama-server` stops generating. The gateway's own lines are `Server listening at <address>`, once per network interface when the host is `0.0.0.0`, and `stopping`, with the signal, all at `info`. An invalid configuration stops it before the logger exists, with the error on stderr.
+So `info`, the default, keeps each request's method, URL, status and timings, with no headers or bodies. `debug` adds Claude Code's headers, among them its request class (`x-claude-code-request-class`: `main`, `subagent`, `compaction`, `auxiliary` and so on), and `trace` adds whole request bodies, your code and prompts included. Responses aren't logged at any level. An upstream request is a warning when it failed or got an error status. Fastify logs a refused request's error at `info`, naming the fields that failed but never their values, a `5xx` at `error`, and an unknown host or path as `Route POST:<url> not found`. A client that leaves mid-response, as Claude Code does when interrupted, logs Fastify's `stream closed prematurely` and `upstream request aborted`, both at `info`, and `llama-server` stops generating. Outside requests, it logs `Server listening at <address>`, once per network interface when the host is `0.0.0.0`, and `stopping`, with the signal, both at `info`. An invalid configuration stops it before the logger exists, with the error on stderr.
 
-Each line of the file is pino's JSON: `level` as a number (`10` trace, `20` debug, `30` info, `40` warn, `50` error, `60` fatal), `time`, `msg` and `reqId`, then the line's fields. Under compose, Docker's own logs keep the console's copy, request bodies included.
+Each line of the file is pino's JSON: `level` as a number (`10` trace, `20` debug, `30` info, `40` warn, `50` error, `60` fatal), `time`, `reqId`, the line's fields, then `msg`. Under compose, Docker's own logs keep the console's copy, request bodies included.
 
 pino redacts `authorization` and `x-api-key` at the top of a line and under `headers` and `req.headers`, and `UPSTREAM_API_KEY` at the top and under `config`. That's a safety net: the gateway logs no credential itself, and only those exact paths are caught. Everything else is logged as sent, including your code and prompts at `trace`, which is why `logs/` is gitignored.
 
@@ -166,19 +166,3 @@ tokens() { curl -s -o /dev/null -w '%{http_code}\n' localhost:9930/anthropic/v1/
    docker exec ltd-gateway sh -c 'touch /probe; grep CapEff /proc/self/status'
    lsof -nP -iTCP:9930 -sTCP:LISTEN
    ```
-
-## Changes from the first gateway
-
-Until 2026-11-11, `gateway/` was a Node server without a framework, logging through LogTape. Its replacement differs in ways accepted in review:
-
-- Routes are under `/anthropic`, so `ANTHROPIC_BASE_URL` ends in `/anthropic`, and the default port is `9930`.
-- An unknown `Host` gets `404`, as an unknown path does, rather than `403`.
-- The token is accepted only as `Authorization: Bearer`, not `x-api-key`, and defaults to the placeholder rather than being required.
-- Headers, query and body are checked against schemas, and refused with `400`.
-- The body is always re-encoded as JSON, even when nothing was rewritten.
-- Only `authorization`, `content-type` and `content-length` go upstream, and only `content-type` comes back.
-- `llama-server`'s `401` or `403` gets `502`, and error bodies are Fastify's own.
-- The key comes from `UPSTREAM_API_KEY` rather than a file.
-- Log levels are pino's, so `warn` rather than `warning`, and request bodies are logged at `trace` rather than `debug`.
-- Only listed request headers are logged, and no response headers, bodies or returned byte counts. Claude Code's request class is on the `debug` line, not the default `info` one.
-- There's no log rotation or startup summary, and a configuration error reports only the first problem.
