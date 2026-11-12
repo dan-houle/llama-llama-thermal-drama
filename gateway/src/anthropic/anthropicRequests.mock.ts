@@ -79,10 +79,16 @@ export const minimalRequest = {
   messages: [{ role: 'user', content: 'Hello' }],
 };
 
-// A block the gateway leaves out.
-export const image = {
-  type: 'image',
-  source: { type: 'base64', media_type: 'image/png', data: 'aGk=' },
+// Headers the gateway reads or logs, and two it doesn't, without the token and version.
+export const claudeCodeHeaders = {
+  'anthropic-beta': 'claude-code-20250219',
+  'user-agent': 'claude-cli/2.1.316 (external, cli)',
+  'x-app': 'cli',
+  'x-claude-code-session-id': 'session-1',
+  'x-claude-code-prompt-id': 'prompt-1',
+  'x-claude-code-request-class': 'main',
+  'x-stainless-os': 'Linux',
+  'x-stainless-retry-count': '0',
 };
 
 export function withMessage(base: object, message: object): object {

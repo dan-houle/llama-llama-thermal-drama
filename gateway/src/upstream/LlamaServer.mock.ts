@@ -15,11 +15,15 @@ type ReceivedRequest = {
   body: string;
 };
 
+type Mode =
+  'echo' | 'fail' | 'unauthorized' | 'forbidden' | 'hold' | 'drop' | 'headersOnly' | 'silent';
+
 /**
  * A stand-in llama-server on a free port. In each mode it reads the whole request first, then:
  * - echo: answers 200 with the request's body, and a CORS header that lets any web page read it.
  * - fail: answers 500 with a JSON error.
  * - unauthorized: answers 401, as when the key is wrong.
+ * - forbidden: answers 403, the other status that means the key was refused.
  * - hold: starts an event stream, sends one event and never ends it.
  * - drop: starts an event stream, sends one event and cuts the connection.
  * - headersOnly: sends an event stream's headers and nothing more, as llama-server does for a
@@ -30,7 +34,7 @@ type ReceivedRequest = {
  * before its response ended.
  */
 export class LlamaServer {
-  mode: 'echo' | 'fail' | 'unauthorized' | 'hold' | 'drop' | 'headersOnly' | 'silent' = 'echo';
+  mode: Mode = 'echo';
   readonly requests: ReceivedRequest[] = [];
   readonly events = new EventEmitter();
   private readonly server: Server;
@@ -82,6 +86,9 @@ export class LlamaServer {
       response.end('{"error":{"message":"llama failed"}}');
     } else if (this.mode === 'unauthorized') {
       response.writeHead(401, { 'content-type': 'application/json' });
+      response.end('{"error":{"message":"Invalid API Key"}}');
+    } else if (this.mode === 'forbidden') {
+      response.writeHead(403, { 'content-type': 'application/json' });
       response.end('{"error":{"message":"Invalid API Key"}}');
     } else if (this.mode === 'headersOnly') {
       response.writeHead(200, { 'content-type': 'text/event-stream' });

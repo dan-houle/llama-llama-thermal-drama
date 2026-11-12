@@ -4,6 +4,7 @@ import Fastify, { type FastifyInstance, type LightMyRequestResponse } from 'fast
 import { defaults } from '../config/defaults.ts';
 import { LlamaServer } from '../upstream/LlamaServer.mock.ts';
 import {
+  claudeCodeHeaders,
   countTokensRequest,
   countToolsRequest,
   messagesRequest,
@@ -17,8 +18,7 @@ const llama = new LlamaServer();
 before(() => llama.start());
 after(() => llama.stop());
 
-// The routes alone on a bare app, without buildApp's prefix, host check or error handler, fresh for
-// each test.
+// The routes alone on a bare app, without buildApp's prefix or host check, fresh for each test.
 let app: FastifyInstance;
 // Everything the app logs, parsed.
 const logLines: Record<string, unknown>[] = [];
@@ -114,7 +114,7 @@ test('rewrites a system message on count_tokens too', async () => {
   );
 });
 
-test('forwards system messages unchanged when the rewrite is off', async () => {
+test('forwards system messages unchanged when the rewrite is off, and counts none as rewritten', async () => {
   await app.close();
   app = buildRoutesApp(false);
   await assertAccepted('/v1/messages?beta=true', messagesRequest);
@@ -122,6 +122,11 @@ test('forwards system messages unchanged when the rewrite is off', async () => {
     '/v1/messages/count_tokens',
     withMessage(countTokensRequest, { role: 'system', content: 'Hi' }),
   );
+  assert.deepEqual(
+    loggedWith('upstream request').map((line) => line['rewrittenMessages']),
+    [0, 0],
+  );
+  assert.deepEqual(loggedWith('upstream request body'), []);
 });
 
 test("forwards count_tokens requests shaped like Claude Code's unchanged", async () => {
@@ -148,23 +153,12 @@ test('refuses a header, query or body its schema refuses, and forwards none of t
   assert.equal(llama.requests.length, 0);
 });
 
-test("accepts headers in any case, converts the retry count, and ignores headers it doesn't read", async () => {
+test('accepts the headers Claude Code sends, on both routes', async () => {
   for (const [url, payload] of [
     ['/v1/messages', minimalRequest],
     ['/v1/messages/count_tokens', countTokensRequest],
   ] as const) {
-    const response = await app.inject({
-      method: 'POST',
-      url,
-      headers: {
-        ...auth,
-        'Anthropic-Version': '2023-06-01',
-        'x-stainless-retry-count': '0',
-        'x-stainless-os': 'Linux',
-        'x-app': 'cli',
-      },
-      payload,
-    });
+    const response = await post(url, payload, claudeCodeHeaders);
     assert.equal(response.statusCode, 200, `${url} ${response.body}`);
   }
 });
@@ -258,15 +252,4 @@ test('logs each upstream request at debug with counts and no body, on both route
       'time',
     ]);
   }
-});
-
-test('counts no rewritten messages when the rewrite is off', async () => {
-  await app.close();
-  app = buildRoutesApp(false);
-  await post('/v1/messages', messagesRequest);
-  assert.deepEqual(
-    loggedWith('upstream request').map((line) => line['rewrittenMessages']),
-    [0],
-  );
-  assert.deepEqual(loggedWith('upstream request body'), []);
 });

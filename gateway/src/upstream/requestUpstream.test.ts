@@ -4,7 +4,6 @@ import { once } from 'node:events';
 import { setTimeout } from 'node:timers/promises';
 import { createServer, type IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { buildUpstreamRequestOptions } from './buildUpstreamRequestOptions.ts';
 import { LlamaServer } from './LlamaServer.mock.ts';
 import { requestUpstream } from './requestUpstream.ts';
 import type { UpstreamRequestOptions } from './types/UpstreamRequestOptions.ts';
@@ -30,15 +29,21 @@ beforeEach(() => {
   llama.requests.length = 0;
 });
 
-function optionsFor(port: number, body: unknown): UpstreamRequestOptions {
-  return buildUpstreamRequestOptions({
+// A request as buildUpstreamRequestOptions builds one.
+function optionsFor(port: number): UpstreamRequestOptions {
+  const body = '{"model":"qwen3.6","max_tokens":1}';
+  return {
     host: '127.0.0.1',
     port,
-    key: 'llama-key',
     method: 'POST',
     path: '/v1/messages',
+    headers: {
+      authorization: 'Bearer llama-key',
+      'content-type': 'application/json',
+      'content-length': String(Buffer.byteLength(body)),
+    },
     body,
-  });
+  };
 }
 
 async function readBody(response: IncomingMessage): Promise<string> {
@@ -48,7 +53,7 @@ async function readBody(response: IncomingMessage): Promise<string> {
 }
 
 test('sends llama-server exactly the request it was given, and resolves with its response', async () => {
-  const options = optionsFor(llama.port, { model: 'qwen3.6', max_tokens: 1 });
+  const options = optionsFor(llama.port);
   const response = await requestUpstream(options, new AbortController().signal);
   assert.equal(response.statusCode, 200);
   assert.equal(await readBody(response), options.body);
@@ -67,7 +72,7 @@ test('sends llama-server exactly the request it was given, and resolves with its
 });
 
 test("rejects when llama-server can't be reached", async () => {
-  await assert.rejects(requestUpstream(optionsFor(closedPort, {}), new AbortController().signal), {
+  await assert.rejects(requestUpstream(optionsFor(closedPort), new AbortController().signal), {
     code: 'ECONNREFUSED',
   });
 });
@@ -79,7 +84,7 @@ test(
     llama.mode = 'headersOnly';
     const abortController = new AbortController();
     const received = once(llama.events, 'request');
-    const pending = requestUpstream(optionsFor(llama.port, {}), abortController.signal);
+    const pending = requestUpstream(optionsFor(llama.port), abortController.signal);
     await received;
     // Time for llama-server's headers to arrive.
     const first = await Promise.race([pending.then(() => 'resolved'), setTimeout(50, 'waiting')]);
@@ -99,7 +104,7 @@ test(
     llama.mode = 'silent';
     const abortController = new AbortController();
     const received = once(llama.events, 'request');
-    const pending = requestUpstream(optionsFor(llama.port, {}), abortController.signal);
+    const pending = requestUpstream(optionsFor(llama.port), abortController.signal);
     await received;
 
     const closedEarly = once(llama.events, 'closedEarly');
@@ -115,7 +120,7 @@ test(
   async () => {
     llama.mode = 'hold';
     const abortController = new AbortController();
-    const response = await requestUpstream(optionsFor(llama.port, {}), abortController.signal);
+    const response = await requestUpstream(optionsFor(llama.port), abortController.signal);
     assert.equal(response.headers['content-type'], 'text/event-stream');
 
     const closedEarly = once(llama.events, 'closedEarly');

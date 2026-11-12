@@ -5,7 +5,6 @@ import { setTimeout } from 'node:timers/promises';
 import { createServer, request, type ClientRequest, type IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import Fastify, { type FastifyInstance } from 'fastify';
-import { buildUpstreamRequestOptions } from './buildUpstreamRequestOptions.ts';
 import { LlamaServer } from './LlamaServer.mock.ts';
 import { sendUpstreamRequest } from './sendUpstreamRequest.ts';
 import type { UpstreamRequestOptions } from './types/UpstreamRequestOptions.ts';
@@ -32,12 +31,8 @@ before(async () => {
       stream: { write: (line: string) => logLines.push(JSON.parse(line)) },
     },
   });
-  app.post('/forward', (clientRequest, reply) =>
-    sendUpstreamRequest(reply, optionsFor(llama.port, clientRequest.body)),
-  );
-  app.post('/unreachable', (clientRequest, reply) =>
-    sendUpstreamRequest(reply, optionsFor(closedPort, clientRequest.body)),
-  );
+  app.post('/forward', (_request, reply) => sendUpstreamRequest(reply, optionsFor(llama.port)));
+  app.post('/unreachable', (_request, reply) => sendUpstreamRequest(reply, optionsFor(closedPort)));
   await app.listen({ port: 0, host: '127.0.0.1' });
   appPort = (app.server.address() as AddressInfo).port;
 });
@@ -53,15 +48,22 @@ beforeEach(() => {
   logLines.length = 0;
 });
 
-function optionsFor(port: number, body: unknown): UpstreamRequestOptions {
-  return buildUpstreamRequestOptions({
+const upstreamBody = '{"model":"qwen3.6","max_tokens":1}';
+
+// A request as buildUpstreamRequestOptions builds one.
+function optionsFor(port: number): UpstreamRequestOptions {
+  return {
     host: '127.0.0.1',
     port,
-    key: 'llama-key',
     method: 'POST',
     path: '/v1/messages',
-    body,
-  });
+    headers: {
+      authorization: 'Bearer llama-key',
+      'content-type': 'application/json',
+      'content-length': String(Buffer.byteLength(upstreamBody)),
+    },
+    body: upstreamBody,
+  };
 }
 
 // A request from a client that can leave at any point.
@@ -92,12 +94,13 @@ async function loggedEventually(msg: string): Promise<Record<string, unknown> | 
   return undefined;
 }
 
-test("returns llama-server's response as it is, and logs it as completed with its status and times", async () => {
-  const body = { model: 'qwen3.6', max_tokens: 1 };
-  const response = await app.inject({ method: 'POST', url: '/forward', payload: body });
+test("returns llama-server's response with only its content-type header, and logs it as completed with its status and times", async () => {
+  const response = await app.inject({ method: 'POST', url: '/forward', payload: {} });
   assert.equal(response.statusCode, 200);
   assert.equal(response.headers['content-type'], 'application/json');
-  assert.deepEqual(response.json(), body);
+  // llama-server sent one, which would let any web page read the response.
+  assert.equal(response.headers['access-control-allow-origin'], undefined);
+  assert.equal(response.body, upstreamBody);
 
   const completed = await loggedEventually('upstream request completed');
   assert.equal(completed?.['upstreamStatus'], 200);
@@ -122,14 +125,20 @@ test("passes llama-server's error status and body through, and logs only the sta
 });
 
 test("answers 502 when llama-server refuses the gateway's key, without its body", async () => {
-  llama.mode = 'unauthorized';
-  const response = await app.inject({ method: 'POST', url: '/forward', payload: {} });
-  assert.equal(response.statusCode, 502);
-  assert.equal(response.json().message, "upstream refused the gateway's key with 401");
-  assert.doesNotMatch(response.body, /Invalid API Key/);
-  const completed = loggedWith('upstream request completed');
-  assert.equal(completed?.['upstreamStatus'], 401);
-  assert.equal(completed?.['level'], 'warn');
+  for (const [mode, status] of [
+    ['unauthorized', 401],
+    ['forbidden', 403],
+  ] as const) {
+    llama.mode = mode;
+    logLines.length = 0;
+    const response = await app.inject({ method: 'POST', url: '/forward', payload: {} });
+    assert.equal(response.statusCode, 502, mode);
+    assert.equal(response.json().message, `upstream refused the gateway's key with ${status}`);
+    assert.doesNotMatch(response.body, /Invalid API Key/);
+    const completed = loggedWith('upstream request completed');
+    assert.equal(completed?.['upstreamStatus'], status);
+    assert.equal(completed?.['level'], 'warn');
+  }
 });
 
 test("answers 502 when llama-server can't be reached, and logs the upstream request as errored", async () => {

@@ -48,18 +48,20 @@ test('keeps each entry in place, after assistant and tool-result turns', () => {
   assert.deepEqual(rewritten.slice(0, 3), messages.slice(0, 3));
 });
 
-test('does not wrap a reminder twice', () => {
-  const already = '<system-reminder>\nnote\n</system-reminder>';
-  assert.deepEqual(rewriteAnthropicSystemMessages([{ role: 'system', content: already }]), [
-    { role: 'user', content: already },
-  ]);
-  const blocks = [
-    { type: 'text', text: '<system-reminder>\nnote' },
-    { type: 'text', text: '\n</system-reminder>' },
-  ] as const;
-  assert.deepEqual(rewriteAnthropicSystemMessages([{ role: 'system', content: [...blocks] }]), [
-    { role: 'user', content: blocks },
-  ]);
+test('does not wrap a reminder twice, even after leading whitespace', () => {
+  for (const before of ['', '\n']) {
+    const already = `${before}<system-reminder>\nnote\n</system-reminder>`;
+    assert.deepEqual(rewriteAnthropicSystemMessages([{ role: 'system', content: already }]), [
+      { role: 'user', content: already },
+    ]);
+    const blocks = [
+      { type: 'text', text: `${before}<system-reminder>\nnote` },
+      { type: 'text', text: '\n</system-reminder>' },
+    ] as const;
+    assert.deepEqual(rewriteAnthropicSystemMessages([{ role: 'system', content: [...blocks] }]), [
+      { role: 'user', content: blocks },
+    ]);
+  }
 });
 
 test('wraps block content without dropping any block', () => {
