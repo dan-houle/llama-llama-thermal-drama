@@ -9,6 +9,6 @@
     "lint": "pnpm -r --if-present lint",
     "format": "pnpm -r --if-present format",
     "format:check": "pnpm -r --if-present format:check",
-    "check-all": "pnpm format && pnpm check && pnpm lint && pnpm test"
+    "check-all": "pnpm -r --if-present check-all"
   }
 }

@@ -102,6 +102,7 @@ pnpm test
 pnpm lint
 pnpm format         # or pnpm format:check
 pnpm build          # compiles to dist/, as the image does
+pnpm check-all      # format:check, check, lint, and test in sequence
 ```
 
 `pnpm --filter ltd-gateway start` runs it without Docker, on `127.0.0.1:9930`, reading the same `gateway/.env`. That's the container's port too, so to run both, move this one from the shell, which wins over the file here: `GATEWAY_PORT=9929 pnpm --filter ltd-gateway start`. The scripts in `requests/` send it requests shaped like Claude Code's, on another port if given one. To run Claude Code through it, set `ANTHROPIC_BASE_URL=http://localhost:9930/anthropic`, with the port it's on, and `ANTHROPIC_AUTH_TOKEN=ltd-sandbox-placeholder`.
