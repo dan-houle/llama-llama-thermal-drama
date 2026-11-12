@@ -13,18 +13,18 @@
     "check-all": "pnpm format && pnpm check && pnpm lint && pnpm test"
   },
   "devDependencies": {
-    "@eslint/js": "^10.0.1",
-    "@tsconfig/strictest": "^2.0.8",
-    "@types/node": "^24.19.2",
-    "eslint": "^10.14.0",
-    "prettier": "^3.9.10",
+    "@eslint/js": "~10.0.1",
+    "@tsconfig/strictest": "~2.0.8",
+    "@types/node": "~24.19.2",
+    "eslint": "~10.14.0",
+    "prettier": "~3.9.10",
     "typescript": "~6.0.3",
-    "typescript-eslint": "^8.72.1"
+    "typescript-eslint": "~8.72.1"
   },
   "dependencies": {
-    "@fastify/type-provider-typebox": "^6.3.0",
-    "fastify": "^5.12.8",
-    "pino": "^10.4.0",
-    "typebox": "^1.4.6"
+    "@fastify/type-provider-typebox": "~6.3.0",
+    "fastify": "~5.12.8",
+    "pino": "~10.4.0",
+    "typebox": "~1.4.6"
   }
 }

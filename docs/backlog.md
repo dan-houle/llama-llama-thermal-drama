@@ -46,6 +46,10 @@ Found in review 2026-11-08, untested. The Host check (`gateway/src/guards/reject
 
 `/context` and other slash commands are recorded in the next user message with their ANSI escape codes, which wastes tokens. Small; strip the codes only if it turns out to matter.
 
+### qwen3.8-flash sometimes calls Edit with an empty path
+
+Seen 2026-11-12 with Claude Code 2.1.319 and qwen3.8-flash: 2 of the 5 Edit calls it has made in sandbox sessions had `"file_path": ""`, though its thinking had just named the file. None of its 88 Read and Write calls did, and qwen3.6 hasn't called Edit in a sandbox session yet. Claude Code doesn't reject an empty path. It resolves it to the working directory and fails with `EISDIR: illegal operation on a directory, read`, so neither the call nor the error shows a path. Both times the model retried with the full path within 25 s and the edit went through, so it costs a turn rather than blocking. The gateway passes the response through unchanged, so the empty string came from llama-server. The run's logs can't tell whether the model wrote it or llama-server's tool-call parser lost the value: the prompt logs show the call as Claude Code sent it back, and logging responses in the gateway ("Log responses at `trace`") would show only the parser's output. Next step: reproduce with `CACHE_DEBUG=1 model/serve.sh`. The KV cache holds the call as the model generated it, so the `old:` lines for the request after a failure show whether the model wrote a path. If it did, the parser lost it, so report it to llama.cpp.
+
 ### A conversation wasn't restored from RAM after a second session
 
 Seen 2026-11-06 with qwen3.8 and one slot. A second session took the slot, and when the first came back with a 14.4k-token prompt, the server reused 5,033 tokens and processed the other 9,366 (18.8 s). The prompt extended the earlier one byte for byte, and checkpoints sit at the end of each prompt, so this looks like a missed restore rather than a rollback. The same pattern restored in 78 ms in a synthetic test. Across 324 real requests, 1 of the 3 displaced prompts of 8k or more was restored. A miss at 98k would cost about 4 minutes. Low priority while one session at a time is the expected use. Next step: reproduce with `CACHE_DEBUG=1 model/serve.sh -lv 5`.
@@ -62,7 +66,7 @@ A disposable config dir with per-project history closed more of this and was tes
 
 ### The agent can write files git doesn't show
 
-Security principles 6 and 7 require anything the agent writes to be reviewable in a git diff, and reviewed before it can alter the agent's permissions or run on the host. That includes generated and gitignored files (decided 2026-11-05), but the agent can write gitignored paths such as `node_modules`, `dist` and `.env` (`agent/README.md`, "What the sandbox doesn't cover"). In this repo, that includes a `.env` or `compose.override.yaml` beside `compose.yaml`, which `docker compose up` loads; adding `!/.env` to `.gitignore` would make it visible. It also includes `gateway/.env`, which `pnpm start` and `docker compose up` load on the Mac (chosen 2026-11-09, to fix later).
+Security principles 6 and 7 require anything the agent writes to be reviewable in a git diff, and reviewed before it can alter the agent's permissions or run on the host. That includes generated and gitignored files (decided 2026-11-05), but the agent can write gitignored paths such as `node_modules`, `dist` and `.env` (`agent/README.md`, "What the sandbox doesn't cover"). In this repo, that includes a `.env` or `compose.override.yaml` beside `compose.yaml`, which `docker compose up` loads; adding `!/.env` to `.gitignore` would make it visible. It also includes `gateway/.env`, which `pnpm start` and `docker compose up` load on the Mac (chosen 2026-11-09, to fix later). Verified 2026-11-12 inside a session this repo started: `gateway/.env` sits in the read-write workdir mount, so a session started here can also read the `UPSTREAM_API_KEY` it holds, not just replace it. `sandbox.sh`'s `--env-file /dev/null` covers only a `.env` at the repo root, and a session here can rewrite `compose.yaml` itself, so no way of delivering the key closes the write path while this repo is the workdir ("Keep llama-server's key out of the agent's read reach").
 
 Installs have to write `node_modules` somewhere, so how to meet the rule is open. Untested options:
 
@@ -82,9 +86,31 @@ The principles say to trust the sandbox rather than approve every tool call. The
 
 An alternative to the shared dir, as in Claude Code's dev container. Each project's config would stay off the Mac and out of other sessions' reach, and `~/.claude-sandbox` could leave Docker Desktop's file sharing. To work out: reading transcripts from the Mac, getting preferences and the `CLAUDE.md` copy in, and a prune deleting the volumes.
 
+### Keep llama-server's key out of the agent's read reach
+
+Since the Fastify gateway, `llama-server`'s key lives in `gateway/.env`, which is in the repo, so a session started in this repo can read it: `gateway/.env` sits in the read-write workdir mount, and the only read-only overlays are `.git`, `.vscode`, `pnpm-workspace.yaml` and `.claude` (verified 2026-11-12 from inside such a session). `agent/README.md` already accepts that everything in a mounted directory is readable, and the key's job is stopping web pages, not local processes; a session started here already gets model access through the placeholder, so what leaks is the key itself, which any process on the Mac could read anyway.
+
+**Proposed:** point compose's `env_file` at a key file in `~/.config/ltd/` (`${HOME}` interpolates the same way it does for the `agent` service's config-dir volume, and only the gateway container receives the contents, so it adds no Docker Desktop sharing). Keep `gateway/.env` for the non-secret gateway settings.
+
+**Costs:** it doesn't close everything. A session started in this repo can still edit `compose.yaml` to mount the new location for the next start, which is the "Files the Mac runs" rule in `agent/README.md` (review the diff before the next launch), not a placement fix. Two options that don't fully help: a read-only overlay for `gateway/.env` in `sandbox.sh`'s `project_read_only` list blocks replacing it but not reading it, and the volume/copy options under "The agent can write files git doesn't show" are the general `.env` answer across all projects and decide the write side.
+
+**Next step:** switch the `env_file` path in `compose.yaml`, update Setup and `gateway/.env.example`, and check `docker compose config` shows no key in the repo before a launch.
+
 ### Tests and CI for the boundary
 
 The gateway's unit tests check that a refused request isn't forwarded or read, that a body over the limit gets `413`, and that the key goes to `llama-server` but never into the log. Nothing checked in covers the compose network, and there's no CI, so `pnpm check` and `pnpm test` only run by hand. Next step: CI for those commands. The network checks need Docker, so they stay in Verify for now.
+
+### Don't echo the upstream address when a connection fails
+
+Found in review 2026-11-12. A refused connection to `llama-server` answers `502` with `{"message":"connect ECONNREFUSED 127.0.0.1:9931"}`: `sendUpstreamRequest` rethrows the raw error, so the client gets the internal host and port. It's the only response body that isn't `llama-server`'s own, and today's only client is the local agent, so it's cleanup rather than a hole.
+
+**Proposed:** answer a fixed body for connection errors — `reply.code(502).type('application/json').send({error:{type:'gateway_error',message:'upstream request failed'}})` — and carry the real reason in the `upstream request errored` warn line by logging `error.message` with it. Update the "answers 502 when the request fails, and logs it as errored" test to assert the fixed body and the logged reason, and say so in `gateway/README.md`'s Access control sentence about errors passing through.
+
+### Count only the messages the rewrite changed
+
+Found in review 2026-11-12. `anthropicRoutes.ts` logs `rewrittenMessages` as the count of `system` messages, not of changed ones: a reminder already wrapped in `<system-reminder>` tags is left byte-identical by `rewriteAnthropicSystemMessages`, yet counts as rewritten, and at `trace` the body is then logged again as `upstream request body` even though it equals `clientRequestBody`.
+
+**Proposed:** have `rewriteAnthropicSystemMessages` return `{ messages, rewrittenIndexes }`, as the first gateway's rewrite did, and count a message only when its content changes: string content whose `trimStart()` doesn't already start with the open tag, or block content whose first block's text doesn't. Use the indexes for the `rewrittenMessages` field and to gate the trace line. Tests: `rewriteAnthropicSystemMessages.test.ts` asserts the indexes for the mixed changed/already-wrapped cases, and `anthropicRoutes.test.ts` checks that a request whose only system message is already wrapped logs `rewrittenMessages: 0` and no `upstream request body` line.
 
 ### Map Claude Code's requests to OpenAI chat completions in the gateway
 
