@@ -5,8 +5,7 @@
 # Build stage, so pnpm stays out of the final image. Installs Claude Code at
 # the version and hashes in pnpm-lock.yaml: the frozen install fails on any
 # mismatch, which deploy alone doesn't check. Keep pnpm's version in step with
-# packageManager in the root package.json. No audit: it sends the dependency
-# list to the registry.
+# mise.toml. No audit: it sends the dependency list to the registry.
 FROM node:24-trixie-slim AS claude-code
 RUN npm install --global --no-audit --no-fund pnpm@12.18.0
 WORKDIR /build

@@ -54,8 +54,8 @@ Project edits don't ask, so nothing shows you writes to files the Mac runs as th
 ### Updates
 
 - **Claude Code:** from the repo root, run `pnpm --filter ltd-agent add --save-exact --lockfile-only @anthropic-ai/claude-code@<version>`, review the release notes and lockfile diff, then launch. Its own updater is off.
-- **pnpm:** change the version in the root `package.json` and `Dockerfile` together.
-- **Base image:** each launch checks Docker Hub for a newer `node:24-trixie-slim`, which carries Node 24 and Debian security fixes, and rebuilds if there is one. So launching needs Docker Hub, and anonymous pulls are rate-limited. For a new Node major version, change the `FROM` lines in `agent/Dockerfile` and `gateway/Dockerfile`, and `devEngines.runtime` in the root `package.json`.
+- **pnpm:** change the version in the root `mise.toml`, `agent/Dockerfile` and `gateway/Dockerfile` together.
+- **Base image:** each launch checks Docker Hub for a newer `node:24-trixie-slim`, which carries Node 24 and Debian security fixes, and rebuilds if there is one. So launching needs Docker Hub, and anonymous pulls are rate-limited. For a new Node major version, change the `FROM` lines in `agent/Dockerfile` and `gateway/Dockerfile`, and `node` in the root `mise.toml`.
 
 ## Settings
 

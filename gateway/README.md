@@ -92,9 +92,10 @@ The conventions are in [`docs/typescript.md`](../docs/typescript.md). The routes
 
 ## Development
 
-From the repo root, with [pnpm](https://pnpm.io/installation) installed:
+From the repo root, with [mise](https://mise.jdx.dev) installed for the Node and pnpm versions in `mise.toml`:
 
 ```sh
+mise install
 pnpm install --filter '!ltd-agent'
 pnpm check          # type check
 pnpm test

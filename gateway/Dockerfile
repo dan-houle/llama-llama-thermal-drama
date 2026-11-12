@@ -2,9 +2,9 @@
 # root for the lockfile; Dockerfile.dockerignore keeps the tests out.
 
 # Build stage: pnpm and the build tools stay out of the final image. Keep
-# pnpm's version in step with packageManager in the root package.json. The
-# store is a build cache, so a reinstall downloads only new packages. No
-# audit: it sends the dependency list to the registry.
+# pnpm's version in step with mise.toml. The store is a build cache, so a
+# reinstall downloads only new packages. No audit: it sends the dependency
+# list to the registry.
 FROM node:24-trixie-slim AS build
 RUN npm install --global --no-audit --no-fund pnpm@12.18.0
 WORKDIR /build
