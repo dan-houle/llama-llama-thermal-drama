@@ -5,7 +5,7 @@ import { ToolUseBlockParamSchema } from './ToolUseBlockParam.ts';
 import { ToolResultBlockParamSchema } from './ToolResultBlockParam.ts';
 
 /**
- * @see: https://platform.claude.com/docs/en/api/typescript/messages#content_block_param
+ * @see https://platform.claude.com/docs/en/api/typescript/messages#content_block_param
  *
  * These other content blocks are also supported but aren't sent by Claude Code with our current
  * configs, and llama-server wouldn't know what to do with them:

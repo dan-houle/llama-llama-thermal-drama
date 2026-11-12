@@ -164,6 +164,14 @@ The gateway's half is done: `GATEWAY_LOG_LEVEL` defaults to `info`, which logs e
 
 **Proposed:** `LOG_PROMPTS=0 model/serve.sh` to leave out `--log-prompts-dir`. `server.log` stays, since at the default level it holds timings and slot choices rather than text. Today's behavior stays the default. The Verify section in `model/README.md` depends on the prompt logs, so it must say so.
 
+### Log responses at `trace`
+
+Neither the gateway nor llama-server logs what the model sent back. On 2026-11-12, with qwen3.8-flash and a 131072-token slot, Claude Code failed a compaction with `Prompt is too long · automatic compaction failed: summarization produced empty response`. The summary request got `200` and 149 output tokens, but no summary text. The likely cause is that the model called a tool despite the instruction not to, since earlier turns that called Read took 111–149 tokens, but without the response that stays a guess.
+
+**Proposed:** at `GATEWAY_LOG_LEVEL=trace`, log each response body whole, beside the request body. Streamed replies are logged raw, as llama-server sent them, with one event per token, rather than rebuilt into the final message. That way the log is exactly what the client got, and the gateway still doesn't parse responses. `sendUpstreamRequest` sends the client a pass-through stream that keeps a copy of each chunk, and logs the text once when the response closes. It doesn't add a `data` listener to the response itself, which would start it flowing before Fastify pipes it and could drop chunks meant for the client. Other levels are unchanged. Add a `jq` command to `gateway/README.md` that joins a logged stream into the final message.
+
+**Costs:** an estimated 100+ bytes per generated token, so a 2k-token reply would take a few hundred KB, about as much as one request body late in a session. It adds to "Gateway logs grow with the square of session length" and to what "Feature flag to turn prompt logging off" covers.
+
 ### Server sizing: slots, context length and quantization
 
 `serve.sh` hard-codes the baseline set on 2026-11-06: Q4_K_M weights, one slot of 131072 tokens and an 8 GiB RAM cache. It was sized for 128 GB before that, with two slots of 262144 tokens and Q8_0 weights. On a 48 GB Mac, either Qwen model fits at Q4_K_M with one 128k slot or two 64k slots: qwen3.6 is 20.4 GB plus 2.5 GiB of KV, qwen3.8 is 19.0 GB plus 8 GiB. The default model moved from qwen3.8 to qwen3.6 on 2026-11-07, after a 48 GB M4 Max ran it 3–7 times faster at prefill and about 4 times faster at generation (`model/README.md`, "Speed by chip").

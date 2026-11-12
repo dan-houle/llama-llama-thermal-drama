@@ -38,7 +38,7 @@ async function forwardCountTokens(
   return await forwardToUpstream(request, reply, '/v1/messages/count_tokens');
 }
 
-/*
+/**
  * Both of the messages routes require the same system messages rewrite and request options, so
  * we use this common function. If we add more routes this may need refactoring.
  */
