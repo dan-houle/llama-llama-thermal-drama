@@ -6,7 +6,7 @@ A logging proxy between Claude Code and `llama-server`: it accepts only the Mess
 Claude Code (Docker) ──► ltd-gateway:9930/anthropic (Docker) ──► llama-server 127.0.0.1:9931 (Mac)
 ```
 
-Responses stream through as they arrive. Request bodies go through re-encoded as JSON, with the system message rewrite as the only change. It's a Fastify app, with TypeBox for its schemas, and pino and pino-pretty for logging.
+Responses stream through as they arrive. Request bodies go through re-encoded as JSON, with the system message rewrite as the only change. It's a Fastify app, with TypeBox for its schemas, and pino for logging.
 
 ## Run
 
@@ -66,7 +66,7 @@ On both routes, `src/anthropic/rewriteAnthropicSystemMessages.ts` turns each suc
 
 ## Logs
 
-The gateway logs through Fastify's pino logger at `GATEWAY_LOG_LEVEL` and above, as JSON lines to `GATEWAY_LOG_FILE` and to the console. On a terminal, as under `pnpm start`, the console uses pino-pretty instead, without the request bodies. By default `pnpm start` and the container write to the same file, `logs/gateway/gateway.jsonl`, which is appended to and never rotated. Each line of a request carries its `reqId`, a UUIDv7, which is how a request's lines are found together. A request logs:
+The gateway logs through Fastify's pino logger at `GATEWAY_LOG_LEVEL` and above, as JSON lines to `GATEWAY_LOG_FILE` and to the console, request bodies included at `trace`. By default `pnpm start` and the container write to the same file, `logs/gateway/gateway.jsonl`, which is appended to and never rotated. Each line of a request carries its `reqId`, a UUIDv7, which is how a request's lines are found together. A request logs:
 
 | Level            | `msg`                                                | Fields                                                                                     |
 | ---------------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------ |
@@ -80,7 +80,7 @@ The gateway logs through Fastify's pino logger at `GATEWAY_LOG_LEVEL` and above,
 
 So `info`, the default, keeps each request's method, URL, status and timings, with no headers or bodies. `debug` adds Claude Code's headers, among them its request class (`x-claude-code-request-class`: `main`, `subagent`, `compaction`, `auxiliary` and so on), and `trace` adds whole request bodies, your code and prompts included. Responses aren't logged at any level. An upstream request is a warning when it failed or got an error status. Fastify logs a refused request's error at `info`, naming the fields that failed but never their values, a `5xx` at `error`, and an unknown host or path as `Route POST:<url> not found`. A client that leaves mid-response, as Claude Code does when interrupted, logs Fastify's `stream closed prematurely` and `upstream request aborted`, both at `info`, and `llama-server` stops generating. The gateway's own lines are `Server listening at <address>`, once per network interface when the host is `0.0.0.0`, and `stopping`, with the signal, all at `info`. An invalid configuration stops it before the logger exists, with the error on stderr.
 
-Each line of the file is pino's JSON: `level` as a number (`10` trace, `20` debug, `30` info, `40` warn, `50` error, `60` fatal), `time`, `msg` and `reqId`, then the line's fields. Under compose, stdout isn't a terminal, so Docker's own logs get the same JSON, request bodies included at `trace`.
+Each line of the file is pino's JSON: `level` as a number (`10` trace, `20` debug, `30` info, `40` warn, `50` error, `60` fatal), `time`, `msg` and `reqId`, then the line's fields. Under compose, Docker's own logs keep the console's copy, request bodies included.
 
 pino redacts `authorization` and `x-api-key` at the top of a line and under `headers` and `req.headers`, and `UPSTREAM_API_KEY` at the top and under `config`. That's a safety net: the gateway logs no credential itself, and only those exact paths are caught. Everything else is logged as sent, including your code and prompts at `trace`, which is why `logs/` is gitignored.
 

@@ -5,14 +5,9 @@ import {
   type TransportTargetOptions,
 } from 'pino';
 
-// Pino options: every line as JSON to the log file and to stdout, or on a terminal, to stdout
-// through pino-pretty without the request bodies.
-export function buildLoggerOptions(options: {
-  logLevel: Level;
-  logFile: string;
-  pretty: boolean;
-}): LoggerOptions {
-  const { logLevel: level, logFile, pretty } = options;
+// Pino options: every line as JSON to the log file and to stdout.
+export function buildLoggerOptions(options: { logLevel: Level; logFile: string }): LoggerOptions {
+  const { logLevel: level, logFile } = options;
 
   const fileTarget: TransportTargetOptions = {
     target: 'pino/file',
@@ -24,17 +19,6 @@ export function buildLoggerOptions(options: {
     target: 'pino/file',
     level,
     options: { destination: 1 },
-  };
-
-  const prettyConsoleTarget: TransportTargetOptions = {
-    target: import.meta.resolve('pino-pretty'),
-    level,
-    options: {
-      destination: 1,
-      colorize: true,
-      translateTime: 'SYS:HH:MM:ss.l',
-      ignore: 'clientRequestBody,upstreamRequestBody',
-    },
   };
 
   return {
@@ -55,7 +39,7 @@ export function buildLoggerOptions(options: {
       'config.UPSTREAM_API_KEY',
     ],
     transport: {
-      targets: [pretty ? prettyConsoleTarget : consoleTarget, fileTarget],
+      targets: [consoleTarget, fileTarget],
     },
   };
 }

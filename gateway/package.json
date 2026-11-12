@@ -28,7 +28,6 @@
     "@fastify/type-provider-typebox": "~6.3.0",
     "fastify": "~5.12.8",
     "pino": "~10.4.0",
-    "pino-pretty": "~13.2.0",
     "typebox": "~1.4.5"
   }
 }
