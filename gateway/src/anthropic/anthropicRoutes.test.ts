@@ -1,8 +1,12 @@
-import { after, afterEach, before, beforeEach, test } from 'node:test';
+import { afterEach, beforeEach, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
-import Fastify, { type FastifyInstance, type LightMyRequestResponse } from 'fastify';
+import Fastify, {
+  type FastifyInstance,
+  type FastifyReply,
+  type LightMyRequestResponse,
+} from 'fastify';
 import { defaults } from '../config/defaults.ts';
-import { LlamaServer } from '../upstream/LlamaServer.mock.ts';
+import type { UpstreamRequestOptions } from '../upstream/types/UpstreamRequestOptions.ts';
 import {
   claudeCodeHeaders,
   countTokensRequest,
@@ -11,12 +15,14 @@ import {
   minimalRequest,
   withMessage,
 } from './anthropicRequests.mock.ts';
-import { anthropicRoutes } from './anthropicRoutes.ts';
 
-// Echoes each body back, so an accepted request's response is what llama-server received.
-const llama = new LlamaServer();
-before(() => llama.start());
-after(() => llama.stop());
+// Answers 200 with no body, so a test checks the options each route would send upstream.
+const sendUpstreamRequest = mock.fn<
+  (reply: FastifyReply, options: UpstreamRequestOptions) => Promise<FastifyReply>
+>(async (reply) => reply.send());
+mock.module('../upstream/sendUpstreamRequest.ts', { exports: { sendUpstreamRequest } });
+// Imported after the mock, so it gets it.
+const { anthropicRoutes } = await import('./anthropicRoutes.ts');
 
 // The routes alone on a bare app, without buildApp's prefix or host check, fresh for each test.
 let app: FastifyInstance;
@@ -34,8 +40,8 @@ function buildRoutesApp(rewriteSystemMessages: boolean): FastifyInstance {
   routesApp.decorate('config', {
     ...defaults,
     GATEWAY_CLIENT_TOKEN: 'client-token',
-    UPSTREAM_HOST: '127.0.0.1',
-    UPSTREAM_PORT: llama.port,
+    UPSTREAM_HOST: 'llama.internal',
+    UPSTREAM_PORT: 9931,
     UPSTREAM_API_KEY: 'llama-key',
     GATEWAY_REWRITE_SYSTEM_MESSAGES: rewriteSystemMessages,
   });
@@ -44,7 +50,7 @@ function buildRoutesApp(rewriteSystemMessages: boolean): FastifyInstance {
 }
 
 beforeEach(() => {
-  llama.requests.length = 0;
+  sendUpstreamRequest.mock.resetCalls();
   logLines.length = 0;
   app = buildRoutesApp(true);
 });
@@ -53,6 +59,15 @@ afterEach(() => app.close());
 
 function loggedWith(msg: string): Record<string, unknown>[] {
   return logLines.filter((line) => line['msg'] === msg);
+}
+
+// The options each request was forwarded with, in order.
+function forwarded(): UpstreamRequestOptions[] {
+  return sendUpstreamRequest.mock.calls.map((call) => call.arguments[1]);
+}
+
+function lastForwardedBody(): unknown {
+  return JSON.parse(forwarded().at(-1)?.body ?? 'null');
 }
 
 const auth = { authorization: 'Bearer client-token' };
@@ -70,20 +85,26 @@ async function post(
   });
 }
 
-async function assertAccepted(path: string, payload: object): Promise<void> {
+async function assertForwardedUnchanged(path: string, payload: object): Promise<void> {
   const response = await post(path, payload);
   assert.equal(response.statusCode, 200, response.body);
-  assert.deepEqual(response.json(), payload);
+  assert.deepEqual(lastForwardedBody(), payload);
 }
 
-test("forwards each route to llama-server's path, without the query, with llama-server's key", async () => {
+test("forwards each route to llama-server's path, without the query, with llama-server's address and key", async () => {
   await post('/v1/messages?beta=true', messagesRequest);
   await post('/v1/messages/count_tokens?beta=true', countTokensRequest);
   assert.deepEqual(
-    llama.requests.map((request) => [request.url, request.headers.authorization]),
+    forwarded().map(({ host, port, method, path, headers }) => [
+      host,
+      port,
+      method,
+      path,
+      headers['authorization'],
+    ]),
     [
-      ['/v1/messages', 'Bearer llama-key'],
-      ['/v1/messages/count_tokens', 'Bearer llama-key'],
+      ['llama.internal', 9931, 'POST', '/v1/messages', 'Bearer llama-key'],
+      ['llama.internal', 9931, 'POST', '/v1/messages/count_tokens', 'Bearer llama-key'],
     ],
   );
 });
@@ -91,7 +112,7 @@ test("forwards each route to llama-server's path, without the query, with llama-
 test("forwards a Messages request shaped like Claude Code's with only its system message changed, to a user one", async () => {
   const response = await post('/v1/messages?beta=true', messagesRequest);
   assert.equal(response.statusCode, 200, response.body);
-  assert.deepEqual(response.json(), {
+  assert.deepEqual(lastForwardedBody(), {
     ...messagesRequest,
     messages: messagesRequest.messages.map((message) =>
       message.role === 'system' ? { ...message, role: 'user' } : message,
@@ -106,7 +127,7 @@ test('rewrites a system message on count_tokens too', async () => {
   );
   assert.equal(response.statusCode, 200, response.body);
   assert.deepEqual(
-    response.json(),
+    lastForwardedBody(),
     withMessage(countTokensRequest, {
       role: 'user',
       content: '<system-reminder>\nHi\n</system-reminder>',
@@ -117,8 +138,8 @@ test('rewrites a system message on count_tokens too', async () => {
 test('forwards system messages unchanged when the rewrite is off, and counts none as rewritten', async () => {
   await app.close();
   app = buildRoutesApp(false);
-  await assertAccepted('/v1/messages?beta=true', messagesRequest);
-  await assertAccepted(
+  await assertForwardedUnchanged('/v1/messages?beta=true', messagesRequest);
+  await assertForwardedUnchanged(
     '/v1/messages/count_tokens',
     withMessage(countTokensRequest, { role: 'system', content: 'Hi' }),
   );
@@ -130,8 +151,8 @@ test('forwards system messages unchanged when the rewrite is off, and counts non
 });
 
 test("forwards count_tokens requests shaped like Claude Code's unchanged", async () => {
-  await assertAccepted('/v1/messages/count_tokens?beta=true', countTokensRequest);
-  await assertAccepted('/v1/messages/count_tokens?beta=true', countToolsRequest);
+  await assertForwardedUnchanged('/v1/messages/count_tokens?beta=true', countTokensRequest);
+  await assertForwardedUnchanged('/v1/messages/count_tokens?beta=true', countToolsRequest);
 });
 
 test('refuses a header, query or body its schema refuses, and forwards none of them', async () => {
@@ -150,7 +171,7 @@ test('refuses a header, query or body its schema refuses, and forwards none of t
     const response = await post(url, payload, headers);
     assert.equal(response.statusCode, 400, label);
   }
-  assert.equal(llama.requests.length, 0);
+  assert.deepEqual(forwarded(), []);
 });
 
 test('accepts the headers Claude Code sends, on both routes', async () => {
@@ -183,18 +204,18 @@ test('logs the body sent upstream at trace only when it rewrote system messages,
   await post('/v1/messages', minimalRequest);
   assert.deepEqual(loggedWith('upstream request body'), []);
 
-  const messages = await post('/v1/messages', messagesRequest);
-  const countTokens = await post(
+  await post('/v1/messages', messagesRequest);
+  await post(
     '/v1/messages/count_tokens',
     withMessage(countTokensRequest, { role: 'system', content: 'Hi' }),
   );
-  // llama-server echoes what it received.
+  const [, messagesBody, countTokensBody] = forwarded().map((options) => JSON.parse(options.body));
   const lines = loggedWith('upstream request body');
   assert.deepEqual(
     lines.map((line) => [line['rewrittenMessages'], line['upstreamRequestBody']]),
     [
-      [1, messages.json()],
-      [1, countTokens.json()],
+      [1, messagesBody],
+      [1, countTokensBody],
     ],
   );
   assert.deepEqual(
@@ -206,7 +227,7 @@ test('logs the body sent upstream at trace only when it rewrote system messages,
 test('logs each upstream request at debug with counts and no body, on both routes', async () => {
   await post('/v1/messages', messagesRequest);
   await post('/v1/messages/count_tokens', countTokensRequest);
-  const sentBodies = llama.requests.map((request) => request.body);
+  const sentBodies = forwarded().map((options) => options.body);
   const lines = loggedWith('upstream request');
   assert.deepEqual(
     lines.map(({ level, path, bytes, model, messages, rewrittenMessages }) => ({

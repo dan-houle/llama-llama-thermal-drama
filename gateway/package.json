@@ -6,7 +6,7 @@
     "start": "node --env-file-if-exists=.env src/main.ts",
     "build": "tsc",
     "check": "tsc --noEmit",
-    "test": "node --test 'src/**/*.test.ts'",
+    "test": "node --test --experimental-test-module-mocks 'src/**/*.test.ts'",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",

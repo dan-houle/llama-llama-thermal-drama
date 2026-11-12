@@ -88,7 +88,7 @@ pino redacts `authorization` and `x-api-key` at the top of a line and under `hea
 
 `src/main.ts` reads the configuration, builds the logger's options and the app, and listens. `src/buildApp.ts` builds the Fastify app without listening, so tests can inject requests: it adds the host check and registers `src/anthropic/anthropicRoutes.ts` under `/anthropic`. Each route checks the token, logs the body, has Fastify check the request against its schema, rewrites system messages, and hands the request to `src/upstream/sendUpstreamRequest.ts`, which streams `llama-server`'s response back and logs the outcome.
 
-The conventions are in [`docs/typescript.md`](../docs/typescript.md). The routes and the upstream code are tested against a stand-in `llama-server`, `src/upstream/LlamaServer.mock.ts`, and a test that checks the log gives the logger a stream that collects its lines.
+The conventions are in [`docs/typescript.md`](../docs/typescript.md). No test opens a connection: the tests of the app, the routes and the upstream code replace the modules below them with `mock.module`, and a test that checks the log gives the logger a stream that collects its lines. So nothing automated shows that a client leaving drops the request to `llama-server`, or that stopping the gateway ends open responses; Verify step 4 checks the second by hand.
 
 ## Development
 

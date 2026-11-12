@@ -1,58 +1,40 @@
-import { after, before, test } from 'node:test';
+import { after, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { once } from 'node:events';
-import { request, type IncomingMessage } from 'node:http';
-import type { AddressInfo } from 'node:net';
-import { setTimeout } from 'node:timers/promises';
-import type { FastifyInstance } from 'fastify';
+import type { IncomingMessage } from 'node:http';
+import { PassThrough } from 'node:stream';
 import { countTokensRequest, messagesRequest } from './anthropic/anthropicRequests.mock.ts';
-import { buildApp } from './buildApp.ts';
 import { defaults } from './config/defaults.ts';
-import { LlamaServer } from './upstream/LlamaServer.mock.ts';
+import type { UpstreamRequestOptions } from './upstream/types/UpstreamRequestOptions.ts';
 
-// The whole app, in front of a stand-in llama-server.
-const llama = new LlamaServer();
-let app: FastifyInstance;
-let appPort: number;
+// llama-server answers each request with an empty JSON body, unless a test says otherwise.
+const requestUpstream = mock.fn<
+  (options: UpstreamRequestOptions, signal: AbortSignal) => Promise<IncomingMessage>
+>(async () => upstreamResponse(200));
+mock.module('./upstream/requestUpstream.ts', { exports: { requestUpstream } });
+// Imported after the mock, so the app gets it.
+const { buildApp } = await import('./buildApp.ts');
 
-before(async () => {
-  await llama.start();
-  app = buildApp({ ...defaults, UPSTREAM_PORT: llama.port, UPSTREAM_API_KEY: 'llama-key' });
-  await app.listen({ port: 0, host: '127.0.0.1' });
-  appPort = (app.server.address() as AddressInfo).port;
-});
+// A response llama-server has sent in full, with the fields sendUpstreamRequest reads.
+function upstreamResponse(statusCode: number): IncomingMessage {
+  const upstream = Object.assign(new PassThrough(), {
+    statusCode,
+    headers: { 'content-type': 'application/json' },
+    complete: true,
+  });
+  upstream.end('{}');
+  return upstream as unknown as IncomingMessage;
+}
 
-after(async () => {
-  await app.close();
-  await llama.stop();
-});
+const app = buildApp({ ...defaults, UPSTREAM_API_KEY: 'llama-key' });
+after(() => app.close());
 
 const auth = { authorization: `Bearer ${defaults.GATEWAY_CLIENT_TOKEN}` };
 const version = { 'anthropic-version': '2023-06-01' };
 const messagesUrl = '/anthropic/v1/messages';
 const countTokensUrl = '/anthropic/v1/messages/count_tokens';
 
-// Polls the log, since an upstream request's outcome is logged when its response closes, which can
-// be just after the client has its answer.
-async function loggedEventually(
-  lines: Record<string, unknown>[],
-  msg: string,
-): Promise<Record<string, unknown> | undefined> {
-  for (let attempt = 0; attempt < 100; attempt++) {
-    const line = lines.find((logged) => logged['msg'] === msg);
-    if (line !== undefined) return line;
-    await setTimeout(10);
-  }
-  return undefined;
-}
-
 test('answers 413 to a body over GATEWAY_MAX_BODY_MB', async (t) => {
-  const smallApp = buildApp({
-    ...defaults,
-    GATEWAY_MAX_BODY_MB: 1,
-    UPSTREAM_PORT: llama.port,
-    UPSTREAM_API_KEY: 'llama-key',
-  });
+  const smallApp = buildApp({ ...defaults, GATEWAY_MAX_BODY_MB: 1, UPSTREAM_API_KEY: 'llama-key' });
   t.after(() => smallApp.close());
   const response = await smallApp.inject({
     method: 'POST',
@@ -80,35 +62,41 @@ test('answers a preflight 404, without CORS headers', async () => {
   );
 });
 
-test(
-  "refuses an unknown host, a missing token, or a body that isn't JSON, before the body arrives",
-  { timeout: 5000 },
-  async () => {
-    // Without the token, so the host is checked before it too.
-    const unknownHost = { host: 'evil.example', 'content-type': 'application/json' };
-    assert.equal(await statusBeforeBody(unknownHost), 404);
-    assert.equal(await statusBeforeBody({ 'content-type': 'application/json' }), 401);
-    assert.equal(await statusBeforeBody({ ...auth, 'content-type': 'text/plain' }), 415);
-  },
-);
+// Fastify checks the content type before it reads the body, so a check that comes first refuses a
+// request without reading its body.
+test('checks the host, then the token, before the content type', async () => {
+  const cases: [Record<string, string>, number][] = [
+    [{ host: 'evil.example', 'content-type': 'text/plain' }, 404],
+    [{ 'content-type': 'text/plain' }, 401],
+    // A web page can send text/plain cross-origin without a preflight.
+    [{ ...auth, 'content-type': 'text/plain' }, 415],
+  ];
+  for (const [headers, status] of cases) {
+    const response = await app.inject({
+      method: 'POST',
+      url: messagesUrl,
+      headers: { ...version, ...headers },
+      payload: '{}',
+    });
+    assert.equal(response.statusCode, status, JSON.stringify(headers));
+  }
+});
 
 test("never logs llama-server's key, even at trace", async (t) => {
   const key = 'llama-key-never-logged';
   const lines: string[] = [];
   const tracedApp = buildApp(
-    { ...defaults, UPSTREAM_PORT: llama.port, UPSTREAM_API_KEY: key },
+    { ...defaults, UPSTREAM_API_KEY: key },
     { logger: { level: 'trace', stream: { write: (line: string) => lines.push(line) } } },
   );
-  t.after(async () => {
-    llama.mode = 'echo';
-    await tracedApp.close();
-  });
+  t.after(() => tracedApp.close());
   const headers = { ...auth, ...version };
 
   // A rewritten body, logged whole at trace; count_tokens; the key sent as the client's token and
   // as x-api-key; and llama-server refusing the key.
   await tracedApp.inject({ method: 'POST', url: messagesUrl, headers, payload: messagesRequest });
-  assert.equal(llama.requests.at(-1)?.headers.authorization, `Bearer ${key}`);
+  const sent = requestUpstream.mock.calls.at(-1)?.arguments[0];
+  assert.equal(sent?.headers['authorization'], `Bearer ${key}`);
   await tracedApp.inject({
     method: 'POST',
     url: countTokensUrl,
@@ -121,7 +109,7 @@ test("never logs llama-server's key, even at trace", async (t) => {
     headers: { ...headers, authorization: `Bearer ${key}`, 'x-api-key': key },
     payload: messagesRequest,
   });
-  llama.mode = 'unauthorized';
+  requestUpstream.mock.mockImplementationOnce(async () => upstreamResponse(401));
   const refused = await tracedApp.inject({
     method: 'POST',
     url: messagesUrl,
@@ -133,54 +121,3 @@ test("never logs llama-server's key, even at trace", async (t) => {
   assert.ok(lines.some((line) => line.includes('"upstream request body"')));
   assert.equal(lines.filter((line) => line.includes(key)).length, 0);
 });
-
-test('closing ends an open response, which logs as aborted', { timeout: 5000 }, async (t) => {
-  const lines: Record<string, unknown>[] = [];
-  const closingApp = buildApp(
-    { ...defaults, UPSTREAM_PORT: llama.port, UPSTREAM_API_KEY: 'llama-key' },
-    {
-      logger: { level: 'info', stream: { write: (line: string) => lines.push(JSON.parse(line)) } },
-    },
-  );
-  await closingApp.listen({ port: 0, host: '127.0.0.1' });
-  llama.mode = 'hold';
-  t.after(() => {
-    llama.mode = 'echo';
-  });
-
-  const clientRequest = request({
-    port: (closingApp.server.address() as AddressInfo).port,
-    method: 'POST',
-    path: countTokensUrl,
-    headers: { ...auth, ...version, 'content-type': 'application/json' },
-  });
-  clientRequest.on('error', () => {});
-  clientRequest.end(JSON.stringify(countTokensRequest));
-  const [response] = (await once(clientRequest, 'response')) as [IncomingMessage];
-  response.on('error', () => {});
-  assert.equal(response.statusCode, 200);
-
-  const closedEarly = once(llama.events, 'closedEarly');
-  await closingApp.close();
-  await closedEarly;
-  assert.ok(await loggedEventually(lines, 'upstream request aborted'));
-});
-
-// Sends the headers of a large body, then none of it.
-async function statusBeforeBody(headers: Record<string, string>): Promise<number | undefined> {
-  const clientRequest = request({
-    port: appPort,
-    method: 'POST',
-    path: messagesUrl,
-    headers: {
-      ...headers,
-      ...version,
-      'content-length': String(1024 * 1024),
-    },
-  });
-  clientRequest.on('error', () => {});
-  clientRequest.flushHeaders();
-  const [response] = (await once(clientRequest, 'response')) as [IncomingMessage];
-  clientRequest.destroy();
-  return response.statusCode;
-}

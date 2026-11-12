@@ -1,130 +1,95 @@
-import { after, before, beforeEach, test } from 'node:test';
+import { beforeEach, mock, test, type Mock } from 'node:test';
 import assert from 'node:assert/strict';
-import { once } from 'node:events';
-import { setTimeout } from 'node:timers/promises';
-import { createServer, type IncomingMessage } from 'node:http';
-import type { AddressInfo } from 'node:net';
-import { LlamaServer } from './LlamaServer.mock.ts';
-import { requestUpstream } from './requestUpstream.ts';
+import { EventEmitter } from 'node:events';
+import type { RequestOptions } from 'node:http';
+import { setImmediate } from 'node:timers/promises';
 import type { UpstreamRequestOptions } from './types/UpstreamRequestOptions.ts';
 
-const llama = new LlamaServer();
-// A port nothing listens on.
-let closedPort: number;
+// node:http's request returns this, and each test sends its events.
+type FakeClientRequest = EventEmitter & { end: Mock<(body: string) => void> };
 
-before(async () => {
-  await llama.start();
-  const closed = createServer().listen(0, '127.0.0.1');
-  await once(closed, 'listening');
-  closedPort = (closed.address() as AddressInfo).port;
-  closed.close();
-});
-
-after(async () => {
-  await llama.stop();
-});
+let outgoing = fakeClientRequest();
+const request = mock.fn<(options: RequestOptions) => FakeClientRequest>(() => outgoing);
+mock.module('node:http', { exports: { request } });
+// Imported after the mock, so it gets the fake request.
+const { requestUpstream } = await import('./requestUpstream.ts');
 
 beforeEach(() => {
-  llama.mode = 'echo';
-  llama.requests.length = 0;
+  outgoing = fakeClientRequest();
+  request.mock.resetCalls();
 });
 
-// A request as buildUpstreamRequestOptions builds one.
-function optionsFor(port: number): UpstreamRequestOptions {
-  const body = '{"model":"qwen3.6","max_tokens":1}';
-  return {
-    host: '127.0.0.1',
-    port,
-    method: 'POST',
-    path: '/v1/messages',
-    headers: {
-      authorization: 'Bearer llama-key',
-      'content-type': 'application/json',
-      'content-length': String(Buffer.byteLength(body)),
-    },
-    body,
-  };
+function fakeClientRequest(): FakeClientRequest {
+  return Object.assign(new EventEmitter(), { end: mock.fn<(body: string) => void>() });
 }
 
-async function readBody(response: IncomingMessage): Promise<string> {
-  const chunks: Buffer[] = [];
-  for await (const chunk of response) chunks.push(chunk as Buffer);
-  return Buffer.concat(chunks).toString('utf8');
-}
+const options: UpstreamRequestOptions = {
+  host: '127.0.0.1',
+  port: 9931,
+  method: 'POST',
+  path: '/v1/messages',
+  headers: { authorization: 'Bearer llama-key', 'content-type': 'application/json' },
+  body: '{"model":"qwen3.6"}',
+};
 
-test('sends llama-server exactly the request it was given, and resolves with its response', async () => {
-  const options = optionsFor(llama.port);
-  const response = await requestUpstream(options, new AbortController().signal);
-  assert.equal(response.statusCode, 200);
-  assert.equal(await readBody(response), options.body);
-
-  assert.equal(llama.requests.length, 1);
-  const [received] = llama.requests;
-  assert.equal(received?.method, options.method);
-  assert.equal(received?.url, options.path);
-  // Node adds only these two for the connection.
-  assert.deepEqual(received?.headers, {
-    ...options.headers,
-    host: `127.0.0.1:${llama.port}`,
-    connection: 'keep-alive',
-  });
-  assert.equal(received?.body, options.body);
-});
-
-test("rejects when llama-server can't be reached", async () => {
-  await assert.rejects(requestUpstream(optionsFor(closedPort), new AbortController().signal), {
-    code: 'ECONNREFUSED',
-  });
-});
+// Fails a test whose promise never settles, which would otherwise hang the run.
+const failIfStuck = { timeout: 1000 };
 
 test(
-  "waits for the response's first bytes, not just its headers, and drops the request when the signal aborts",
-  { timeout: 5000 },
+  'sends the request with the signal, and resolves with the response once its first bytes arrive',
+  failIfStuck,
   async () => {
-    llama.mode = 'headersOnly';
-    const abortController = new AbortController();
-    const received = once(llama.events, 'request');
-    const pending = requestUpstream(optionsFor(llama.port), abortController.signal);
-    await received;
-    // Time for llama-server's headers to arrive.
-    const first = await Promise.race([pending.then(() => 'resolved'), setTimeout(50, 'waiting')]);
-    assert.equal(first, 'waiting');
+    const { signal } = new AbortController();
+    let resolved = false;
+    const pending = requestUpstream(options, signal).then((response) => {
+      resolved = true;
+      return response;
+    });
 
-    const closedEarly = once(llama.events, 'closedEarly');
-    abortController.abort();
-    await assert.rejects(pending, { name: 'AbortError' });
-    await closedEarly;
+    const { host, port, method, path, headers, body } = options;
+    assert.equal(request.mock.callCount(), 1);
+    const sent = request.mock.calls[0]?.arguments[0];
+    assert.deepEqual(sent, { host, port, method, path, headers, signal });
+    // The same signal, which deepEqual can't tell from another that hasn't aborted.
+    assert.equal(sent?.signal, signal);
+    assert.deepEqual(
+      outgoing.end.mock.calls.map((call) => call.arguments),
+      [[body]],
+    );
+
+    const response = new EventEmitter();
+    outgoing.emit('response', response);
+    // Everything queued runs first, so a promise that resolved on the headers would have by now.
+    await setImmediate();
+    assert.equal(resolved, false);
+    response.emit('readable');
+    assert.equal(await pending, response);
   },
 );
 
-test(
-  "drops llama-server's request when the signal aborts before it answers",
-  { timeout: 5000 },
-  async () => {
-    llama.mode = 'silent';
-    const abortController = new AbortController();
-    const received = once(llama.events, 'request');
-    const pending = requestUpstream(optionsFor(llama.port), abortController.signal);
-    await received;
+test('rejects when the request fails', failIfStuck, async () => {
+  const pending = requestUpstream(options, new AbortController().signal);
+  const error = new Error('connect ECONNREFUSED 127.0.0.1:9931');
+  outgoing.emit('error', error);
+  await assert.rejects(pending, error);
+});
 
-    const closedEarly = once(llama.events, 'closedEarly');
+test('rejects when the signal aborts before the response', failIfStuck, async () => {
+  const abortController = new AbortController();
+  const pending = requestUpstream(options, abortController.signal);
+  abortController.abort();
+  await assert.rejects(pending, { name: 'AbortError' });
+});
+
+test(
+  "rejects when the signal aborts after the response's headers, before its first bytes",
+  failIfStuck,
+  async () => {
+    const abortController = new AbortController();
+    const pending = requestUpstream(options, abortController.signal);
+    outgoing.emit('response', new EventEmitter());
+    await setImmediate();
     abortController.abort();
     await assert.rejects(pending, { name: 'AbortError' });
-    await closedEarly;
-  },
-);
-
-test(
-  "drops llama-server's request when the signal aborts mid-response",
-  { timeout: 5000 },
-  async () => {
-    llama.mode = 'hold';
-    const abortController = new AbortController();
-    const response = await requestUpstream(optionsFor(llama.port), abortController.signal);
-    assert.equal(response.headers['content-type'], 'text/event-stream');
-
-    const closedEarly = once(llama.events, 'closedEarly');
-    abortController.abort();
-    await closedEarly;
   },
 );

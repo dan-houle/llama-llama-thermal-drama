@@ -8,7 +8,7 @@ How the TypeScript packages here are written. Each is a pnpm workspace package t
 - The entry point is `src/main.ts`. It reads the configuration, builds the objects and starts them. Nothing else reads `process.env`.
 - Configuration lives in `src/config/`: the defaults in `defaults.ts`, and a pure function that reads environment variables over them and checks them. In `gateway`, `resolveConfig(env)` checks them against `ConfigSchema.ts` and throws on the first invalid variable, naming it but not its value. A value someone might tune belongs there. A fixed rule, such as which paths access control allows, stays with the code it defines.
 - Each file holds one class, or one exported function plus any helpers only it uses.
-- Class files are named after the class, in PascalCase (`LlamaServer.mock.ts`), and function files after the function (`rejectUnknownHosts.ts`).
+- Class files are named after the class, in PascalCase, and function files after the function (`rejectUnknownHosts.ts`).
 - Types and interfaces live in a `types/` folder beside the code that owns them, one per file, named after the type.
 - In `gateway`, a TypeBox schema and the type derived from it share a file, in a `schemas/` folder beside the routes that use it rather than in `types/`. The smaller schemas it's built from may share the file too.
 
@@ -21,13 +21,14 @@ How the TypeScript packages here are written. Each is a pnpm workspace package t
 - A helper only one class uses is a private method of that class, whether or not it uses the instance. If its logic is worth testing on its own, it's a function in its own file instead.
 - No `static` members.
 - Members are `private`, not `#`.
-- An upstream's address and key are passed in as values, to the constructor or the function. Functions are imported rather than passed in, and a test stands in for the upstream with a loopback fake such as `LlamaServer`.
+- An upstream's address and key are passed in as values, to the constructor or the function. Functions are imported rather than passed in, and a test that needs to replaces them with `mock.module`.
 - A type in `types/` is data: an object isn't changed once it's made, though its fields needn't be marked `readonly`. State that changes over time stays in a function's local variables or a class's private fields, and a result is built in one go when it's complete.
 - In `gateway`, logging goes through Fastify's pino logger: code logs with `request.log` or `reply.log`, so each line carries its request's ID, and `main.ts` builds the logger's options once. A test that checks what was logged gives the logger a stream that collects the lines.
 
 ## Tests and mocks
 
-- A test sits beside the file it covers, as `<name>.test.ts`, and runs under `node --test` with no network.
+- A test sits beside the file it covers, as `<name>.test.ts`, and runs under `node --test` without opening a connection.
+- A test replaces each module the file under test imports that would need a real connection with node:test's `mock.module`, then imports that file. Pure functions it calls stay real. The `test` script turns `mock.module` on with `--experimental-test-module-mocks`.
 - A stand-in sits beside what it replaces, as `<name>.mock.ts`, and a type or helper only tests use ends in `.mock.ts` too. None of them goes into an image.
 
 ## Comments
