@@ -6,7 +6,7 @@
 # store is a build cache shared with the gateway's build. No audit: it sends
 # the dependency list to the registry.
 FROM node:24-trixie-slim AS build
-RUN npm install --global --no-audit --no-fund pnpm@12.16.1
+RUN npm install --global --no-audit --no-fund pnpm@12.18.0
 WORKDIR /build
 # The install comes before the source, so a source edit reuses it.
 COPY --parents package.json pnpm-lock.yaml pnpm-workspace.yaml egress/package.json ./
