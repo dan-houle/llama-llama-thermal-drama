@@ -28,7 +28,7 @@ cd <project>
 
 ## The container
 
-`Dockerfile` builds the `ltd-agent` image from `node:24-trixie-slim`, with everyday tools and Claude Code at the version and hashes in the root `pnpm-lock.yaml` (a mismatch fails the build). `sandbox.sh` rebuilds it when anything in it or the base image changes.
+`Dockerfile` builds the `ltd-agent` image from `node:24-trixie-slim`, with everyday tools plus Claude Code and pnpm at the versions and hashes in the root `pnpm-lock.yaml` (a mismatch fails the build). The image's pnpm is that locked copy; the unpinned one the build itself uses stays in the build stage with the install tree. The agent uses pnpm to run project scripts (`pnpm run`, `pnpm exec`, `pnpm --filter`); `pnpm install` still fails inside the sandbox until the egress allowlist exists, so installs stay a Mac-side step. `sandbox.sh` rebuilds the image when anything in the Dockerfile or the base image changes.
 
 Paths are the same inside and on the Mac:
 
@@ -54,7 +54,7 @@ Project edits don't ask, so nothing shows you writes to files the Mac runs as th
 ### Updates
 
 - **Claude Code:** from the repo root, run `pnpm --filter ltd-agent add --save-exact --lockfile-only @anthropic-ai/claude-code@<version>`, review the release notes and lockfile diff, then launch. Its own updater is off.
-- **pnpm:** change the version in the root `mise.toml`, `agent/Dockerfile` and `gateway/Dockerfile` together.
+- **pnpm:** the copy the agent runs is a dependency of `ltd-agent`, so update it like Claude Code: `pnpm --filter ltd-agent add --save-exact --lockfile-only pnpm@<version>`. The copies that build the images and run installs on the Mac come from npm, so they have no lockfile entry: change their version in the root `mise.toml`, `agent/Dockerfile` and `gateway/Dockerfile` together, and keep them on the same version as the pin.
 - **Base image:** each launch checks Docker Hub for a newer `node:24-trixie-slim`, which carries Node 24 and Debian security fixes, and rebuilds if there is one. So launching needs Docker Hub, and anonymous pulls are rate-limited. For a new Node major version, change the `FROM` lines in `agent/Dockerfile` and `gateway/Dockerfile`, and `node` in the root `mise.toml`.
 
 ## Settings

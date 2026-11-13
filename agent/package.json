@@ -2,6 +2,7 @@
   "name": "ltd-agent",
   "private": true,
   "dependencies": {
-    "@anthropic-ai/claude-code": "2.1.319"
+    "@anthropic-ai/claude-code": "2.1.319",
+    "pnpm": "12.18.0"
   }
 }
