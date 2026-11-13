@@ -7,9 +7,9 @@ Ranked 2026-11-05 against `principles.md`. Details are in the items below, or in
 1. **Egress allowlist.** Without it the agent can't install packages, so it can't do real work, and it's how web traffic gets logged. The design is settled in `egress-control.md`.
 2. **48 GB server sizing** ("Server sizing"). A stated principle, and it needs no monitor data. Test it on a real 48 GB Mac.
 3. **Make gitignored writes visible** ("The agent can write files git doesn't show"). This blocks "Make bypass the default". Its `node_modules` volume needs installs in the container, so it follows the allowlist.
-4. **Log controls** ("Feature flag to turn logging off", "Script to prune old logs"). Opting out is a must in the principles, and following the allowlist lets the switch cover the egress proxy's logs.
-5. **Harden and test the gateway** ("The gateway has no limit on request size or log volume", "Tests and CI for the boundary").
-6. **Make bypass the default.** The goal of Security principle 9. It follows priority 5 because nobody watches an unattended session, which can fill the disk until the gateway's log limit exists.
+4. **Log controls** ("Feature flag to turn prompt logging off", "Script to prune old logs"). Opting out is a must in the principles, and following the allowlist lets the switch cover the egress proxy's logs.
+5. **Tests and CI for the gateway** ("Tests and CI for the boundary"). Its hardening half, the body limit, landed 2026-11-08.
+6. **Make bypass the default.** The goal of Security principle 9. It follows priority 5 because nobody watches an unattended session.
 7. **`ltd` CLI.** After the egress proxy (decided 2026-11-05). Nothing is blocked on it, but the slot size is set in two places until it lands ("Server sizing").
 8. **Container limits.** It needs monitor data from real work, so it follows the allowlist.
 9. **Per-project Node versions.** Pick the design during priority 1, since one option needs an allowlist entry.
@@ -28,7 +28,7 @@ Seen with Claude Code 2.1.316 and qwen3.6 on 2026-11-02, in 5 of 33 requests of 
 
 ### llama-server puts a message's text before its tool results
 
-When a user message holds tool results and text, llama-server's Anthropic converter emits the text first, so the model sees them in the wrong order. Seen with Claude Code's compaction instruction, which is appended after the last tool results: about 1.6k tokens were redone. Next step: measure how often it happens in normal turns, then decide whether a gateway rule is worth it.
+When a user message holds tool results and text, llama-server's Anthropic converter emits the text first, so the model sees them in the wrong order. Seen with Claude Code's compaction instruction, which is appended after the last tool results: about 1.6k tokens were redone. Next step: measure how often it happens in normal turns, then decide whether a gateway rule is worth it. Mapping requests in the gateway would fix it at the source ("Map Claude Code's requests to OpenAI chat completions in the gateway").
 
 ### Compaction re-attaches files the agent had read
 
@@ -36,11 +36,25 @@ After compacting, Claude Code re-sends the files the agent had read, as a system
 
 ### Gateway logs grow with the square of session length
 
-Each record holds the full request, so a long session writes the conversation again on every turn: 55 KB at the start, ~270 KB by request 8, and roughly 100 MB for a few hundred requests at ~100k tokens. Next step: store each request as a delta from the previous one, or prune old runs.
+At `GATEWAY_LOG_LEVEL=trace`, each request's body is logged whole, and again as forwarded when the system message rewrite changed it, so a long session writes the conversation again on every turn. The first gateway's `debug` records, which also held the response, measured 55 KB at the start, ~270 KB by request 8, and roughly 100 MB for a few hundred requests at ~100k tokens. Nothing caps the disk used, since the log isn't rotated. Next step: store each request as a delta from the previous one.
+
+### A rebinding page can pass the gateway's Host check as `ltd-gateway`
+
+Found in review 2026-11-08, untested. The Host check (`gateway/src/guards/rejectUnknownHosts.ts`) allows `ltd-gateway`, the name the agent uses on `ltd-internal`. On the Mac, that name goes to whatever DNS server the network provides, so on a hostile network a page could load from `http://ltd-gateway:9930`, rebind the name to 127.0.0.1, and reach the model through the published port with the public placeholder. It needs control of DNS, browsers' local-network protections may block it, and it gains only use of the model through `/anthropic/v1/messages`. Next step: allow `ltd-gateway` only on connections from `ltd-internal`, or give the agent a name under `.localhost`, which browsers resolve only to loopback; check that either works with Docker's DNS.
 
 ### Slash-command output goes into the model's context with terminal color codes
 
 `/context` and other slash commands are recorded in the next user message with their ANSI escape codes, which wastes tokens. Small; strip the codes only if it turns out to matter.
+
+### qwen3.8-flash sometimes calls Edit with an empty path
+
+Seen 2026-11-12 with Claude Code 2.1.319 and qwen3.8-flash: 2 of the 5 Edit calls it has made in sandbox sessions had `"file_path": ""`, though its thinking had just named the file. None of its 88 Read and Write calls did, and qwen3.6 hasn't called Edit in a sandbox session yet. Claude Code doesn't reject an empty path. It resolves it to the working directory and fails with `EISDIR: illegal operation on a directory, read`, so neither the call nor the error shows a path. Both times the model retried with the full path within 25 s and the edit went through, so it costs a turn rather than blocking. The gateway passes the response through unchanged, so the empty string came from llama-server. The run's logs can't tell whether the model wrote it or llama-server's tool-call parser lost the value: the prompt logs show the call as Claude Code sent it back, and logging responses in the gateway ("Log responses at `trace`") would show only the parser's output. Next step: reproduce with `CACHE_DEBUG=1 model/serve.sh`. The KV cache holds the call as the model generated it, so the `old:` lines for the request after a failure show whether the model wrote a path. If it did, the parser lost it, so report it to llama.cpp.
+
+### Token counts that include thinking blocks get `400` for their `thinking` field
+
+Seen 2026-11-12 with Claude Code 2.1.319 and qwen3.8-flash: 2 of 44 `count_tokens` requests got `400` from the gateway (`body/thinking schema is false`). Both came within six minutes after an automatic compaction, with the request class `auxiliary`, and each counted the whole compacted conversation, whose assistant message held a `thinking` block. Claude Code's bundled code adds `thinking` to a count whenever an assistant message in it has a `thinking` or `redacted_thinking` block: `{type: "adaptive"}`, or `{type: "enabled", budget_tokens: 1024}` for models it doesn't treat as adaptive. It doesn't check `CLAUDE_CODE_DISABLE_THINKING`, so the managed settings can't stop it. The other 42 counts were single user messages, and none of the 145 `/messages` requests sent `thinking`. From its code, Claude Code then falls back to its own estimate, so the cost is a rougher context figure, with no retry and no failed turn. Before the compaction it never counted the whole conversation, presumably because it had the last response's usage; that, and what triggered the two counts, is unconfirmed.
+
+Next step: find what llama-server does with `thinking` on `count_tokens`, which needs its key, so a run on the Mac. Then choose between accepting `{type: "adaptive"}` in `gateway/src/anthropic/schemas/MessageCountTokensParams.ts` and forwarding it, accepting it and stripping it before forwarding (a second rewrite rule, for one count), or leaving the `400`.
 
 ### A conversation wasn't restored from RAM after a second session
 
@@ -58,7 +72,7 @@ A disposable config dir with per-project history closed more of this and was tes
 
 ### The agent can write files git doesn't show
 
-Security principles 6 and 7 require anything the agent writes to be reviewable in a git diff, and reviewed before it can alter the agent's permissions or run on the host. That includes generated and gitignored files (decided 2026-11-05), but the agent can write gitignored paths such as `node_modules`, `dist` and `.env` (`agent/README.md`, "What the sandbox doesn't cover"). In this repo, that includes a `.env` or `compose.override.yaml` beside `compose.yaml`, which `docker compose up` loads; adding `!/.env` to `.gitignore` would make it visible.
+Security principles 6 and 7 require anything the agent writes to be reviewable in a git diff, and reviewed before it can alter the agent's permissions or run on the host. That includes generated and gitignored files (decided 2026-11-05), but the agent can write gitignored paths such as `node_modules`, `dist` and `.env` (`agent/README.md`, "What the sandbox doesn't cover"). In this repo, that includes a `.env` or `compose.override.yaml` beside `compose.yaml`, which `docker compose up` loads; adding `!/.env` to `.gitignore` would make it visible. It also includes `gateway/.env`, which `pnpm start` and `docker compose up` load on the Mac (chosen 2026-11-09, to fix later). Verified 2026-11-12 inside a session this repo started: `gateway/.env` sits in the read-write workdir mount, so a session started here can also read the `UPSTREAM_API_KEY` it holds, not just replace it. `sandbox.sh`'s `--env-file /dev/null` covers only a `.env` at the repo root, and a session here can rewrite `compose.yaml` itself, so no way of delivering the key closes the write path while this repo is the workdir ("Keep llama-server's key out of the agent's read reach").
 
 Installs have to write `node_modules` somewhere, so how to meet the rule is open. Untested options:
 
@@ -67,10 +81,6 @@ Installs have to write `node_modules` somewhere, so how to meet the rule is open
 - **Working on a copy,** with changes coming back as a patch. It covers everything, but it's the biggest workflow change and loses live edits in your editor.
 
 **Proposed:** a volume for `node_modules` first, then the report for everything else. The volume needs installs in the container, so it can't land before the allowlist, and it ends the workaround of installing on the Mac before a session (reasoning, not a test).
-
-### The gateway has no limit on request size or log volume
-
-The gateway buffers each request body whole with no limit, so a huge body hits the container's 1 GB limit and kills it, which drops every session but fails closed. Nothing limits what it writes either: refused requests are logged with their bodies, so a session can fill the disk. Next step: refuse bodies over a limit well above the largest real request (262144 tokens is about 1 MB of text; the largest record so far is 542 KB), and cap or drop logged bodies for refused requests.
 
 ## Improvements
 
@@ -82,9 +92,51 @@ The principles say to trust the sandbox rather than approve every tool call. The
 
 An alternative to the shared dir, as in Claude Code's dev container. Each project's config would stay off the Mac and out of other sessions' reach, and `~/.claude-sandbox` could leave Docker Desktop's file sharing. To work out: reading transcripts from the Mac, getting preferences and the `CLAUDE.md` copy in, and a prune deleting the volumes.
 
+### Keep llama-server's key out of the agent's read reach
+
+Since the Fastify gateway, `llama-server`'s key lives in `gateway/.env`, which is in the repo, so a session started in this repo can read it: `gateway/.env` sits in the read-write workdir mount, and the only read-only overlays are `.git`, `.vscode`, `pnpm-workspace.yaml` and `.claude` (verified 2026-11-12 from inside such a session). `agent/README.md` already accepts that everything in a mounted directory is readable, and the key's job is stopping web pages, not local processes; a session started here already gets model access through the placeholder, so what leaks is the key itself, which any process on the Mac could read anyway.
+
+**Proposed:** point compose's `env_file` at a key file in `~/.config/ltd/` (`${HOME}` interpolates the same way it does for the `agent` service's config-dir volume, and only the gateway container receives the contents, so it adds no Docker Desktop sharing). Keep `gateway/.env` for the non-secret gateway settings.
+
+**Costs:** it doesn't close everything. A session started in this repo can still edit `compose.yaml` to mount the new location for the next start, which is the "Files the Mac runs" rule in `agent/README.md` (review the diff before the next launch), not a placement fix. Two options that don't fully help: a read-only overlay for `gateway/.env` in `sandbox.sh`'s `project_read_only` list blocks replacing it but not reading it, and the volume/copy options under "The agent can write files git doesn't show" are the general `.env` answer across all projects and decide the write side.
+
+**Next step:** switch the `env_file` path in `compose.yaml`, update Setup and `gateway/.env.example`, and check `docker compose config` shows no key in the repo before a launch.
+
 ### Tests and CI for the boundary
 
-`gateway/src/gate.ts` has unit tests, but nothing checked in covers `server.ts`: that a refused request stops there, that the key reaches upstream and never a record, or that the compose network holds. There's no CI, so `pnpm check` and `pnpm test` only run by hand. Next step: a test that starts `server.ts` against a fake upstream, then CI for those commands. The network checks need Docker, so they stay in Verify for now.
+The gateway's unit tests check that a refused request isn't forwarded or read, that a body over the limit gets `413`, and that the key goes to `llama-server` but never into the log. Nothing checked in covers the compose network, and there's no CI, so `pnpm check` and `pnpm test` only run by hand. Next step: CI for those commands. The network checks need Docker, so they stay in Verify for now.
+
+### Don't echo the upstream address when a connection fails
+
+Found in review 2026-11-12. A refused connection to `llama-server` answers `502` with `{"message":"connect ECONNREFUSED 127.0.0.1:9931"}`: `sendUpstreamRequest` rethrows the raw error, so the client gets the internal host and port. It's the only response body that isn't `llama-server`'s own, and today's only client is the local agent, so it's cleanup rather than a hole.
+
+**Proposed:** answer a fixed body for connection errors — `reply.code(502).type('application/json').send({error:{type:'gateway_error',message:'upstream request failed'}})` — and carry the real reason in the `upstream request errored` warn line by logging `error.message` with it. Update the "answers 502 when the request fails, and logs it as errored" test to assert the fixed body and the logged reason, and say so in `gateway/README.md`'s Access control sentence about errors passing through.
+
+### Count only the messages the rewrite changed
+
+Found in review 2026-11-12. `anthropicRoutes.ts` logs `rewrittenMessages` as the count of `system` messages, not of changed ones: a reminder already wrapped in `<system-reminder>` tags is left byte-identical by `rewriteAnthropicSystemMessages`, yet counts as rewritten, and at `trace` the body is then logged again as `upstream request body` even though it equals `clientRequestBody`.
+
+**Proposed:** have `rewriteAnthropicSystemMessages` return `{ messages, rewrittenIndexes }`, as the first gateway's rewrite did, and count a message only when its content changes: string content whose `trimStart()` doesn't already start with the open tag, or block content whose first block's text doesn't. Use the indexes for the `rewrittenMessages` field and to gate the trace line. Tests: `rewriteAnthropicSystemMessages.test.ts` asserts the indexes for the mixed changed/already-wrapped cases, and `anthropicRoutes.test.ts` checks that a request whose only system message is already wrapped logs `rewrittenMessages: 0` and no `upstream request body` line.
+
+### Map Claude Code's requests to OpenAI chat completions in the gateway
+
+llama-server's Anthropic support is a lossy conversion we don't control. Read in the source of build 12110 (commit `cd959bae9`, the one installed now) on 2026-11-09: `tools/server/README.md` gives the two Anthropic routes a few lines and makes "no strong claims of compatibility", so the code is the spec. `server_chat_convert_anthropic_to_oai` (`tools/server/server-chat.cpp`) turns each request into an OpenAI chat completions request, which then goes through the same parser as `/v1/chat/completions` (`oaicompat_chat_params_parse`, `tools/server/server-common.cpp`). With what Claude Code sends, it:
+
+- Keeps only the `text` blocks of `system`, joined with no separator. A prompt starting `x-anthropic-billing-header:` has its `cch=` stamp overwritten, so the prompt cache survives it.
+- Passes roles through unchecked, leaving them to the chat template. Qwen's templates answer a mid-conversation `system` message with `500`, which the gateway rewrites.
+- Drops `is_error` from tool results, so the model never sees it, and moves a message's tool results after its text (the open issue above).
+- Keeps a thinking block's text and drops its `signature`.
+- Ignores `cache_control`, `metadata` (copied to a field nothing reads), `tool_choice` `none` and the tool named by `tool_choice` `tool`. Unknown block types and top-level fields are dropped silently, so llama-server never refuses a change in what Claude Code sends: only the gateway's schemas can.
+- Accepts three fields the Anthropic API doesn't have: `chat_template_kwargs`, `id_slot` and `extra_params`, whose keys become llama.cpp request parameters, grammars and sampling included. The gateway's schemas refuse all three.
+- Answers `500` to an image, since the server runs without a vision projector. Other errors are `400` when the code throws `std::invalid_argument` and `500` otherwise.
+
+The OpenAI route validates no more: it shares the parser and makes the same "no strong claims" disclaimer. It is more faithful, since messages, tool calls and roles reach the template as sent and an unknown content part type gets `400`, but more permissive: every top-level field the parser doesn't use is copied into llama.cpp's request parameters, on purpose. Token counting has its own route there, `/v1/chat/completions/input_tokens`.
+
+**Proposed:** the gateway maps Claude Code's requests to `/v1/chat/completions` itself, from the hand-written schemas in `gateway/src/anthropic/schemas/`, building every field it sends so nothing reaches llama.cpp's parameters by accident. The system message rewrite, tool result order, `is_error` and how system blocks are joined become ours to decide and test, and stop changing with llama.cpp releases. count_tokens maps to `/v1/chat/completions/input_tokens`. If it's ever refused instead, the answer must be `400` or `404`, not `501`: Claude Code 2.1.316's code can answer `501` by counting with a real Messages request, which llama-server would run in full.
+
+**Costs:** the response side is most of the work. llama-server builds Anthropic's responses today, streaming included (`to_json_anthropic_stream`, `tools/server/server-task.cpp`): content blocks, thinking with its `signature_delta`, tool use, stop reasons and usage. The mapping must also render the history identically on every request, or the prompt cache stops matching, and it's a second translation to keep current with Claude Code.
+
+**Next step:** write the request half only, render some logged Claude Code requests through it with llama-server's `/apply-template`, and diff them against the prompts llama-server rendered from its own conversion, in `logs/llama-server/<run>/prompts/`. That shows what a mapping would change before anyone writes the response half.
 
 ### Per-project Node versions in the sandbox
 
@@ -99,7 +151,7 @@ Two designs came out of that:
 
 ### TypeScript 7
 
-`gateway/` and `egress/` use TypeScript 6.0 because typescript-eslint supports only TypeScript below 6.1, as of 2026-11-08. Move both to 7 once it supports 7. oxlint, built on TypeScript 7's compiler, was the alternative to ESLint.
+`gateway/` and `egress/` use TypeScript 6.0 because typescript-eslint supports only TypeScript below 6.1, as of 2026-11-08. Move both to 7 once typescript-eslint supports 7. oxlint, built on TypeScript 7's compiler, was the alternative to ESLint.
 
 ### `ltd` CLI
 
@@ -136,19 +188,37 @@ A fix newer than the 3-day delay needs an exclude. For Claude Code, list both `@
 
 Not scoped yet. It includes the TODO in `agent/claude-local.sh` to add back EnterPlanMode, ExitPlanMode and AskUserQuestion, whose descriptions are large.
 
-### Feature flag to turn logging off
+### Feature flag to turn prompt logging off
 
-`logs/gateway/` and `logs/llama-server/<run>/prompts/` hold, in plaintext, every file the agent read and everything the model wrote. That's the point while debugging the cache, but not every session is for debugging.
+`logs/llama-server/<run>/prompts/` holds, in plaintext, every file the agent read and everything the model wrote, and at `GATEWAY_LOG_LEVEL=trace` so do `logs/gateway/` and Docker's log of the gateway's container. That's the point while debugging the cache, but not every session is for debugging.
 
-**Proposed:** `GATEWAY_LOG=full|meta|off` for the gateway, where `meta` drops the bodies and keeps the rest of the record, `EGRESS_LOG` with the same values for the egress proxy, and `LOG_PROMPTS=0 model/serve.sh` to leave out `--log-prompts-dir`. `server.log` stays, since at the default level it holds timings and slot choices rather than text. Today's behavior stays the default, and header redaction is the same in every mode. The Verify sections in `agent/README.md`, `gateway/README.md` and `model/README.md` depend on full logs, so they must say so.
+The gateway's half is done: `GATEWAY_LOG_LEVEL` defaults to `info`, which logs each request's method, URL, status and timings with no headers or bodies. `debug` adds Claude Code's headers and counts, and `trace` whole requests. Responses aren't logged.
+
+**Proposed:** `EGRESS_LOG` with the same values as the gateway's `GATEWAY_LOG_LEVEL` for the egress proxy, where `meta` drops the bodies and keeps the rest of the record, and `LOG_PROMPTS=0 model/serve.sh` to leave out `--log-prompts-dir`. `server.log` stays, since at the default level it holds timings and slot choices rather than text. Today's behavior stays the default, and egress header redaction is the same in every mode. The Verify section in `model/README.md` depends on the prompt logs, so it must say so.
+
+### Log responses at `trace`
+
+Neither the gateway nor llama-server logs what the model sent back. On 2026-11-12, with qwen3.8-flash and a 131072-token slot, Claude Code failed a compaction with `Prompt is too long · automatic compaction failed: summarization produced empty response`. The summary request got `200` and 149 output tokens, but no summary text. The likely cause is that the model called a tool despite the instruction not to, since earlier turns that called Read took 111–149 tokens, but without the response that stays a guess.
+
+**Proposed:** at `GATEWAY_LOG_LEVEL=trace`, log each response body whole, beside the request body. Streamed replies are logged raw, as llama-server sent them, with one event per token, rather than rebuilt into the final message. That way the log is exactly what the client got, and the gateway still doesn't parse responses. `sendUpstreamRequest` sends the client a pass-through stream that keeps a copy of each chunk, and logs the text once when the response closes. It doesn't add a `data` listener to the response itself, which would start it flowing before Fastify pipes it and could drop chunks meant for the client. Other levels are unchanged. Add a `jq` command to `gateway/README.md` that joins a logged stream into the final message.
+
+**Costs:** an estimated 100+ bytes per generated token, so a 2k-token reply would take a few hundred KB, about as much as one request body late in a session. It adds to "Gateway logs grow with the square of session length" and to what "Feature flag to turn prompt logging off" covers.
 
 ### Server sizing: slots, context length and quantization
 
-`serve.sh` hard-codes the baseline set on 2026-11-06: qwen3.8 at Q4_K_M (qwen3.6 too), one slot of 131072 tokens and an 8 GiB RAM cache. It was sized for 128 GB before that, with two slots of 262144 tokens and Q8_0 weights. On a 48 GB Mac, either Qwen model fits at Q4_K_M with one 128k slot or two 64k slots: qwen3.6 is 20.4 GB plus 2.5 GiB of KV, qwen3.8 is 19.0 GB plus 8 GiB.
+`serve.sh` hard-codes the baseline set on 2026-11-06: Q4_K_M weights, one slot of 131072 tokens and an 8 GiB RAM cache. It was sized for 128 GB before that, with two slots of 262144 tokens and Q8_0 weights. On a 48 GB Mac, either Qwen model fits at Q4_K_M with one 128k slot or two 64k slots: qwen3.6 is 20.4 GB plus 2.5 GiB of KV, qwen3.8 is 19.0 GB plus 8 GiB. The default model moved from qwen3.8 to qwen3.6 on 2026-11-07, after a 48 GB M4 Max ran it 3–7 times faster at prefill and about 4 times faster at generation (`model/README.md`, "Speed by chip").
 
 **Proposed:** settings for slot count, context per slot, quant and RAM cache size, with today's values as defaults, e.g. `SLOTS=2 CONTEXT=262144 QUANT=Q8_0 model/serve.sh qwen3.8`. The quant goes into `--alias` and the log directory name, so runs stay comparable.
 
 **Coupled to the agent:** `CLAUDE_CODE_MAX_CONTEXT_TOKENS` and `CLAUDE_CODE_AUTO_COMPACT_WINDOW` in the managed settings assume a 131072-token slot and are baked into the image. They'd move to `claude-local.sh` and follow the server's slot size from one source (see "`ltd` CLI"). Sizing lands first, so until the CLI exists the slot size is set twice, for `serve.sh` and for `sandbox.sh`. Claude Code compacts at the window minus a fixed 33k buffer. It raises the window to at least 100000, then caps it at `CLAUDE_CODE_MAX_CONTEXT_TOKENS` (2.1.316 against a stub server, 2026-11-06). The compaction request is the last main request plus ~1.6k, leaving out the newest round, so the buffer holds the summary with ~31k to spare at any slot size. A 128k slot compacts at 98k. A 64k slot compacts at 32.5k, so two of them give each session a third of the history of one 128k slot, which makes one 128k slot the better small-machine default. `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` only lowers the threshold, and `/context` doesn't show it. With one slot, a second session takes over the slot, and the RAM cache can restore the first (78 ms for 29k tokens in a synthetic test; see "A conversation wasn't restored from RAM").
+
+### Size the RAM cache for each model and context length
+
+`--cache-ram 8192` dates from the 131072-token slot, and the RAM cache skips a slot whose state is larger than that. Seen 2026-11-12 with qwen3.8-flash and a 262144-token slot: the first request after an automatic compaction displaced a slot of 193,259 tokens, and llama-server logged `prompt state size 9273.009 MiB exceeds cache size limit 8192.000 MiB, skipping`. Nothing was lost then, since the conversation from before a compaction isn't sent again. At that rate, though, 8 GiB holds about 170k tokens, so a longer conversation that a second session displaces can't be restored, and is processed again in full when it comes back: 3 minutes or more at that length. With the compaction window at 225000, every compaction now logs the warning.
+
+The state is more than the KV cache: `serve.sh`'s ~30 KiB per token for qwen3.8-flash comes to ~5.5 GiB at 193k tokens, against the 9.1 GiB logged. The rest is probably the context checkpoints, so the sizes need measuring rather than working out from the KV figures.
+
+**Proposed:** for each of qwen3.6, qwen3.8 and qwen3.8-flash, with a slot of 131072 tokens and one of 262144, measure the state of a slot as full as Claude Code leaves it, which is after a compaction request, when a request with another prefix displaces it. A small `--cache-ram` makes the warning above print the size at the default log level. Then `serve.sh` sets `--cache-ram` per model and context length, large enough for at least one full slot, and its comments record the figures. The RAM cache shares the Mac's memory with the model, so on a 48 GB Mac the larger sizes may not fit beside it; there the choice is a smaller context or a compaction window that keeps the state under the cache. If the context length becomes a launch setting ("Server sizing"), the cache size follows it there.
 
 ### Container limits
 
@@ -156,7 +226,7 @@ The agent's 8 CPUs and 8 GB have no recorded reason. Held there on 2026-11-05 un
 
 Measured 2026-11-05 on Docker Engine 29.9.2, whose VM has 18 CPUs and 23.4 GiB. A headless turn of Claude Code peaks at 107 to 129 MiB of process memory; long sessions are unmeasured. Full scratch space leaves 4 GB of the 8. Under `--cpus 8`, `nproc` and `os.cpus()` report 18, so tools sizing a worker pool from those start too many and get throttled.
 
-The gateway was measured under 60 back-to-back 3 MB requests: 143 MiB, 20 processes, no throttling at 1 CPU. At 256 MB, Node's heap limit (259 MiB) would be above the container's, so running out would get it killed rather than fail cleanly.
+The first gateway, before Fastify, was measured under 60 back-to-back 3 MB requests: 143 MiB, 20 processes, no throttling at 1 CPU. The Fastify gateway hasn't been measured. At 256 MB, Node's heap limit (259 MiB) would be above the container's, so running out would get it killed rather than fail cleanly.
 
 `NODE_OPTIONS=--max-old-space-size=4096` would give Node the Mac's heap without raising the limit, but a process could then be killed at the container's limit rather than fail with a heap error.
 
@@ -166,4 +236,8 @@ Docker's VM holds memory it has used: about 9 GB on the Mac with no containers r
 
 Nothing removes old runs, and every run holds code and prompts in plaintext.
 
-**Proposed:** a bash 3.2 script that deletes either all runs or those started before a given date, in both `logs/gateway/` and `logs/llama-server/`. It goes by the `YYYYMMDD-HHMMSS` prefix of each run directory rather than file times, and prints what it would delete until it's confirmed. It refuses while `serve.sh` or the gateway is running, since each writes into its newest run.
+**Proposed:** a bash 3.2 script that deletes either all runs or those started before a given date, in `logs/llama-server/`. It goes by the `YYYYMMDD-HHMMSS` prefix of each run directory rather than file times, and prints what it would delete until it's confirmed. It refuses while `serve.sh` is running, since it writes into its newest run. The gateway's log is one file that's never rotated, so nothing removes its old lines either.
+
+### Validate `GATEWAY_LOG_FILE` path at startup
+
+`pino/file` runs the file transport in a thread-stream worker, so when `GATEWAY_LOG_FILE` points to a path that can't be created (bad directory, a file in the path instead of a directory, no permission), the transport emits an unhandled `'error'` that crashes the process before `app.listen()` is reached. A `mkdir: true` option doesn't help — it tries to create the parent directories and fails with `ENOTDIR` or `EACCES`, with no graceful path. The gateway should check the log file's parent directory exists and is writable during config validation (`resolveConfig.ts`), and emit a clear error message naming the variable and path if it isn't.

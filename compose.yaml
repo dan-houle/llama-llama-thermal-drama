@@ -1,8 +1,6 @@
 # The project's containers. `docker compose up`, from the repo root, runs the
 # gateway; agent/sandbox.sh runs the agent in the project you start it from.
-#   GATEWAY_PORT         port published on the Mac's loopback (default 9930)
-#   UPSTREAM_PORT        llama-server's port (default 9931)
-#   GATEWAY_FOLD_SYSTEM  set to 0 to forward system messages unchanged
+# The gateway's settings are in gateway/.env: see gateway/.env.example.
 name: ltd
 
 services:
@@ -26,30 +24,27 @@ services:
     # The address must be explicit: Docker Desktop otherwise publishes on every
     # interface, and it ignores "ip" in daemon.json.
     ports:
-      - "127.0.0.1:${GATEWAY_PORT:-9930}:9930"
+      - "127.0.0.1:9930:9930"
+    # The same file `pnpm start` reads, with UPSTREAM_API_KEY. A variable
+    # listed in environment, below, wins over it, and listing one without a
+    # value would unset it, so the shell can't override the file.
+    env_file:
+      - path: gateway/.env
+        required: false
     environment:
       - GATEWAY_HOST=0.0.0.0
+      # Where the agent reaches it.
+      - GATEWAY_PORT=9930
       # llama-server stays on the Mac's loopback, which Docker Desktop exposes
       # under this name.
       - UPSTREAM_HOST=host.docker.internal
       # What the agent sends in place of the server's key. It isn't a secret,
       # and it must match the agent's ANTHROPIC_AUTH_TOKEN below.
       - GATEWAY_CLIENT_TOKEN=ltd-sandbox-placeholder
-      - GATEWAY_KEY_FILE=/run/llama-api-key
-      # Passed through only if set; the gateway has the defaults.
-      - UPSTREAM_PORT
-      - GATEWAY_FOLD_SYSTEM
+      # In the logs/gateway mount, below.
+      - GATEWAY_LOG_FILE=/app/logs/gateway/gateway.jsonl
     volumes:
       - ./logs/gateway:/app/logs/gateway
-      # Needs ~/.config/ltd in Docker Desktop's file sharing. Without
-      # create_host_path: false, a missing key file would leave a directory in
-      # its place, which breaks model/serve.sh too.
-      - type: bind
-        source: ${HOME}/.config/ltd/llama-api-key
-        target: /run/llama-api-key
-        read_only: true
-        bind:
-          create_host_path: false
     networks:
       - ltd-bridge
       - ltd-internal

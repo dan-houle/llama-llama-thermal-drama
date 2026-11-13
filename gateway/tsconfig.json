@@ -1,8 +1,5 @@
 {
-  // Node runs the .ts files directly by stripping types, so only erasable
-  // syntax is allowed (no enums, namespaces or parameter properties).
-  // `pnpm build` compiles to dist/, beside src/, so paths from the code to the
-  // repo stay the same.
+  // docs/typescript.md explains these settings.
   "extends": "@tsconfig/strictest/tsconfig.json",
   "compilerOptions": {
     "target": "esnext",

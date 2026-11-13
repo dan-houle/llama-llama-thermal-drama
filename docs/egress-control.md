@@ -78,12 +78,12 @@ Run checks 1 to 5 inside a session, approving each command. Check 5 applies once
    getent hosts ltd-gateway
    ```
 
-3. The gateway exposes only the Messages paths. Expect `404` for both, then `403` for a name it isn't reached by:
+3. The gateway exposes only the Messages paths. Expect `404` for all three: two paths it doesn't serve, and a name it isn't reached by.
 
    ```sh
    curl -s -o /dev/null -w '%{http_code}\n' ltd-gateway:9930/slots
    curl -s -o /dev/null -w '%{http_code}\n' ltd-gateway:9930/health
-   curl -s -o /dev/null -w '%{http_code}\n' ltd-gateway:9930/v1/messages -H 'Host: evil.example'
+   curl -s -o /dev/null -w '%{http_code}\n' ltd-gateway:9930/anthropic/v1/messages -X POST -H 'Host: evil.example'
    ```
 
 4. The key isn't in the container. Expect only the placeholder:

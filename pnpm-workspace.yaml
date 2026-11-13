@@ -11,3 +11,6 @@ allowBuilds:
 # Minimum release age in minutes: 3 days. Installs and the image build fail if
 # the lockfile holds anything newer.
 minimumReleaseAge: 4320
+
+overrides:
+  minimatch@>=7.0.0 <11.0.1: ^11.0.1
