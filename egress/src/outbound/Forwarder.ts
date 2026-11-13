@@ -1,12 +1,12 @@
 // The only way a request leaves the proxy: a new HTTPS request to the
 // tunnel's host, rebuilt from the client's method, path, headers and body,
 // over a connection to a checked address.
-import type { ClientRequest, IncomingMessage } from "node:http";
-import { Agent, request as httpsRequest } from "node:https";
-import { IDLE_TIMEOUT_MS } from "../limits.ts";
-import { PublicAddressLookup } from "./PublicAddressLookup.ts";
-import { requestHeaders } from "./forwardedHeaders.ts";
-import type { ForwarderOptions } from "./types/ForwarderOptions.ts";
+import type { ClientRequest, IncomingMessage } from 'node:http';
+import { Agent, request as httpsRequest } from 'node:https';
+import { IDLE_TIMEOUT_MS } from '../limits.ts';
+import { PublicAddressLookup } from './PublicAddressLookup.ts';
+import { requestHeaders } from './forwardedHeaders.ts';
+import type { ForwarderOptions } from './types/ForwarderOptions.ts';
 
 export class Forwarder {
   private readonly agent = new Agent({ keepAlive: true });
@@ -15,10 +15,7 @@ export class Forwarder {
   private readonly port: number;
 
   constructor(options: ForwarderOptions = {}) {
-    this.checkedLookup = new PublicAddressLookup(
-      options.resolve,
-      options.addressAllowed,
-    );
+    this.checkedLookup = new PublicAddressLookup(options.resolve, options.addressAllowed);
     this.ca = options.ca;
     this.port = options.port ?? 443;
   }

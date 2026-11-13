@@ -1,4 +1,4 @@
-import type { LogRecord } from "./LogRecord.ts";
+import type { LogRecord } from './LogRecord.ts';
 
 // write() never throws: a failed write is reported on the console, since the
 // request's fate is already decided.

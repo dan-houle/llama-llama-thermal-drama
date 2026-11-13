@@ -1,4 +1,4 @@
-import type { Resolver } from "./Resolver.ts";
+import type { Resolver } from './Resolver.ts';
 
 // For tests; production uses the defaults.
 export type ForwarderOptions = {

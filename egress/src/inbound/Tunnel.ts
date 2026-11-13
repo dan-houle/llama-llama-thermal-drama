@@ -1,10 +1,10 @@
 // One CONNECT tunnel: the client's TLS session over the raw socket, served
 // with the proxy's leaf and HTTP/1.1 only. It closes itself when idle or on
 // error.
-import type { Socket } from "node:net";
-import type { Duplex } from "node:stream";
-import { TLSSocket, type SecureContext } from "node:tls";
-import { IDLE_TIMEOUT_MS } from "../limits.ts";
+import type { Socket } from 'node:net';
+import type { Duplex } from 'node:stream';
+import { TLSSocket, type SecureContext } from 'node:tls';
+import { IDLE_TIMEOUT_MS } from '../limits.ts';
 
 export class Tunnel {
   readonly target: string; // as the CONNECT request line sent it
@@ -26,22 +26,22 @@ export class Tunnel {
     this.raw = raw;
     this.openTunnels = openTunnels;
     (raw as Socket).setTimeout(IDLE_TIMEOUT_MS);
-    raw.on("timeout", this.destroy);
-    raw.on("error", this.destroy);
-    raw.on("close", this.onClose);
+    raw.on('timeout', this.destroy);
+    raw.on('error', this.destroy);
+    raw.on('close', this.onClose);
     this.tls = new TLSSocket(raw, {
       isServer: true,
       secureContext,
-      ALPNProtocols: ["http/1.1"],
+      ALPNProtocols: ['http/1.1'],
     });
-    this.tls.on("secure", this.onSecure);
-    this.tls.on("error", this.onTlsError);
+    this.tls.on('secure', this.onSecure);
+    this.tls.on('error', this.onTlsError);
     openTunnels.add(this);
   }
 
   // The name the client sent in its TLS handshake, or null for none.
   get sni(): string | null {
-    return typeof this.tls.servername === "string" ? this.tls.servername : null;
+    return typeof this.tls.servername === 'string' ? this.tls.servername : null;
   }
 
   readonly destroy = (): void => {
@@ -58,9 +58,7 @@ export class Tunnel {
 
   private readonly onTlsError = (error: Error): void => {
     if (!this.secured) {
-      console.error(
-        `ltd-egress: TLS with a client failed (${this.host}): ${error.message}`,
-      );
+      console.error(`ltd-egress: TLS with a client failed (${this.host}): ${error.message}`);
     }
     this.tls.destroy();
   };

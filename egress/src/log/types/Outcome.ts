@@ -1,8 +1,8 @@
-import type { BodyLog } from "./BodyLog.ts";
+import type { BodyLog } from './BodyLog.ts';
 
 // The second half of a log record: what happened to the request.
 export type Outcome = {
-  decision: "allow" | "deny";
+  decision: 'allow' | 'deny';
   reason: string | null;
   status: number | null;
   bytes: number | null; // of the response body

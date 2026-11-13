@@ -1,12 +1,12 @@
 // A request that may not go out: answered 403, and logged with a sample of
 // the body it tried to send.
-import type { IncomingMessage, ServerResponse } from "node:http";
-import { MAX_REQUEST_BODY } from "../limits.ts";
-import { BodySample } from "../log/BodySample.ts";
-import { denial } from "../log/logRecord.ts";
-import type { Arrival } from "../log/types/Arrival.ts";
-import type { LogSink } from "../log/types/LogSink.ts";
-import { sendText } from "./sendText.ts";
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { MAX_REQUEST_BODY } from '../limits.ts';
+import { BodySample } from '../log/BodySample.ts';
+import { denial } from '../log/logRecord.ts';
+import type { Arrival } from '../log/types/Arrival.ts';
+import type { LogSink } from '../log/types/LogSink.ts';
+import { sendText } from './sendText.ts';
 
 export class RefusedRequest {
   private readonly req: IncomingMessage;
@@ -34,9 +34,9 @@ export class RefusedRequest {
   // Answers once the body has arrived, or as soon as it passes the limit,
   // closing the connection.
   answerAfterBody(): void {
-    this.req.on("data", this.onBody);
-    this.req.on("end", this.answer);
-    this.req.on("error", this.answer);
+    this.req.on('data', this.onBody);
+    this.req.on('end', this.answer);
+    this.req.on('error', this.answer);
   }
 
   // Answers at once and closes the connection, leaving the body unread.
@@ -51,7 +51,7 @@ export class RefusedRequest {
   };
 
   private answerAndClose(): void {
-    this.res.once("finish", this.destroyRequest);
+    this.res.once('finish', this.destroyRequest);
     this.answer();
   }
 

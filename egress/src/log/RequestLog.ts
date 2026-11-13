@@ -1,10 +1,10 @@
 // The proxy's log: one JSON line per request in
 // logs/egress/<run>/requests.jsonl, plus a console line.
-import { appendFileSync, mkdirSync } from "node:fs";
-import { join } from "node:path";
-import { consoleLine } from "./consoleLine.ts";
-import type { LogRecord } from "./types/LogRecord.ts";
-import type { LogSink } from "./types/LogSink.ts";
+import { appendFileSync, mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { consoleLine } from './consoleLine.ts';
+import type { LogRecord } from './types/LogRecord.ts';
+import type { LogSink } from './types/LogSink.ts';
 
 export class RequestLog implements LogSink {
   readonly directory: string;
@@ -12,7 +12,7 @@ export class RequestLog implements LogSink {
 
   constructor(logRoot: string, started: Date) {
     this.directory = join(logRoot, RequestLog.timestamp(started));
-    this.path = join(this.directory, "requests.jsonl");
+    this.path = join(this.directory, 'requests.jsonl');
   }
 
   // The run directory is made with the first record, so an idle run leaves
@@ -20,11 +20,9 @@ export class RequestLog implements LogSink {
   write(record: LogRecord): void {
     try {
       mkdirSync(this.directory, { recursive: true });
-      appendFileSync(this.path, JSON.stringify(record) + "\n");
+      appendFileSync(this.path, JSON.stringify(record) + '\n');
     } catch (error) {
-      console.error(
-        `ltd-egress: could not write a log record: ${(error as Error).message}`,
-      );
+      console.error(`ltd-egress: could not write a log record: ${(error as Error).message}`);
     }
     console.log(consoleLine(record));
   }
@@ -40,7 +38,7 @@ export class RequestLog implements LogSink {
       d.getUTCSeconds(),
     ];
     const padded: string[] = [];
-    for (const part of parts) padded.push(String(part).padStart(2, "0"));
-    return `${padded.slice(0, 3).join("")}-${padded.slice(3).join("")}`;
+    for (const part of parts) padded.push(String(part).padStart(2, '0'));
+    return `${padded.slice(0, 3).join('')}-${padded.slice(3).join('')}`;
   }
 }

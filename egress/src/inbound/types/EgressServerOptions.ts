@@ -1,6 +1,6 @@
-import type { LogSink } from "../../log/types/LogSink.ts";
-import type { Forwarder } from "../../outbound/Forwarder.ts";
-import type { Allowlist } from "../../policy/Allowlist.ts";
+import type { LogSink } from '../../log/types/LogSink.ts';
+import type { Forwarder } from '../../outbound/Forwarder.ts';
+import type { Allowlist } from '../../policy/Allowlist.ts';
 
 export type EgressServerOptions = {
   allowlist: Allowlist;

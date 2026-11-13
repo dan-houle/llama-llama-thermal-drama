@@ -2,15 +2,15 @@
 // Node can't create certificates. The CA's key is deleted with the working
 // directory, so even a compromised proxy can't mint a certificate for another
 // name.
-import { execFileSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import type { Certificates } from "./types/Certificates.ts";
+import { execFileSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { Certificates } from './types/Certificates.ts';
 
 // Outlasts any run, since each start makes new certificates.
-const VALID_DAYS = "90";
+const VALID_DAYS = '90';
 
 // Plain sections, which LibreSSL accepts as well as OpenSSL.
 const OPENSSL_CONFIG = `[req]
@@ -28,93 +28,75 @@ function leafExtensions(hosts: readonly string[]): string {
   return `basicConstraints = critical, CA:FALSE
 keyUsage = critical, digitalSignature
 extendedKeyUsage = serverAuth
-subjectAltName = ${names.join(", ")}
+subjectAltName = ${names.join(', ')}
 subjectKeyIdentifier = hash
 authorityKeyIdentifier = keyid
 `;
 }
 
 export function issueCertificates(hosts: readonly string[]): Certificates {
-  const dir = mkdtempSync(join(tmpdir(), "ltd-egress-"));
+  const dir = mkdtempSync(join(tmpdir(), 'ltd-egress-'));
   try {
-    writeFileSync(join(dir, "openssl.cnf"), OPENSSL_CONFIG);
-    writeFileSync(join(dir, "leaf.ext"), leafExtensions(hosts));
+    writeFileSync(join(dir, 'openssl.cnf'), OPENSSL_CONFIG);
+    writeFileSync(join(dir, 'leaf.ext'), leafExtensions(hosts));
+    openssl(dir, 'ecparam', '-name', 'prime256v1', '-genkey', '-noout', '-out', 'ca.key');
     openssl(
       dir,
-      "ecparam",
-      "-name",
-      "prime256v1",
-      "-genkey",
-      "-noout",
-      "-out",
-      "ca.key",
-    );
-    openssl(
-      dir,
-      "req",
-      "-new",
-      "-x509",
-      "-sha256",
-      "-days",
+      'req',
+      '-new',
+      '-x509',
+      '-sha256',
+      '-days',
       VALID_DAYS,
-      "-config",
-      "openssl.cnf",
-      "-extensions",
-      "ca",
-      "-key",
-      "ca.key",
-      "-subj",
-      "/CN=ltd-egress per-start CA",
-      "-out",
-      "ca.pem",
+      '-config',
+      'openssl.cnf',
+      '-extensions',
+      'ca',
+      '-key',
+      'ca.key',
+      '-subj',
+      '/CN=ltd-egress per-start CA',
+      '-out',
+      'ca.pem',
     );
+    openssl(dir, 'ecparam', '-name', 'prime256v1', '-genkey', '-noout', '-out', 'leaf.key');
     openssl(
       dir,
-      "ecparam",
-      "-name",
-      "prime256v1",
-      "-genkey",
-      "-noout",
-      "-out",
-      "leaf.key",
-    );
-    openssl(
-      dir,
-      "req",
-      "-new",
-      "-config",
-      "openssl.cnf",
-      "-key",
-      "leaf.key",
-      "-subj",
+      'req',
+      '-new',
+      '-config',
+      'openssl.cnf',
+      '-key',
+      'leaf.key',
+      '-subj',
       `/CN=${hosts[0]}`,
-      "-out",
-      "leaf.csr",
+      '-out',
+      'leaf.csr',
     );
     openssl(
       dir,
-      "x509",
-      "-req",
-      "-sha256",
-      "-days",
+      'x509',
+      '-req',
+      '-sha256',
+      '-days',
       VALID_DAYS,
-      "-set_serial",
+      '-set_serial',
       randomSerial(),
-      "-in",
-      "leaf.csr",
-      "-CA",
-      "ca.pem",
-      "-CAkey",
-      "ca.key",
-      "-extfile",
-      "leaf.ext",
-      "-out",
-      "leaf.pem",
+      '-in',
+      'leaf.csr',
+      '-CA',
+      'ca.pem',
+      '-CAkey',
+      'ca.key',
+      '-extfile',
+      'leaf.ext',
+      '-out',
+      'leaf.pem',
     );
     return {
-      caCert: readFileSync(join(dir, "ca.pem"), "utf8"),
-      leafCert: readFileSync(join(dir, "leaf.pem"), "utf8"),
-      leafKey: readFileSync(join(dir, "leaf.key"), "utf8"),
+      caCert: readFileSync(join(dir, 'ca.pem'), 'utf8'),
+      leafCert: readFileSync(join(dir, 'leaf.pem'), 'utf8'),
+      leafKey: readFileSync(join(dir, 'leaf.key'), 'utf8'),
     };
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -123,9 +105,9 @@ export function issueCertificates(hosts: readonly string[]): Certificates {
 
 // Throws with openssl's error output if it fails.
 function openssl(dir: string, ...args: string[]): void {
-  execFileSync("openssl", args, {
+  execFileSync('openssl', args, {
     cwd: dir,
-    stdio: ["ignore", "ignore", "pipe"],
+    stdio: ['ignore', 'ignore', 'pipe'],
   });
 }
 
@@ -133,5 +115,5 @@ function openssl(dir: string, ...args: string[]): void {
 function randomSerial(): string {
   const bytes = randomBytes(16);
   bytes.writeUInt8(bytes.readUInt8(0) & 0x7f, 0);
-  return `0x${bytes.toString("hex")}`;
+  return `0x${bytes.toString('hex')}`;
 }

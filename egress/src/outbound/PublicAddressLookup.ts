@@ -1,12 +1,12 @@
 // DNS lookup for outbound connections. It refuses a name if any address isn't
 // allowed, and returns only addresses it checked, so the connection can't go
 // anywhere else.
-import type { LookupAddress } from "node:dns";
-import type { LookupFunction } from "node:net";
-import { isPublicAddress } from "../policy/isPublicAddress.ts";
-import { resolveIPv4 } from "./resolveIPv4.ts";
-import type { LookupCallback } from "./types/LookupCallback.ts";
-import type { Resolver } from "./types/Resolver.ts";
+import type { LookupAddress } from 'node:dns';
+import type { LookupFunction } from 'node:net';
+import { isPublicAddress } from '../policy/isPublicAddress.ts';
+import { resolveIPv4 } from './resolveIPv4.ts';
+import type { LookupCallback } from './types/LookupCallback.ts';
+import type { Resolver } from './types/Resolver.ts';
 
 export class PublicAddressLookup {
   private readonly resolve: Resolver;
@@ -33,24 +33,18 @@ export class PublicAddressLookup {
     const addresses: [string, ...string[]] = [first, ...rest];
     for (const address of addresses) {
       if (!this.addressAllowed(address)) {
-        throw new Error(
-          `${hostname} resolves to ${address}, which isn't public`,
-        );
+        throw new Error(`${hostname} resolves to ${address}, which isn't public`);
       }
     }
     return addresses;
   }
 
-  private async answer(
-    hostname: string,
-    all: boolean,
-    callback: LookupCallback,
-  ): Promise<void> {
+  private async answer(hostname: string, all: boolean, callback: LookupCallback): Promise<void> {
     let addresses: [string, ...string[]];
     try {
       addresses = await this.addressesFor(hostname);
     } catch (error) {
-      callback(error as NodeJS.ErrnoException, "", 0);
+      callback(error as NodeJS.ErrnoException, '', 0);
       return;
     }
     if (!all) {

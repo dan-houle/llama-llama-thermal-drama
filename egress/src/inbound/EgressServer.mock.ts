@@ -1,21 +1,21 @@
 // The real EgressServer, wired to mocks on a free local port. Names resolve
 // to the mock sites and only 127.0.0.1 counts as public, unless a test passes
 // other options.
-import { once } from "node:events";
-import { connect as netConnect } from "node:net";
-import { connect as tlsConnect } from "node:tls";
-import { issueCertificates } from "../certs/issueCertificates.ts";
-import type { Certificates } from "../certs/types/Certificates.ts";
-import { MockRequestLog } from "../log/RequestLog.mock.ts";
-import { MockAllowlist } from "../policy/Allowlist.mock.ts";
-import { isLoopback } from "../policy/isPublicAddress.mock.ts";
-import { Forwarder } from "../outbound/Forwarder.ts";
-import { resolvesToLoopback } from "../outbound/resolveIPv4.mock.ts";
-import { EgressServer } from "./EgressServer.ts";
-import { MockSandboxClient, NO_REPLY } from "./SandboxClient.mock.ts";
-import type { EgressServerUnderTestOptions } from "./types/EgressServerUnderTestOptions.mock.ts";
-import type { Reply } from "./types/Reply.mock.ts";
-import type { SendOptions } from "./types/SendOptions.mock.ts";
+import { once } from 'node:events';
+import { connect as netConnect } from 'node:net';
+import { connect as tlsConnect } from 'node:tls';
+import { issueCertificates } from '../certs/issueCertificates.ts';
+import type { Certificates } from '../certs/types/Certificates.ts';
+import { MockRequestLog } from '../log/RequestLog.mock.ts';
+import { MockAllowlist } from '../policy/Allowlist.mock.ts';
+import { isLoopback } from '../policy/isPublicAddress.mock.ts';
+import { Forwarder } from '../outbound/Forwarder.ts';
+import { resolvesToLoopback } from '../outbound/resolveIPv4.mock.ts';
+import { EgressServer } from './EgressServer.ts';
+import { MockSandboxClient, NO_REPLY } from './SandboxClient.mock.ts';
+import type { EgressServerUnderTestOptions } from './types/EgressServerUnderTestOptions.mock.ts';
+import type { Reply } from './types/Reply.mock.ts';
+import type { SendOptions } from './types/SendOptions.mock.ts';
 
 export class EgressServerUnderTest {
   readonly log = new MockRequestLog();
@@ -42,7 +42,7 @@ export class EgressServerUnderTest {
   }
 
   async start(): Promise<this> {
-    this.port = (await this.server.listen(0, "127.0.0.1")).port;
+    this.port = (await this.server.listen(0, '127.0.0.1')).port;
     return this;
   }
 
@@ -58,7 +58,7 @@ export class EgressServerUnderTest {
     sni: string | null,
     alpn?: string[],
   ): Promise<{ status: number | null; client: MockSandboxClient }> {
-    const raw = netConnect(this.port, "127.0.0.1");
+    const raw = netConnect(this.port, '127.0.0.1');
     const plain = new MockSandboxClient(raw);
     plain.send(`CONNECT ${target} HTTP/1.1\r\nHost: ${target}\r\n\r\n`);
     const { status } = await plain.reply({ headOnly: true });
@@ -66,19 +66,19 @@ export class EgressServerUnderTest {
     plain.stopReading();
     const socket = tlsConnect({
       socket: raw,
-      servername: sni ?? "",
+      servername: sni ?? '',
       ca: this.certificates.caCert,
       checkServerIdentity: EgressServerUnderTest.acceptAnyName,
       ALPNProtocols: alpn,
     });
-    await once(socket, "secureConnect");
+    await once(socket, 'secureConnect');
     return { status, client: new MockSandboxClient(socket) };
   }
 
   // Sends one request through a new tunnel. The SNI is the host unless
   // options.sni is set.
   async send(request: string, options: SendOptions = {}): Promise<Reply> {
-    const host = options.host ?? "registry.npmjs.org";
+    const host = options.host ?? 'registry.npmjs.org';
     const sni = options.sni === undefined ? host : options.sni;
     const { status, client } = await this.tunnel(`${host}:443`, sni);
     try {

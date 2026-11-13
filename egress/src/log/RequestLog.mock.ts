@@ -1,7 +1,7 @@
 // The proxy's log for tests, kept in memory.
-import { setTimeout as sleep } from "node:timers/promises";
-import type { LogRecord } from "./types/LogRecord.ts";
-import type { LogSink } from "./types/LogSink.ts";
+import { setTimeout as sleep } from 'node:timers/promises';
+import type { LogRecord } from './types/LogRecord.ts';
+import type { LogSink } from './types/LogSink.ts';
 
 export class MockRequestLog implements LogSink {
   records: LogRecord[] = [];
@@ -20,10 +20,7 @@ export class MockRequestLog implements LogSink {
     const deadline = Date.now() + 5000;
     while (Date.now() <= deadline) {
       for (const record of this.records) {
-        if (
-          record.path === path &&
-          (method === undefined || record.method === method)
-        ) {
+        if (record.path === path && (method === undefined || record.method === method)) {
           return record;
         }
       }
