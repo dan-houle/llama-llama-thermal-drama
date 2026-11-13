@@ -51,6 +51,6 @@ From the repo root, before committing:
 pnpm check && pnpm lint && pnpm format:check && pnpm test
 ```
 
-`pnpm check-all` runs each package's own fix-then-check set through `pnpm -r --if-present check-all` (currently `format:check`, `check`, `lint`, `test`).
+`pnpm check-all` runs each package's own check set through `pnpm -r --if-present check-all`; only `gateway` defines one, and it runs `format:check`, `check`, `lint`, `test` in sequence, so it checks rather than fixes.
 
 `pnpm format` fixes formatting. ESLint runs with its recommended rules, unchanged. Prettier runs with its default settings, except that `gateway/.prettierrc` sets 100 columns and single quotes.
