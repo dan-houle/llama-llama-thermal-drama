@@ -1,65 +1,29 @@
-import { dispose, getLogger } from "@logtape/logtape";
-import { readConfig } from "./config/readConfig.ts";
-import { readUpstreamKey } from "./config/readUpstreamKey.ts";
-import type { Config } from "./config/types/Config.ts";
-import { configureLogging } from "./log/configureLogging.ts";
-import { errorMessage } from "./log/errorMessage.ts";
-import { GatewayServer } from "./server/GatewayServer.ts";
+import { buildApp } from './buildApp.ts';
+import { resolveConfig } from './config/resolveConfig.ts';
+import { buildLoggerOptions } from './log/buildLoggerOptions.ts';
 
-let config: Config;
-let upstreamKey: string;
-try {
-  config = readConfig(process.env);
-  upstreamKey = readUpstreamKey(config.upstreamKeyFile);
-  await configureLogging({
-    file: config.logFile,
-    maxBytes: config.logMaxMegabytes * 1024 * 1024,
-    rotatedFilesKept: config.logRotatedFilesKept,
-    level: config.logLevel,
-  });
-} catch (err) {
-  console.error(`gateway: ${errorMessage(err)}`);
-  process.exit(1);
-}
-const logger = getLogger(["gateway"]);
-const server = new GatewayServer({
-  clientToken: config.clientToken,
-  rewriteSystemMessages: config.rewriteSystemMessages,
-  maxBodyBytes: config.maxBodyMegabytes * 1024 * 1024,
-  upstream: {
-    host: config.upstreamHost,
-    port: config.upstreamPort,
-    key: upstreamKey,
-  },
+const config = resolveConfig(process.env);
+const loggerOptions = buildLoggerOptions({
+  logLevel: config.GATEWAY_LOG_LEVEL,
+  logFile: config.GATEWAY_LOG_FILE,
 });
-process.once("SIGTERM", shutdown);
-process.once("SIGINT", shutdown);
+const app = buildApp(config, { logger: loggerOptions });
 
-const listen = `${config.listenHost}:${config.listenPort}`;
+// Closing the app ends open responses and lets the log flush before Node exits.
+process.once('SIGINT', stop);
+process.once('SIGTERM', stop);
+
 try {
-  await server.listen(config.listenPort, config.listenHost);
-} catch (err) {
-  logger.fatal("cannot listen on {listen}: {error}", {
-    listen,
-    error: errorMessage(err),
+  await app.listen({
+    host: app.config.GATEWAY_HOST,
+    port: app.config.GATEWAY_PORT,
   });
-  await dispose();
+} catch (err) {
+  app.log.error(err);
   process.exit(1);
 }
-logger.info(
-  "{listen} -> {upstream}, system message rewrite {rewrite}, logging {logLevel} to {file}",
-  {
-    listen,
-    upstream: `${config.upstreamHost}:${config.upstreamPort}`,
-    rewrite: config.rewriteSystemMessages ? "on" : "off",
-    logLevel: config.logLevel,
-    file: config.logFile,
-  },
-);
 
-async function shutdown(): Promise<void> {
-  logger.info("stopping");
-  await server.close();
-  await dispose();
-  process.exit(0);
+async function stop(signal: NodeJS.Signals): Promise<void> {
+  app.log.info({ signal }, 'stopping');
+  await app.close();
 }

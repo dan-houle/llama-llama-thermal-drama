@@ -8,7 +8,7 @@ These are the target principles of the project. Wherever a principle is aspirati
 2. Tools in this project must not send any other data or telemetry to a third party without explicitly declaring an exception and naming the purpose in documentation.
 3. The project must be able to log where each component is sending data, so users can inspect logs and understand what web traffic left the host.
 4. Logs must be treated as sensitive and they must not leave the host machine. They must not contain credentials.
-5. Users must be able to delete logs and / or opt out of logging entirely.
+5. Users must be able to delete logs and / or opt out of all prompt and data logging.
 
 ## Security and Agent Isolation
 

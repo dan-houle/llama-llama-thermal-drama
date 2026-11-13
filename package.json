@@ -2,14 +2,6 @@
   "name": "ltd",
   "private": true,
   "type": "module",
-  "packageManager": "pnpm@12.16.1",
-  "devEngines": {
-    "runtime": {
-      "name": "node",
-      "version": "24.22.2",
-      "onFail": "download"
-    }
-  },
   "scripts": {
     "build": "pnpm -r --if-present build",
     "test": "pnpm -r --if-present test",
@@ -17,6 +9,6 @@
     "lint": "pnpm -r --if-present lint",
     "format": "pnpm -r --if-present format",
     "format:check": "pnpm -r --if-present format:check",
-    "check-all": "pnpm format && pnpm check && pnpm lint && pnpm test"
+    "check-all": "pnpm -r --if-present check-all"
   }
 }

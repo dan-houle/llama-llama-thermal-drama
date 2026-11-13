@@ -1,117 +1,120 @@
 # gateway
 
-A logging proxy between Claude Code and `llama-server`: it forwards only what its access control allows, adds `llama-server`'s key, and logs each request.
+A logging proxy between Claude Code and `llama-server`: it accepts only the Messages requests Claude Code sends, checks each against a schema, adds `llama-server`'s key, and logs each request.
 
 ```
-Claude Code (Docker) ──► ltd-gateway:9930 (Docker) ──► llama-server 127.0.0.1:9931 (Mac)
+Claude Code (Docker) ──► ltd-gateway:9930/anthropic (Docker) ──► llama-server 127.0.0.1:9931 (Mac)
 ```
 
-Responses stream through as they arrive. Bodies go through unchanged except for the system message rewrite, and headers are rewritten as any proxy's are: see Access control. Its only runtime dependency is LogTape, for logging: three packages with no dependencies of their own.
+Responses stream through as they arrive. Request bodies go through re-encoded as JSON, with the system message rewrite as the only change. It's a Fastify app, with TypeBox for its schemas, and pino for logging.
 
 ## Run
 
-`docker compose up`, from the repo root, runs it with one console line per request. Each start rebuilds the image, which needs Docker Hub, and npm when the dependencies or base image change.
+`docker compose up`, from the repo root, runs it with its log on the console. It needs `UPSTREAM_API_KEY`, `llama-server`'s key, copied from `~/.config/ltd/llama-api-key` into `gateway/.env`. Each start rebuilds the image, which needs Docker Hub, and npm when the dependencies or base image change.
 
 ## Configuration
 
-Environment variables override the defaults in `src/config/defaults.ts`. `src/config/readConfig.ts` checks them at startup: if any is invalid, the gateway doesn't start, and the error lists every problem. An empty variable counts as unset.
+Environment variables override the defaults in `src/config/defaults.ts`. `src/config/resolveConfig.ts` checks them against `src/config/ConfigSchema.ts` at startup: the first invalid one stops the gateway, with an error that names it but not its value. An empty variable is invalid, not unset.
 
-| Variable                          | Default                                  | What it does                                                       |
-| --------------------------------- | ---------------------------------------- | ------------------------------------------------------------------ |
-| `GATEWAY_HOST`                    | `127.0.0.1`                              | The address to listen on                                           |
-| `GATEWAY_PORT`                    | `9930`                                   | The port to listen on                                              |
-| `UPSTREAM_HOST`                   | `127.0.0.1`                              | `llama-server`'s host                                              |
-| `UPSTREAM_PORT`                   | `9931`                                   | `llama-server`'s port                                              |
-| `GATEWAY_REWRITE_SYSTEM_MESSAGES` | `1`                                      | `0` turns the system message rewrite off                           |
-| `GATEWAY_MAX_BODY_MB`             | `16`                                     | The largest request body, in MiB, up to 100; a bigger one gets 413 |
-| `GATEWAY_CLIENT_TOKEN`            | none: required                           | The token clients must send                                        |
-| `UPSTREAM_KEY_FILE`               | `~/.config/ltd/llama-api-key`            | The file holding `llama-server`'s key                              |
-| `GATEWAY_LOG_FILE`                | `logs/gateway/gateway.jsonl` in the repo | The log file                                                       |
-| `GATEWAY_LOG_MAX_MB`              | `100`                                    | The log file's size, in MiB, before it rotates                     |
-| `GATEWAY_LOG_ROTATED_FILES`       | `10`                                     | How many rotated logs to keep, besides the current one             |
-| `GATEWAY_LOG_LEVEL`               | `info`                                   | The lowest level logged: see Logs                                  |
+| Variable                          | Default                                  | What it does                                                                    |
+| --------------------------------- | ---------------------------------------- | ------------------------------------------------------------------------------- |
+| `GATEWAY_HOST`                    | `127.0.0.1`                              | The address to listen on                                                        |
+| `GATEWAY_PORT`                    | `9930`                                   | The port to listen on                                                           |
+| `GATEWAY_CLIENT_TOKEN`            | `ltd-sandbox-placeholder`                | The token clients must send                                                     |
+| `UPSTREAM_HOST`                   | `127.0.0.1`                              | `llama-server`'s host                                                           |
+| `UPSTREAM_PORT`                   | `9931`                                   | `llama-server`'s port                                                           |
+| `UPSTREAM_API_KEY`                | none: required                           | `llama-server`'s key                                                            |
+| `GATEWAY_MAX_BODY_MB`             | `16`                                     | The largest request body, in MiB, from 1 to 100; a bigger one gets `413`        |
+| `GATEWAY_REWRITE_SYSTEM_MESSAGES` | `1`                                      | `0` turns the system message rewrite off                                        |
+| `GATEWAY_LOG_LEVEL`               | `info`                                   | The lowest level logged: `trace`, `debug`, `info`, `warn`, `error`, `fatal`     |
+| `GATEWAY_LOG_FILE`                | `logs/gateway/gateway.jsonl` in the repo | The log file, created if missing; a relative path is from the working directory |
 
-Under compose, the container always listens on 9930, and `GATEWAY_PORT` instead sets the port published on `127.0.0.1`, which the agent doesn't use. `UPSTREAM_PORT`, `GATEWAY_REWRITE_SYSTEM_MESSAGES`, `GATEWAY_MAX_BODY_MB`, `GATEWAY_LOG_LEVEL`, `GATEWAY_LOG_MAX_MB` and `GATEWAY_LOG_ROTATED_FILES` are passed through when set, from the shell or from a `.env` file at the repo root, which Compose reads: copy [`.env.example`](../.env.example). `compose.yaml` sets the rest.
+`pnpm start` and compose both read `gateway/.env`: copy [`.env.example`](.env.example), which lists each setting at its default. In the container, `compose.yaml` sets `GATEWAY_HOST`, `GATEWAY_PORT`, `UPSTREAM_HOST`, `GATEWAY_CLIENT_TOKEN` and `GATEWAY_LOG_FILE`, which win over the file, and publishes the port on `127.0.0.1:9930` only. Under `pnpm start`, a variable set in the shell wins over the file. Under compose the shell doesn't count, so `GATEWAY_LOG_LEVEL=trace docker compose up` changes nothing: set it in the file.
 
 ## The container
 
-The image holds the compiled JavaScript, `package.json` and LogTape, built in a stage that installs everything from `pnpm-lock.yaml`.
+The image holds the compiled JavaScript, `package.json` and the runtime dependencies, built in a stage that installs everything from `pnpm-lock.yaml`. `Dockerfile.dockerignore` sends the build only what it copies, so the tests, the mocks and `gateway/.env` stay out.
 
-`compose.yaml` runs it as `node` (uid 1000) with no capabilities, `no-new-privileges`, a read-only root filesystem, and limits of 1 CPU, 1 GB and 256 processes. It mounts `logs/gateway/` read-write and the key file read-only, so this repo and `~/.config/ltd` must be shared with Docker Desktop. Without the key file the container doesn't start.
+`compose.yaml` runs it as `node` (uid 1000) with no capabilities, `no-new-privileges`, a read-only root filesystem, and limits of 1 CPU, 1 GB and 256 processes. It mounts `logs/gateway/` read-write and sets `GATEWAY_LOG_FILE` inside it, so this repo must be shared with Docker Desktop. The key is in the container's environment, where `docker inspect` and any process in the container can read it: it's there to stop web pages, not local processes. Without it the gateway doesn't start.
 
 `llama-server` runs on the Mac for the Metal GPU, and the gateway reaches it at `host.docker.internal`. The gateway is on `ltd-bridge`, for that route and its published port, and on `ltd-internal`, the agent's only network.
 
 ## Access control
 
-The agent holds a fixed placeholder, `ltd-sandbox-placeholder`, instead of `llama-server`'s key. `src/access/accessRefusalFor.ts` checks, in order:
+The agent holds a fixed placeholder, `ltd-sandbox-placeholder`, instead of `llama-server`'s key. A request is checked in this order:
 
-| The request needs                                                                     | Otherwise |
-| ------------------------------------------------------------------------------------- | --------- |
-| A `Host` of `ltd-gateway`, `127.0.0.1` or `localhost`, on any port                    | `403`     |
-| `POST` to `/v1/messages` or `/v1/messages/count_tokens`, with or without `?beta=true` | `404`     |
-| The placeholder, as `Authorization: Bearer <placeholder>` or `x-api-key`              | `401`     |
+| The request needs                                                                             | Otherwise | Checked by                               |
+| --------------------------------------------------------------------------------------------- | --------- | ---------------------------------------- |
+| A `Host` of `ltd-gateway`, `127.0.0.1` or `localhost`, on any port                            | `404`     | `src/guards/rejectUnknownHosts.ts`       |
+| `POST` to `/anthropic/v1/messages` or `/anthropic/v1/messages/count_tokens`                   | `404`     | Fastify's router                         |
+| The placeholder, as `Authorization: Bearer <placeholder>`                                     | `401`     | `src/guards/rejectWithoutClientToken.ts` |
+| `Content-Type: application/json`                                                              | `415`     | Fastify                                  |
+| A body up to `GATEWAY_MAX_BODY_MB`                                                            | `413`     | Fastify                                  |
+| Headers, query and body its route's schema accepts, including `anthropic-version: 2023-06-01` | `400`     | Fastify, with `src/anthropic/schemas/`   |
 
-Access control decides from the headers alone, so a refused request's body is never kept: Node reads and discards it. A request that passes has its body read, up to `GATEWAY_MAX_BODY_MB`: a bigger one is read to its end and dropped, so the client gets a `413` rather than a cut connection, and it's logged as refused with the size it sent and no body.
+The host and the token are checked from the headers alone, before the body is read, and an unknown host gets the same `404` as an unknown path. A body over the limit is refused from its `Content-Length`, or as it's read when it has none; over a real connection curl still gets the `413` rather than a reset (checked 2026-11-11 at 17 and 50 MB, and chunked). The schemas accept only what Claude Code sends: at most `?beta=true` as the query, and in the body, no field a schema doesn't name, except inside tool inputs and their schemas. So a body can't carry `llama-server`'s own request fields, such as sampling settings or `chat_template_kwargs`.
 
-A request that passes goes to `llama-server` with the real key in place of the placeholder, with `Host` and `Content-Length` set for that connection, and without hop-by-hop headers such as `Connection` and `Transfer-Encoding`. `src/headers/withoutHopByHopHeaders.ts` strips those from the response too. Everything else goes as sent. Nothing else is reachable, `/slots` and `/health` included. The placeholder isn't secret, so anything on the Mac or in a container can send it. Websites can't: a cross-origin page must send it in a header, which needs a preflight, and the preflight, an `OPTIONS`, gets `404`. A page using DNS rebinding needs no preflight, but sends its own domain as `Host`, which gets `403`, unless that domain is `ltd-gateway` (`docs/backlog.md`). The unit tests send both; the attacks themselves are untested.
+A request that passes goes to `llama-server` at the same path, without the query, re-encoded as JSON with only `authorization` (the real key), `content-type` and `content-length`: no client header goes upstream. The response comes back as it arrives, with `llama-server`'s status and only its `content-type` header. Its errors go to the client as they are, except a `401` or `403`, which means the gateway's key was refused and gets `502`, as does a failed connection. If the client leaves, the request to `llama-server` is dropped, so it stops reading a prompt nobody is waiting for. Stopping the gateway with SIGTERM or SIGINT ends open responses before it exits.
 
-Bodies aren't inspected: `llama-server` runs with `--offline` and no vision projector, so nothing in a body can make it fetch. A body can still carry `llama-server`'s own request fields, such as sampling settings, so a client could slow or stall generation for itself and any other session. That's accepted: the gateway's only client is the agent, and the body limit bounds what it can send.
+Nothing else is reachable, `/slots` and `/health` included. The placeholder isn't secret, so anything on the Mac or in a container can send it. Websites can't: a cross-origin page must send it in a header, which needs a preflight, and the preflight, an `OPTIONS`, gets `404`. The bodies a page can send without a preflight, `text/plain`, form or multipart, get `401`, or `415` with the token. A page using DNS rebinding needs no preflight, but sends its own domain as `Host`, which gets `404`, unless that domain is `ltd-gateway` (`docs/backlog.md`). The unit tests send both; the attacks themselves are untested. `llama-server` runs with `--offline` and no vision projector, so nothing in a body can make it fetch.
 
 ## The system message rewrite
 
 Claude Code doesn't recognize the model, so it sends some reminders, starting with the environment details, as `role: "system"` entries inside `messages`. Qwen's templates accept a system message only at the start, so `llama-server` answers `500` and Claude Code retries until it gives up.
 
-On both Messages paths, `src/systemMessages/rewriteSystemMessagesAsUserReminders.ts` turns each such entry into a `role: "user"` message in the same position, wrapped in `<system-reminder>` tags unless it already is. Nothing moves, so earlier history renders the same and the prompt cache stays valid. Appending to the previous user message instead would put the reminder ahead of that message's tool results, since `llama-server` renders text first.
+On both routes, `src/anthropic/rewriteAnthropicSystemMessages.ts` turns each such entry into a `role: "user"` message in the same position, wrapped in `<system-reminder>` tags unless it already is. Nothing moves, so earlier history renders the same and the prompt cache stays valid. Appending to the previous user message instead would put the reminder ahead of that message's tool results, since `llama-server` renders text first.
 
 ## Logs
 
-The gateway logs through LogTape at `GATEWAY_LOG_LEVEL` and above, to the console and to `logs/gateway/gateway.jsonl` alike. The startup line shows the level and the file's path in the container. Each request logs:
+The gateway logs through Fastify's pino logger at `GATEWAY_LOG_LEVEL` and above, as JSON lines to `GATEWAY_LOG_FILE` and to the console, request bodies included at `trace`. By default `pnpm start` and the container write to the same file, `logs/gateway/gateway.jsonl`, which is appended to and never rotated. Each line of a request carries its `reqId`, a UUIDv7, which is how a request's lines are found together. A request logs:
 
-| Level     | Entry                                     |
-| --------- | ----------------------------------------- |
-| `debug`   | Its whole record, with headers and bodies |
-| `info`    | A summary, when it was forwarded          |
-| `warning` | A summary, when it was refused            |
-| `error`   | A summary, when it failed                 |
+| Level            | `msg`                                                | Fields                                                                                     |
+| ---------------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `info`           | `incoming request`                                   | `req`: method, URL, `Host` and the client's address                                        |
+| `debug`          | `client request`                                     | `clientRequestHeaders`: Claude Code's headers, and whether a token or `x-api-key` was sent |
+| `trace`          | `client request body`                                | `clientRequestBody`, before the schema check                                               |
+| `debug`          | `upstream request`                                   | The path, bytes sent, model, and counts of messages and rewritten messages                 |
+| `trace`          | `upstream request body`                              | `upstreamRequestBody`, when the rewrite changed it                                         |
+| `info`           | `request completed`                                  | `res.statusCode` and `responseTime`, in ms                                                 |
+| `info` or `warn` | `upstream request completed`, `aborted` or `errored` | `upstreamStatus`, `upstreamFirstByteTime` and `upstreamResponseTime`, in ms                |
 
-So `info`, the default, keeps a summary of every request, and `debug` adds the records. A request whose client leaves before its body has arrived gets no record, only a `debug` line saying it was dropped. The gateway's own messages use the same levels: the startup and stopping lines are `info`, a request it failed to handle `error`, and a failed start `fatal`. `trace` keeps what `debug` does.
+So `info`, the default, keeps each request's method, URL, status and timings, with no headers or bodies. `debug` adds Claude Code's headers, among them its request class (`x-claude-code-request-class`: `main`, `subagent`, `compaction`, `auxiliary` and so on), and `trace` adds whole request bodies, your code and prompts included. Responses aren't logged at any level. An upstream request is a warning when it failed or got an error status. Fastify logs a refused request's error at `info`, naming the fields that failed but never their values, a `5xx` at `error`, and an unknown host or path as `Route POST:<url> not found`. A client that leaves mid-response, as Claude Code does when interrupted, logs Fastify's `stream closed prematurely` and `upstream request aborted`, both at `info`, and `llama-server` stops generating. Outside requests, it logs `Server listening at <address>`, once per network interface when the host is `0.0.0.0`, and `stopping`, with the signal, both at `info`. An invalid configuration stops it before the logger exists, with the error on stderr.
 
-A summary has no headers or bodies. A record adds `request`, `upstream_response` and, when the system message rewrite changed the request, `forwarded_body`; `src/log/types/ExchangeRecord.ts` has every field. `status` is what the client was answered, or `499` if the exchange ended before an answer. A refused request has `gateway_response`, the gateway's own answer, in place of `upstream_response`, and one that access control refused has `bytes.received` of `0`, since its body wasn't read.
+Each line of the file is pino's JSON: `level` as a number (`10` trace, `20` debug, `30` info, `40` warn, `50` error, `60` fatal), `time`, `reqId`, the line's fields, then `msg`. Under compose, Docker's own logs keep the console's copy, request bodies included.
 
-LogTape writes each entry as it's logged, with only the `fsync` off the event loop, so at `debug` a large record briefly holds up responses streaming at the same time. Stopping the gateway ends each open exchange with a record saying so, then flushes the log, so a stop loses no record. A write that would take the file past `GATEWAY_LOG_MAX_MB` first renames it `gateway.jsonl.1`, older ones move up to `.2` and so on, and the oldest past `GATEWAY_LOG_ROTATED_FILES` is deleted, so the defaults keep at most 11 files of 100 MiB.
-
-Each line of the file is LogTape's JSON: `@timestamp`, `level` (`DEBUG`, `INFO`, `WARN`, `ERROR` and so on), `message` and `logger`, then the entry's fields. The console prints only the message, with the time in UTC, e.g. `12:04:06.456Z [INF] gateway: request 7: main POST /v1/messages 200 in 1834ms`, so bodies never reach it. `main` is Claude Code's `x-claude-code-request-class` header (`main`, `subagent`, `compaction` or `auxiliary`), or `none`. A refused request's line ends with `refused`, a failed one's with the error, and a record's line gives its sizes, e.g. `request 7: received 54321 bytes, forwarded 54400, returned 2345`.
-
-`authorization`, `x-api-key`, `proxy-authorization` and `cookie` are logged as `<redacted>` wherever a field has one of those names, so a field with that name in a request body is redacted too. Everything else in a record is logged as sent, including your code and prompts, which is why `logs/` is gitignored.
+pino redacts `authorization` and `x-api-key` at the top of a line and under `headers` and `req.headers`, and `UPSTREAM_API_KEY` at the top and under `config`. That's a safety net: the gateway logs no credential itself, and only those exact paths are caught. Everything else is logged as sent, including your code and prompts at `trace`, which is why `logs/` is gitignored.
 
 ## Code
 
-`src/main.ts` reads the configuration and starts the server. A request goes through `GatewayServer`, which checks access from its headers, reads its body, and refuses it or sends it to `llama-server` as a `ForwardedExchange`, which streams the response back. An exchange's record is built once, when it ends, by `GatewayServer` for a refusal and by `ForwardedExchange` otherwise, and `logExchange` writes it.
+`src/main.ts` reads the configuration, builds the logger's options and the app, and listens. `src/buildApp.ts` builds the Fastify app without listening, so tests can inject requests: it adds the host check and registers `src/anthropic/anthropicRoutes.ts` under `/anthropic`. Each route checks the token, logs the body, has Fastify check the request against its schema, rewrites system messages, and hands the request to `src/upstream/sendUpstreamRequest.ts`, which streams `llama-server`'s response back and logs the outcome.
 
-The conventions are in [`docs/typescript.md`](../docs/typescript.md). `GatewayServer` and `ForwardedExchange` are tested against a mock `llama-server`, and LogTape logs to a capture (`src/log/configureLogging.mock.ts`). `src/main.test.ts` runs the gateway as a process: it won't start without a token or a key, and otherwise logs where it listens.
+The conventions are in [`docs/typescript.md`](../docs/typescript.md). No test opens a connection: the tests of the app, the routes and the upstream code replace the modules below them with `mock.module`, and a test that checks the log gives the logger a stream that collects its lines. So nothing automated shows that a client leaving drops the request to `llama-server`, or that stopping the gateway ends open responses; Verify step 4 checks the second by hand.
 
 ## Development
 
-From the repo root, with [pnpm](https://pnpm.io/installation) installed:
+From the repo root, with [mise](https://mise.jdx.dev) installed for the Node and pnpm versions in `mise.toml`:
 
 ```sh
+mise install
 pnpm install --filter '!ltd-agent'
 pnpm check          # type check
 pnpm test
 pnpm lint
 pnpm format         # or pnpm format:check
 pnpm build          # compiles to dist/, as the image does
+pnpm check-all      # format:check, check, lint, and test in sequence
 ```
 
-`pnpm --filter ltd-gateway start` runs it without Docker. It needs `GATEWAY_CLIENT_TOKEN`; Configuration lists every variable.
+`pnpm --filter ltd-gateway start` runs it without Docker, on `127.0.0.1:9930`, reading the same `gateway/.env`. That's the container's port too, so to run both, move this one from the shell, which wins over the file here: `GATEWAY_PORT=9929 pnpm --filter ltd-gateway start`. The scripts in `requests/` send it requests shaped like Claude Code's, on another port if given one. To run Claude Code through it, set `ANTHROPIC_BASE_URL=http://localhost:9930/anthropic`, with the port it's on, and `ANTHROPIC_AUTH_TOKEN=ltd-sandbox-placeholder`.
 
 ## Verify
 
-Run from the repo root with the server up and the gateway started with `GATEWAY_LOG_LEVEL=debug docker compose up`, since steps 3 and 5 read whole records:
+Run from the repo root with the server up and the gateway started by `docker compose up` with `GATEWAY_LOG_LEVEL=trace` in `gateway/.env`, since steps 3 and 5 read bodies:
 
 ```sh
 auth="Authorization: Bearer ltd-sandbox-placeholder"
-tokens() { curl -s -o /dev/null -w '%{http_code}\n' localhost:9930/v1/messages/count_tokens -H 'content-type: application/json' -d '{"model":"m","messages":[{"role":"user","content":"hi"}]}' "$@"; }
+version="anthropic-version: 2023-06-01"
+tokens() { curl -s -o /dev/null -w '%{http_code}\n' localhost:9930/anthropic/v1/messages/count_tokens -H "$version" -H 'content-type: application/json' -d '{"model":"m","messages":[{"role":"user","content":"hi"}]}' "$@"; }
 ```
 
 1. Traffic passes with the placeholder. Expect `ok` from the server, then `200` through the gateway.
@@ -121,33 +124,36 @@ tokens() { curl -s -o /dev/null -w '%{http_code}\n' localhost:9930/v1/messages/c
    tokens -H "$auth"
    ```
 
-2. Access control and the body limit refuse the rest. Expect `401` with no token, `401` with the real key, `404` for two other paths, `403` for another `Host`, and `413` for a body over the limit.
+2. Access control and the body limit refuse the rest. Expect `401` with no token, `401` with the real key, `404` for two other paths, `404` for another `Host`, and `413` for a body over the limit.
 
    ```sh
    tokens
    tokens -H "Authorization: Bearer $(cat ~/.config/ltd/llama-api-key)"
    curl -s -o /dev/null -w '%{http_code}\n' localhost:9930/health
-   curl -s -o /dev/null -w '%{http_code}\n' localhost:9930/slots -H "$auth"
+   curl -s -o /dev/null -w '%{http_code}\n' localhost:9930/anthropic/slots -H "$auth"
    tokens -H "$auth" -H 'Host: evil.example'
-   head -c 17000000 /dev/zero | curl -s -o /dev/null -w '%{http_code}\n' localhost:9930/v1/messages -H "$auth" -H 'content-type: application/json' --data-binary @-
+   head -c 17000000 /dev/zero | curl -s -o /dev/null -w '%{http_code}\n' localhost:9930/anthropic/v1/messages -H "$auth" -H "$version" -H 'content-type: application/json' --data-binary @-
    ```
 
-3. The key never reaches the logs. Expect `<redacted>`, then `0`.
+3. Bodies reach the file and Docker's logs, and the key reaches neither. Expect `200`, a count of at least `1` twice, then `0` twice.
 
    ```sh
-   tail -1 logs/gateway/gateway.jsonl | jq -r '.request.headers.authorization'
+   curl -s -o /dev/null -w '%{http_code}\n' localhost:9930/anthropic/v1/messages/count_tokens -H "$auth" -H "$version" -H 'content-type: application/json' -d '{"model":"m","messages":[{"role":"user","content":"verify-marker"}]}'
+   grep -c verify-marker logs/gateway/gateway.jsonl
+   docker logs ltd-gateway 2>&1 | grep -c verify-marker
    grep -c "$(cat ~/.config/ltd/llama-api-key)" logs/gateway/gateway.jsonl
+   docker logs ltd-gateway 2>&1 | grep -c "$(cat ~/.config/ltd/llama-api-key)"
    ```
 
-4. Claude Code goes through the gateway. Start a session (`agent/sandbox.sh`) and send one message: each request gets a summary and a record, on the console and in `gateway.jsonl`. Stop the gateway with Ctrl-C while a response is streaming: the console shows `stopping`, and the request's record has `the gateway stopped before the response ended` as its `error`.
+4. Claude Code goes through the gateway. Start a session (`agent/sandbox.sh`), send one message, then run a subagent and `/compact`, so each kind of request Claude Code sends meets the schemas: none should get `400`. Each request logs `incoming request`, `request completed` and `upstream request completed`, on the console and in `gateway.jsonl`. Stop the gateway with Ctrl-C while a response is streaming: the console shows `stopping`, then `upstream request aborted`.
 
-5. The system message rewrite works. The first `main` request's record shows `rewritten_system_messages` as `[1]` and status `200`, and its roles go from `["user","system"]` as sent to `["user","user"]` as forwarded.
+5. The system message rewrite works. The first `main` request shows `1` rewritten message and status `200`, and its roles go from `["user","system"]` as sent to `["user","user"]` as forwarded.
 
    ```sh
-   f=$(jq -c 'select(.level == "DEBUG" and .class == "main")' logs/gateway/gateway.jsonl | head -1)
-   printf '%s\n' "$f" | jq -c '.rewritten_system_messages, .upstream_response.status'
-   printf '%s\n' "$f" | jq -c '[.request.body.messages[].role], [.forwarded_body.messages[].role]'
-   printf '%s\n' "$f" | jq -r '.forwarded_body.messages[1].content' | head -5
+   id=$(jq -r 'select(.msg == "client request" and .clientRequestHeaders["x-claude-code-request-class"] == "main") | .reqId' logs/gateway/gateway.jsonl | head -1)
+   jq -c --arg id "$id" 'select(.reqId == $id) | select(.msg == "upstream request").rewrittenMessages, select(.msg == "upstream request completed").upstreamStatus' logs/gateway/gateway.jsonl
+   jq -c --arg id "$id" 'select(.reqId == $id) | (.clientRequestBody // .upstreamRequestBody // empty) | [.messages[].role]' logs/gateway/gateway.jsonl
+   jq -r --arg id "$id" 'select(.reqId == $id) | .upstreamRequestBody // empty | .messages[1].content' logs/gateway/gateway.jsonl | head -5
    ```
 
    With `GATEWAY_REWRITE_SYSTEM_MESSAGES=0`, those requests get the original `500`.

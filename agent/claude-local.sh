@@ -27,6 +27,7 @@ fi
 # MODEL, so they're set here; the same names in the settings file's env block
 # would override them.
 export ANTHROPIC_MODEL="$MODEL"
+export ANTHROPIC_DEFAULT_FABLE_MODEL="$MODEL"
 export ANTHROPIC_DEFAULT_OPUS_MODEL="$MODEL"
 export ANTHROPIC_DEFAULT_SONNET_MODEL="$MODEL"
 export ANTHROPIC_DEFAULT_HAIKU_MODEL="$MODEL"
@@ -35,11 +36,11 @@ export CLAUDE_CODE_SUBAGENT_MODEL="$MODEL"
 claude_args=(
   # The only built-in tools. Left out: Agent (subagents), WebFetch (open
   # internet, and its domain check goes to Anthropic), WebSearch (Anthropic
-  # only), and the task, todo and scheduling tools. --tools takes several
-  # values, so a flag must follow it to end the list.
+  # only), the task, todo and scheduling tools, and Glob and Grep.
+  # --tools takes several values, so a flag must follow it to end the list.
   # TODO: add back EnterPlanMode, ExitPlanMode and AskUserQuestion after
   # tuning. Their descriptions are large (EnterPlanMode alone is ~4k chars).
-  --tools "Bash,Read,Edit,Write,Glob,Grep"
+  --tools "Bash,Read,Edit,Write"
   # Only MCP servers passed with --mcp-config, which is none.
   --strict-mcp-config
   # Accept edits in the project, and ask before commands that run code and
