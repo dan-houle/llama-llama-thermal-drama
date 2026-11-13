@@ -109,6 +109,12 @@ args=(
   # and is processed again. At 0.5 the RAM cache can restore it (see
   # model/README.md).
   --slot-prompt-similarity 0.5
+  # Idle slots: by default, each request first copies every other idle slot
+  # that changed since its last copy into the RAM cache. That's for unified
+  # KV, which then clears the idle slots. Here slots keep their cache, and a
+  # slot is still saved when another conversation takes it, so the copy only
+  # delays the request (see model/README.md).
+  --no-cache-idle-slots
   # Already the default, stated so it stays that way: a request over the
   # slot size fails with an error rather than silently losing the start of
   # the conversation.
