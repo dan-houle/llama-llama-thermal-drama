@@ -92,7 +92,10 @@ I (Dan) will also do my best to write docs and comments mostly by hand so you do
    ```sh
    mkdir -p ~/.config/ltd ~/.claude-sandbox
    openssl rand -hex 32 > ~/.config/ltd/llama-api-key && chmod 600 ~/.config/ltd/llama-api-key
-   echo "UPSTREAM_API_KEY=$(cat ~/.config/ltd/llama-api-key)" >> gateway/.env && chmod 600 gateway/.env
+   ```
+
+   ```
+   UPSTREAM_API_KEY=KEY_FROM_FILE
    ```
 
 4. In Docker Desktop, under Settings, Resources, File sharing, share: this repo, any project directories that you'd like the agent to work in, and `~/.claude-sandbox`. Docker Desktop adds `/Users` and several other directories by default, choose your own adventure but it's probably a good idea to delete the defaults and only share exactly what you need.
