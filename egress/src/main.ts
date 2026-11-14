@@ -5,11 +5,14 @@ import { buildLoggerOptions } from './log/buildLoggerOptions.ts';
 import { buildProxyServer } from './server/buildProxyServer.ts';
 
 const config = resolveConfig(process.env);
-const loggerOptions = buildLoggerOptions({
-  logLevel: config.EGRESS_LOG_LEVEL,
-  logFile: config.EGRESS_LOG_FILE,
-});
-const logger = pino(loggerOptions);
+
+const logger = pino(
+  buildLoggerOptions({
+    logLevel: config.EGRESS_LOG_LEVEL,
+    logFile: config.EGRESS_LOG_FILE,
+  }),
+);
+
 const server = buildProxyServer({ logger });
 
 process.once('SIGINT', stop);

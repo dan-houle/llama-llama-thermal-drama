@@ -96,7 +96,7 @@ What's left after all this is in `egress-control.md`, "Known limits": slow leaks
 
 Each phase ends with something that runs, a command to try, tests, and one new idea. Phase 1 sets the shape every later phase adds to: each tunnel or request is one async function that runs its steps in order and writes one record at the end (`egress-proxy-research.md`, "Proposed design"). It follows `docs/typescript.md`, as the gateway does.
 
-Phases 1 to 7 run only on the Mac, driven by curl. The agent gets a route to the proxy in phase 8, once every P0 requirement holds. Code from the first version (last at `678482a`, removed in `2e5d341`) is ported in when its phase comes.
+Phases 1 to 7 run only on the Mac, driven by curl. The agent gets a route to the proxy in phase 8, once every P0 requirement holds. The image and a compose service on `ltd-bridge` alone came early, with phase 1 (2026-11-13), so the proxy can also run in its container; phase 8 adds `openssl`, `ltd-internal` and the volumes. Code from the first version (last at `678482a`, removed in `2e5d341`) is ported in when its phase comes.
 
 ### Phase 1: a tunnel that logs
 
