@@ -83,11 +83,14 @@ test(
     const request = await logLine(lines, 'request completed', t.signal);
     assert.equal(request['level'], 30);
     assert.equal(request['host'], 'registry.npmjs.org');
+    assert.equal(request['sni'], 'registry.npmjs.org');
+    assert.deepEqual(request['hostHeaders'], ['registry.npmjs.org']);
     assert.equal(request['method'], 'GET');
     assert.equal(request['path'], '/lodash?x=1');
     assert.equal(request['status'], 200);
     assert.equal(request['responseBytes'], Buffer.byteLength(body));
     assert.equal(typeof request['durationMs'], 'number');
+    assert.equal(request['reason'], undefined);
     assert.equal(request['error'], undefined);
 
     const tunnel = await logLine(lines, 'tunnel closed', t.signal);
@@ -115,15 +118,15 @@ test('streams a request body to the site', { timeout: 5000 }, async (t) => {
 });
 
 test(
-  'sends the CONNECT host as Host, whatever the client sent, and drops hop-by-hop headers',
+  'sends the CONNECT host as Host, without a port the client named, and drops hop-by-hop headers',
   { timeout: 5000 },
   async (t) => {
     const { port } = await startProxy(t);
 
     const { body } = await requestThroughProxy(
       port,
-      'GET / HTTP/1.1\r\nHost: discord.com\r\nConnection: close, x-hop\r\nX-Hop: 1\r\n' +
-        'Keep-Alive: timeout=5\r\nX-Kept: 1\r\n\r\n',
+      'GET / HTTP/1.1\r\nHost: registry.npmjs.org:443\r\nConnection: close, x-hop\r\n' +
+        'X-Hop: 1\r\nKeep-Alive: timeout=5\r\nX-Kept: 1\r\n\r\n',
     );
 
     const echo = JSON.parse(body) as Record<string, unknown>;
@@ -134,6 +137,109 @@ test(
     assert.equal(headers['x-kept'], '1');
   },
 );
+
+test(
+  'refuses a Host that is not the CONNECT host once its body has arrived, reaches no site, and logs the names',
+  { timeout: 5000 },
+  async (t) => {
+    const { port, lines } = await startProxy(t);
+    const siteRequestsBefore = siteRequests.length;
+    const size = 1024 * 1024;
+
+    const { head, body } = await requestThroughProxy(
+      port,
+      'POST /upload?x=1 HTTP/1.1\r\nHost: discord.com\r\n' +
+        `Content-Length: ${size}\r\n\r\n${'x'.repeat(size)}`,
+    );
+
+    assert.match(head, /^HTTP\/1\.1 403 /);
+    assert.equal(body, "ltd-egress: Host doesn't match the tunnel\n");
+    assert.equal(siteRequests.length, siteRequestsBefore);
+    const line = await logLine(lines, 'request refused', t.signal);
+    assert.equal(line['level'], 40);
+    assert.equal(line['host'], 'registry.npmjs.org');
+    assert.equal(line['sni'], 'registry.npmjs.org');
+    assert.deepEqual(line['hostHeaders'], ['discord.com']);
+    assert.equal(line['method'], 'POST');
+    assert.equal(line['path'], '/upload?x=1');
+    assert.equal(line['status'], 403);
+    assert.equal(line['responseBytes'], 0);
+    assert.equal(typeof line['durationMs'], 'number');
+    assert.equal(line['reason'], "Host doesn't match the tunnel");
+    assert.equal(line['error'], undefined);
+  },
+);
+
+test('refuses CDN fronting, an SNI that is not the CONNECT host', { timeout: 5000 }, async (t) => {
+  const { port, lines } = await startProxy(t);
+  const siteRequestsBefore = siteRequests.length;
+
+  const { head, body } = await requestThroughProxy(
+    port,
+    'GET / HTTP/1.1\r\nHost: discord.com\r\n\r\n',
+    'discord.com',
+  );
+
+  assert.match(head, /^HTTP\/1\.1 403 /);
+  assert.equal(body, "ltd-egress: SNI doesn't match the tunnel\n");
+  assert.equal(siteRequests.length, siteRequestsBefore);
+  const line = await logLine(lines, 'request refused', t.signal);
+  assert.equal(line['host'], 'registry.npmjs.org');
+  assert.equal(line['sni'], 'discord.com');
+  assert.deepEqual(line['hostHeaders'], ['discord.com']);
+  assert.equal(line['reason'], "SNI doesn't match the tunnel");
+});
+
+test('refuses a request without a Host header, and logs it', { timeout: 5000 }, async (t) => {
+  const { port, lines } = await startProxy(t);
+  const siteRequestsBefore = siteRequests.length;
+
+  const { head, body } = await requestThroughProxy(port, 'GET /lodash HTTP/1.1\r\n\r\n');
+
+  assert.match(head, /^HTTP\/1\.1 403 /);
+  assert.equal(body, 'ltd-egress: needs exactly one Host header\n');
+  assert.equal(siteRequests.length, siteRequestsBefore);
+  const line = await logLine(lines, 'request refused', t.signal);
+  assert.deepEqual(line['hostHeaders'], []);
+  assert.equal(line['reason'], 'needs exactly one Host header');
+});
+
+test('refuses an upgrade, and logs it', { timeout: 5000 }, async (t) => {
+  const { port, lines } = await startProxy(t);
+  const siteRequestsBefore = siteRequests.length;
+
+  const { head, body } = await requestThroughProxy(
+    port,
+    'GET / HTTP/1.1\r\nHost: registry.npmjs.org\r\nUpgrade: websocket\r\n' +
+      'Connection: Upgrade\r\n\r\n',
+  );
+
+  assert.match(head, /^HTTP\/1\.1 403 /);
+  assert.equal(body, 'ltd-egress: upgrades not allowed\n');
+  assert.equal(siteRequests.length, siteRequestsBefore);
+  const line = await logLine(lines, 'request refused', t.signal);
+  assert.equal(line['reason'], 'upgrades not allowed');
+});
+
+test('refuses a CONNECT inside a tunnel, and logs it', { timeout: 5000 }, async (t) => {
+  const { port, lines } = await startProxy(t);
+  const siteRequestsBefore = siteRequests.length;
+
+  const { head, body } = await requestThroughProxy(port, connectTo('discord.com:443'));
+
+  assert.match(head, /^HTTP\/1\.1 403 /);
+  assert.equal(body, 'ltd-egress: CONNECT not allowed in a tunnel\n');
+  assert.equal(siteRequests.length, siteRequestsBefore);
+  const line = await logLine(lines, 'request refused', t.signal);
+  assert.equal(line['level'], 40);
+  assert.equal(line['host'], 'registry.npmjs.org');
+  assert.equal(line['sni'], 'registry.npmjs.org');
+  assert.deepEqual(line['hostHeaders'], ['discord.com:443']);
+  assert.equal(line['method'], 'CONNECT');
+  assert.equal(line['path'], 'discord.com:443');
+  assert.equal(line['status'], 403);
+  assert.equal(line['reason'], 'CONNECT not allowed in a tunnel');
+});
 
 test("answers 502 when the site can't be reached, and logs why", { timeout: 5000 }, async (t) => {
   const { port, lines } = await startProxy(t);
@@ -341,16 +447,19 @@ async function sendToProxy(port: number, request: string): Promise<string> {
   return received;
 }
 
-// Opens a tunnel to registry.npmjs.org through the proxy, trusting the proxy's CA.
-async function openTunnel(port: number): Promise<TLSSocket> {
+// Opens a tunnel to registry.npmjs.org through the proxy, sending servername as the SNI. It trusts
+// the proxy's CA but skips the check of the certificate's names, as `openssl s_client` does, so a
+// test can send a name the certificate doesn't have. issueCertificates.test.ts checks the names.
+async function openTunnel(port: number, servername = 'registry.npmjs.org'): Promise<TLSSocket> {
   const client = connect(port, '127.0.0.1');
   client.write(connectTo(allowedTarget));
   assert.match(await readHead(client), /^HTTP\/1\.1 200 /);
 
   const tunnel = connectTls({
     socket: client,
-    servername: 'registry.npmjs.org',
+    servername,
     ca: proxyCertificates.caCert,
+    checkServerIdentity: () => undefined,
   });
   await once(tunnel, 'secureConnect');
   return tunnel;
@@ -361,8 +470,9 @@ async function openTunnel(port: number): Promise<TLSSocket> {
 async function requestThroughProxy(
   port: number,
   request: string,
+  servername?: string,
 ): Promise<{ head: string; body: string }> {
-  const tunnel = await openTunnel(port);
+  const tunnel = await openTunnel(port, servername);
   tunnel.write(request);
   let received = '';
   for await (const chunk of tunnel) {
