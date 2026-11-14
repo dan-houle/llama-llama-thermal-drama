@@ -33,7 +33,7 @@ How the TypeScript packages here are written. Each is a pnpm workspace package t
 
 ## Comments
 
-- Comment only intent or constraints the code can't show, as briefly as you can, wrapped at the package's Prettier width: 100 columns in `gateway`.
+- Comment only intent or constraints the code can't show, as briefly as you can, wrapped at the Prettier width of 100 columns.
 - Don't describe where the code runs, such as the Mac or a container: the code doesn't depend on it.
 
 ## TypeScript
@@ -48,9 +48,11 @@ How the TypeScript packages here are written. Each is a pnpm workspace package t
 From the repo root, before committing:
 
 ```sh
-pnpm check && pnpm lint && pnpm format:check && pnpm test
+pnpm check && pnpm lint && pnpm format:check && pnpm test && pnpm --filter ltd-egress test:integration
 ```
 
-`pnpm check-all` runs each package's own check set through `pnpm -r --if-present check-all`; only `gateway` defines one, and it runs `format:check`, `check`, `lint`, `test` in sequence, so it checks rather than fixes.
+`pnpm test` runs only the unit tests. The last step runs egress's integration tests, `*.integration.ts`, which drive the proxy over loopback sockets.
 
-`pnpm format` fixes formatting. ESLint runs with its recommended rules, unchanged. Prettier runs with its default settings, except that `gateway/.prettierrc` sets 100 columns and single quotes.
+`pnpm check-all` runs each package's own check set through `pnpm -r --if-present check-all`. Both packages define one, which runs `format:check`, `check`, `lint` and `test` in sequence, and in `egress` then `test:integration`, so it checks rather than fixes.
+
+`pnpm format` fixes formatting. ESLint runs with its recommended rules, unchanged. Prettier runs with its default settings, except that the root `.prettierrc` sets 100 columns and single quotes for both packages.
