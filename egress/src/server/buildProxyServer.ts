@@ -13,7 +13,7 @@ export function buildProxyServer(options: {
   // One for every tunnel, since the leaf names every allowed host.
   const secureContext = createSecureContext({ cert: leafCert, key: leafKey });
 
-  // Off, so a request without a Host header reaches the refusal and its log line, not Node's 400.
+  // Off, so a request without a Host header still gets the refusal and its log line.
   const server = createServer({ requireHostHeader: false }, (req, res) => {
     refusePlainRequest(req, res, logger);
   });

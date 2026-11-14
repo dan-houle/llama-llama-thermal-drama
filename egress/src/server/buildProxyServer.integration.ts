@@ -15,8 +15,8 @@ const proxyCertificates = issueCertificates(['registry.npmjs.org']);
 const siteCertificates = issueCertificates(['registry.npmjs.org']);
 
 // A test site can't stand in for an allowed host on port 443, so each request the proxy sends goes
-// to redirectPort on loopback instead, trusting trustedSiteCa. The TLS name and Host stay as the
-// proxy set them. siteRequests records the hosts the proxy meant to reach.
+// to redirectPort on loopback, trusting trustedSiteCa. The TLS name and Host stay as the proxy set
+// them. siteRequests records the hosts the proxy meant to reach.
 const siteRequests: string[] = [];
 let redirectPort = 0;
 let trustedSiteCa: string | undefined;
@@ -43,7 +43,7 @@ let sitePort: number;
 before(async () => {
   site = https.createServer(
     { cert: siteCertificates.leafCert, key: siteCertificates.leafKey },
-    echoRequest,
+    answerSiteRequest,
   );
   site.listen(0, '127.0.0.1');
   await once(site, 'listening');
@@ -171,6 +171,57 @@ test(
   },
 );
 
+test(
+  'logs that the client left when it leaves before the site answers',
+  { timeout: 5000 },
+  async (t) => {
+    const { port, lines } = await startProxy(t);
+    const tunnel = await openTunnel(port);
+    const siteRequestsBefore = siteRequests.length;
+
+    tunnel.write('GET /never-answers HTTP/1.1\r\nHost: registry.npmjs.org\r\n\r\n');
+    while (siteRequests.length === siteRequestsBefore) {
+      await setImmediate(undefined, { signal: t.signal });
+    }
+    tunnel.destroy();
+
+    const line = await logLine(lines, 'request failed', t.signal);
+    assert.equal(line['status'], undefined);
+    assert.equal(line['error'], 'the client left');
+  },
+);
+
+test('logs that the client left when it leaves mid-response', { timeout: 5000 }, async (t) => {
+  const { port, lines } = await startProxy(t);
+  const tunnel = await openTunnel(port);
+
+  tunnel.write('GET /never-finishes HTTP/1.1\r\nHost: registry.npmjs.org\r\n\r\n');
+  await once(tunnel, 'data');
+  tunnel.destroy();
+
+  const line = await logLine(lines, 'request failed', t.signal);
+  assert.equal(line['status'], 200);
+  assert.equal(line['error'], 'the client left');
+});
+
+test(
+  "logs the site's error, not the client's, when the site cuts off its response",
+  { timeout: 5000 },
+  async (t) => {
+    const { port, lines } = await startProxy(t);
+    const tunnel = await openTunnel(port);
+    // The proxy cuts the client's response off too.
+    tunnel.on('error', () => {});
+
+    tunnel.write('GET /cuts-off HTTP/1.1\r\nHost: registry.npmjs.org\r\n\r\n');
+
+    const line = await logLine(lines, 'request failed', t.signal);
+    assert.equal(line['status'], 200);
+    assert.equal(line['error'], 'aborted');
+    tunnel.destroy();
+  },
+);
+
 test('answers 400 to a CONNECT target without a valid port', { timeout: 5000 }, async (t) => {
   const { port, lines } = await startProxy(t);
   const siteRequestsBefore = siteRequests.length;
@@ -290,13 +341,8 @@ async function sendToProxy(port: number, request: string): Promise<string> {
   return received;
 }
 
-// Opens a tunnel to registry.npmjs.org through the proxy, trusting the proxy's CA, and sends one
-// raw request in it. Returns the response's head and body, read until the proxy closes the tunnel,
-// so the request should ask for that.
-async function requestThroughProxy(
-  port: number,
-  request: string,
-): Promise<{ head: string; body: string }> {
+// Opens a tunnel to registry.npmjs.org through the proxy, trusting the proxy's CA.
+async function openTunnel(port: number): Promise<TLSSocket> {
   const client = connect(port, '127.0.0.1');
   client.write(connectTo(allowedTarget));
   assert.match(await readHead(client), /^HTTP\/1\.1 200 /);
@@ -307,6 +353,16 @@ async function requestThroughProxy(
     ca: proxyCertificates.caCert,
   });
   await once(tunnel, 'secureConnect');
+  return tunnel;
+}
+
+// Sends one raw request in a new tunnel. Returns the response's head and body, read until the proxy
+// closes the tunnel, so the request should ask for that.
+async function requestThroughProxy(
+  port: number,
+  request: string,
+): Promise<{ head: string; body: string }> {
+  const tunnel = await openTunnel(port);
   tunnel.write(request);
   let received = '';
   for await (const chunk of tunnel) {
@@ -324,6 +380,26 @@ async function readHead(client: Socket): Promise<string> {
     received += String(chunk);
   }
   return received;
+}
+
+// The local site. Three paths misbehave on purpose; any other gets an echo.
+function answerSiteRequest(req: IncomingMessage, res: ServerResponse): void {
+  if (req.url === '/never-answers') {
+    return;
+  }
+  if (req.url === '/never-finishes') {
+    res.writeHead(200);
+    res.write('first chunk');
+    return;
+  }
+  if (req.url === '/cuts-off') {
+    res.writeHead(200);
+    res.write('first chunk', () => {
+      req.socket.destroy();
+    });
+    return;
+  }
+  echoRequest(req, res);
 }
 
 // Answers with what it received, as JSON.

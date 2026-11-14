@@ -1,7 +1,7 @@
 import { once } from 'node:events';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { request } from 'node:https';
-import { pipeline } from 'node:stream/promises';
+import { finished } from 'node:stream/promises';
 import type { Logger } from 'pino';
 import { logRequestOutcome } from '../log/logRequestOutcome.ts';
 import { sendText } from '../server/sendText.ts';
@@ -31,30 +31,29 @@ export async function forwardRequest(
       signal,
     });
     // An error before the response reaches once() below, and one after it ends the response,
-    // which the pipeline reports. This only keeps a late error from crashing the process.
+    // which finished() reports. This only keeps a late error from crashing the process.
     siteRequest.on('error', (err: Error) => {
       logger.trace({ err, host }, 'site request error');
     });
-    // pipe(), unlike pipeline(), leaves the client's request open when the site fails, so the
-    // client can still get a 502.
+    // Leaves the client's request open if the site fails, so the client can still get a 502.
     req.pipe(siteRequest);
     // events.once types every event's arguments as any[]; 'response' passes one IncomingMessage.
     [siteResponse] = (await once(siteRequest, 'response', { signal })) as [IncomingMessage];
   } catch (error) {
-    // No answer if the client has left: there's no one to send it to.
-    const status = signal.aborted ? undefined : 502;
-    if (status !== undefined) {
-      sendText(res, status, 'could not reach the site');
+    const clientLeft = signal.aborted;
+    // There's no one to answer if the client has left.
+    if (!clientLeft) {
+      sendText(res, 502, 'could not reach the site');
     }
     logRequestOutcome(logger, {
       result: 'failed',
       host,
       method,
       path,
-      status,
+      status: clientLeft ? undefined : 502,
       responseBytes: 0,
       durationMs: millisecondsSince(startedAt),
-      error: errorMessage(error),
+      error: clientLeft ? 'the client left' : errorMessage(error),
     });
     return;
   }
@@ -66,9 +65,13 @@ export async function forwardRequest(
   });
   try {
     res.writeHead(status, withoutHopByHop(siteResponse.headers));
-    await pipeline(siteResponse, res);
+    // Leaves the client's response open if the site fails, so by the catch below the signal has
+    // aborted only if the client left.
+    siteResponse.pipe(res);
+    await Promise.all([finished(siteResponse), finished(res)]);
   } catch (error) {
-    // Cuts off the client's response. pipeline has already done this if it was what failed.
+    const clientLeft = signal.aborted;
+    // Cuts off whichever side is still open.
     siteResponse.destroy();
     res.destroy();
     logRequestOutcome(logger, {
@@ -79,7 +82,7 @@ export async function forwardRequest(
       status,
       responseBytes,
       durationMs: millisecondsSince(startedAt),
-      error: errorMessage(error),
+      error: clientLeft ? 'the client left' : errorMessage(error),
     });
     return;
   }

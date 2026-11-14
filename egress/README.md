@@ -40,7 +40,7 @@ A request in a tunnel gets one line once its response has ended:
 - `method`, and `path` with its query
 - `status`: the site's, or `502` when the proxy couldn't reach the site or its certificate wasn't trusted. None if the client left first.
 - `responseBytes`: the response body, as the site sent it
-- `durationMs`, and `error` when something failed
+- `durationMs`, and `error` when something failed: `the client left`, or the error from the site or the connection to it
 
 A tunnel gets one line once it has closed:
 

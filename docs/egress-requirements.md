@@ -128,7 +128,7 @@ Phases 1 to 7 run only on the Mac, driven by curl. The agent gets a route to the
 - **Try.** `curl --cacert egress/certs/ca.pem -x http://127.0.0.1:3948 https://registry.npmjs.org/lodash` works and records the method, path and status. Without `--cacert`, curl refuses the certificate: loud and safe. `NODE_EXTRA_CA_CERTS=egress/certs/ca.pem` does the same for npm.
 - **Tests.** Integration: loopback HTTPS sites with their own test CA. Unit: building headers and records.
 - **Meets.** D7, D8, T1, U4 (the CA settings), L1 per request.
-- **Leaves open.** Each request goes to the CONNECT host, with that name as its SNI and `Host` whatever the client sent (decided 2026-11-13), but nothing refuses a mismatch yet. An absolute-form request line can still name another site, and any method goes.
+- **Leaves open.** Each request goes to the CONNECT host, with that name as its SNI and `Host` whatever the client sent (decided 2026-11-13), but nothing refuses a mismatch yet. An absolute-form request line can still name another site, though npm's Cloudflare address answers `421` to one naming `discord.com` (tried 2026-11-13), and any method goes.
 
 ### Phase 4: bind the names
 
