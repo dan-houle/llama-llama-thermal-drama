@@ -5,6 +5,7 @@ import type { Duplex } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { Logger } from 'pino';
 import { logTunnelOutcome } from '../log/logTunnelOutcome.ts';
+import { connectRefusal } from '../policy/connectRefusal.ts';
 import { errorMessage } from '../util/errorMessage.ts';
 import { isRejected } from '../util/isRejected.ts';
 import { millisecondsSince } from '../util/millisecondsSince.ts';
@@ -36,7 +37,25 @@ export async function relayTunnel(
       bytesSent: 0,
       bytesReceived: 0,
       durationMs: millisecondsSince(startedAt),
+      reason: undefined,
       error: 'CONNECT target must be host:port',
+    });
+    return;
+  }
+
+  // Before connecting, so a refused name never reaches a DNS resolver.
+  const refusal = connectRefusal(target);
+  if (refusal !== null) {
+    endWithStatus(clientSocket, 403, refusal);
+    logTunnelOutcome(logger, {
+      result: 'refused',
+      connect,
+      status: 403,
+      bytesSent: 0,
+      bytesReceived: 0,
+      durationMs: millisecondsSince(startedAt),
+      reason: refusal,
+      error: undefined,
     });
     return;
   }
@@ -59,6 +78,7 @@ export async function relayTunnel(
       bytesSent: 0,
       bytesReceived: 0,
       durationMs: millisecondsSince(startedAt),
+      reason: undefined,
       error: errorMessage(error),
     });
     return;
@@ -82,6 +102,7 @@ export async function relayTunnel(
     bytesSent: siteSocket.bytesWritten,
     bytesReceived: siteSocket.bytesRead,
     durationMs: millisecondsSince(startedAt),
+    reason: undefined,
     error: failure === undefined ? undefined : errorMessage(failure.reason),
   });
 }

@@ -1,14 +1,37 @@
 // These open real sockets, so they run apart from the unit tests, with `pnpm test:integration`.
-import { after, before, test, type TestContext } from 'node:test';
+import { after, before, beforeEach, mock, test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { connect, createServer, type AddressInfo, type Server, type Socket } from 'node:net';
+import * as net from 'node:net';
+import {
+  connect,
+  createServer,
+  type AddressInfo,
+  type Server,
+  type Socket,
+  type TcpNetConnectOpts,
+} from 'node:net';
 import { setImmediate } from 'node:timers/promises';
 import { pino } from 'pino';
-import { buildProxyServer } from './buildProxyServer.ts';
 
+// A test site can't stand in for an allowed host on port 443, so the proxy's connections go to
+// redirectPort on loopback instead. dials records where the proxy meant to go.
+const dials: string[] = [];
+let redirectPort = 0;
+mock.module('node:net', {
+  exports: {
+    ...net,
+    createConnection: (options: TcpNetConnectOpts) => {
+      dials.push(`${options.host}:${options.port}`);
+      return net.createConnection({ ...options, host: '127.0.0.1', port: redirectPort });
+    },
+  },
+});
+const { buildProxyServer } = await import('./buildProxyServer.ts');
+
+const allowedTarget = 'registry.npmjs.org:443';
 let site: Server;
-let siteTarget: string;
+let sitePort: number;
 let siteConnections = 0;
 
 before(async () => {
@@ -16,7 +39,11 @@ before(async () => {
   site = createServer({ allowHalfOpen: true }, answerWithByteCount);
   site.listen(0, '127.0.0.1');
   await once(site, 'listening');
-  siteTarget = `127.0.0.1:${(site.address() as AddressInfo).port}`;
+  sitePort = (site.address() as AddressInfo).port;
+});
+
+beforeEach(() => {
+  redirectPort = sitePort;
 });
 
 after(() => {
@@ -28,18 +55,21 @@ test(
   { timeout: 5000 },
   async (t) => {
     const { port, lines } = await startProxy(t);
+    const dialsBefore = dials.length;
 
-    const { answer, reply } = await talkThroughProxy(port, connectTo(siteTarget), 'hello');
+    const { answer, reply } = await talkThroughProxy(port, connectTo(allowedTarget), 'hello');
 
     assert.match(answer, /^HTTP\/1\.1 200 /);
     assert.equal(reply, 'received 5 bytes');
+    assert.deepEqual(dials.slice(dialsBefore), [allowedTarget]);
     const line = await logLine(lines, 'tunnel closed', t.signal);
     assert.equal(line['level'], 30);
-    assert.equal(line['connect'], siteTarget);
+    assert.equal(line['connect'], allowedTarget);
     assert.equal(line['status'], 200);
     assert.equal(line['bytesSent'], 5);
     assert.equal(line['bytesReceived'], 'received 5 bytes'.length);
     assert.equal(typeof line['durationMs'], 'number');
+    assert.equal(line['reason'], undefined);
     assert.equal(line['error'], undefined);
     assert.equal(lines.filter((l) => String(l['msg']).startsWith('tunnel ')).length, 1);
   },
@@ -48,7 +78,7 @@ test(
 test('relays bytes the client sends right behind the CONNECT', { timeout: 5000 }, async (t) => {
   const { port, lines } = await startProxy(t);
 
-  const { answer, reply } = await talkThroughProxy(port, `${connectTo(siteTarget)}hello`, '');
+  const { answer, reply } = await talkThroughProxy(port, `${connectTo(allowedTarget)}hello`, '');
 
   assert.match(answer, /^HTTP\/1\.1 200 /);
   assert.equal(reply, 'received 5 bytes');
@@ -61,7 +91,8 @@ test(
   { timeout: 5000 },
   async (t) => {
     const { port, lines } = await startProxy(t);
-    const { target, bytesReceived } = await startSiteThatFinishesFirst(t);
+    const { sitePort: otherSitePort, bytesReceived } = await startSiteThatFinishesFirst(t);
+    redirectPort = otherSitePort;
     // Half-open, so this client can still send after the proxy has finished sending to it.
     const client = connect({ port, host: '127.0.0.1', allowHalfOpen: true });
     let received = '';
@@ -69,7 +100,7 @@ test(
       received += String(chunk);
     });
 
-    client.write(connectTo(target));
+    client.write(connectTo(allowedTarget));
     await once(client, 'end');
     client.end('hello');
 
@@ -86,14 +117,14 @@ test(
   { timeout: 5000 },
   async (t) => {
     const { port, lines } = await startProxy(t);
-    const closedTarget = `127.0.0.1:${await closedPort()}`;
+    redirectPort = await closedPort();
 
-    const { answer } = await talkThroughProxy(port, connectTo(closedTarget), 'hello');
+    const { answer } = await talkThroughProxy(port, connectTo(allowedTarget), 'hello');
 
     assert.match(answer, /^HTTP\/1\.1 502 /);
     const line = await logLine(lines, 'tunnel failed', t.signal);
     assert.equal(line['level'], 40);
-    assert.equal(line['connect'], closedTarget);
+    assert.equal(line['connect'], allowedTarget);
     assert.equal(line['status'], 502);
     assert.equal(line['bytesSent'], 0);
     assert.match(String(line['error']), /ECONNREFUSED/);
@@ -113,14 +144,38 @@ test('answers 400 to a CONNECT target without a valid port', { timeout: 5000 }, 
   assert.equal(siteConnections, before);
 });
 
+test(
+  'answers 403 to a host not on the allowlist, connects nowhere, and logs why',
+  { timeout: 5000 },
+  async (t) => {
+    const { port, lines } = await startProxy(t);
+    const dialsBefore = dials.length;
+    const before = siteConnections;
+
+    const { answer, reply } = await talkThroughProxy(port, connectTo('discord.com:443'), 'hello');
+
+    assert.match(answer, /^HTTP\/1\.1 403 /);
+    assert.equal(reply, 'ltd-egress: host not allowed\n');
+    const line = await logLine(lines, 'tunnel refused', t.signal);
+    assert.equal(line['level'], 40);
+    assert.equal(line['connect'], 'discord.com:443');
+    assert.equal(line['status'], 403);
+    assert.equal(line['reason'], 'host not allowed');
+    assert.equal(line['error'], undefined);
+    assert.equal(dials.length, dialsBefore);
+    assert.equal(siteConnections, before);
+  },
+);
+
 test('refuses a request that is not a CONNECT, and logs it', { timeout: 5000 }, async (t) => {
   const { port, lines } = await startProxy(t);
   const before = siteConnections;
-  const url = `http://${siteTarget}/`;
+  const siteHost = `127.0.0.1:${sitePort}`;
+  const url = `http://${siteHost}/`;
 
   const { answer, reply } = await talkThroughProxy(
     port,
-    `GET ${url} HTTP/1.1\r\nHost: ${siteTarget}\r\n\r\n`,
+    `GET ${url} HTTP/1.1\r\nHost: ${siteHost}\r\n\r\n`,
     '',
   );
 
@@ -140,7 +195,7 @@ test(
   async (t) => {
     const { port, lines } = await startProxy(t);
     const client = connect(port, '127.0.0.1');
-    client.write(connectTo(siteTarget));
+    client.write(connectTo(allowedTarget));
     const [answer] = (await once(client, 'data')) as [Buffer];
     assert.match(String(answer), /^HTTP\/1\.1 200 /);
 
@@ -151,7 +206,7 @@ test(
     assert.equal(typeof line['error'], 'string');
     const trace = await logLine(lines, 'client socket error', t.signal);
     assert.equal(trace['level'], 10);
-    assert.equal(trace['connect'], siteTarget);
+    assert.equal(trace['connect'], allowedTarget);
     assert.match(String((trace['err'] as { message: unknown }).message), /ECONNRESET/);
   },
 );
@@ -235,7 +290,7 @@ function answerWithByteCount(socket: Socket): void {
 
 async function startSiteThatFinishesFirst(
   t: TestContext,
-): Promise<{ target: string; bytesReceived: Promise<number> }> {
+): Promise<{ sitePort: number; bytesReceived: Promise<number> }> {
   const { promise: bytesReceived, resolve } = Promise.withResolvers<number>();
   const server = createServer({ allowHalfOpen: true }, (socket) => {
     let received = 0;
@@ -252,7 +307,7 @@ async function startSiteThatFinishesFirst(
   t.after(() => {
     server.close();
   });
-  return { target: `127.0.0.1:${(server.address() as AddressInfo).port}`, bytesReceived };
+  return { sitePort: (server.address() as AddressInfo).port, bytesReceived };
 }
 
 async function closedPort(): Promise<number> {

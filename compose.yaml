@@ -80,8 +80,9 @@ services:
       - EGRESS_LOG_FILE=/app/logs/egress/egress.jsonl
     volumes:
       - ./logs/egress:/app/logs/egress
-    # Not on ltd-internal: it tunnels to any host, so the agent mustn't reach
-    # it until it enforces an allowlist (docs/egress-requirements.md, phase 8).
+    # Not on ltd-internal: a tunnel to an allowed host can still reach any site
+    # on the same CDN, so the agent mustn't reach the proxy until every P0
+    # requirement holds (docs/egress-requirements.md, phase 8).
     networks:
       - ltd-bridge
 

@@ -26,7 +26,7 @@ Draft, 2026-11-13. This sets aside the current design in [`egress-control.md`](e
 - **U4 · P0.** Clients use the proxy through standard settings (`HTTPS_PROXY`) plus one setting per runtime to trust its CA, with no plugin or wrapper per tool. _Why:_ a tool that honors the settings should just work. A tool that ignores them fails, because the network has no other route (T3).
 - **U5 · P0.** Bodies stream in both directions and parallel requests don't wait on each other, so `npm install` isn't noticeably slower through the proxy. _Why:_ npm opens many connections at once and downloads large tarballs.
 - **U6 · P1.** A refusal tells the client why, in the response, so the agent and you can tell a policy refusal from a site's own error.
-- **U7 · P2.** A host is added by editing the allowlist and restarting, with no code change. PyPI, `nodejs.org` and `codeload.github.com` wait until something needs them.
+- **U7 · P2.** A host is added by editing the allowlist and restarting, with no other change. PyPI, `nodejs.org` and `codeload.github.com` wait until something needs them.
 
 ### What may leave
 
@@ -111,10 +111,10 @@ Phases 1 to 7 run only on the Mac, driven by curl. The agent gets a route to the
 
 ### Phase 2: deny by default
 
-- **Builds.** An allowlist file of hosts, read and checked at start; a bad file stops the proxy. A pure check of the CONNECT's port and host, run before any lookup. A refusal is a `403` written to the socket, plus a record.
+- **Builds.** The allowlist, as a set of hosts in the code beside a pure check of the CONNECT's port and host, run before any lookup. A host is added in a reviewed edit and takes effect on restart, so there's no file to parse (decided 2026-11-13). A refusal is a `403` written to the socket, plus a record.
 - **Try.** An unlisted host gets `403`. CDN fronting still works through an allowed tunnel. This command should reach Discord through npm's tunnel (not yet tried): `printf 'GET / HTTP/1.1\r\nHost: discord.com\r\nConnection: close\r\n\r\n' | openssl s_client -quiet -proxy 127.0.0.1:3948 -connect registry.npmjs.org:443 -servername discord.com`.
-- **Tests.** Unit: parsing the allowlist, and the check. Integration: a refused CONNECT never reaches a site, and is recorded.
-- **Meets.** D1, D4, F2 for the allowlist, T5.
+- **Tests.** Unit: the check. Integration: a refused CONNECT never reaches a site, and is recorded.
+- **Meets.** D1, D4, T5.
 - **Leaves open.** The fronting bypass above; the proxy has to see inside the tunnel.
 
 ### Phase 3: terminate TLS
