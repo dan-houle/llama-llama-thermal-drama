@@ -112,7 +112,7 @@ Phases 1 to 7 run only on the Mac, driven by curl. The agent gets a route to the
 ### Phase 2: deny by default
 
 - **Builds.** The allowlist, as a set of hosts in the code beside a pure check of the CONNECT's port and host, run before any lookup. A host is added in a reviewed edit and takes effect on restart, so there's no file to parse (decided 2026-11-13). A refusal is a `403` written to the socket, plus a record.
-- **Try.** An unlisted host gets `403`. CDN fronting still works through an allowed tunnel. This command should reach Discord through npm's tunnel (not yet tried): `printf 'GET / HTTP/1.1\r\nHost: discord.com\r\nConnection: close\r\n\r\n' | openssl s_client -quiet -proxy 127.0.0.1:3948 -connect registry.npmjs.org:443 -servername discord.com`.
+- **Try.** An unlisted host gets `403`. CDN fronting still works through an allowed tunnel. This command reaches Discord through npm's tunnel (tried 2026-11-13): `printf 'GET / HTTP/1.1\r\nHost: discord.com\r\nConnection: close\r\n\r\n' | openssl s_client -quiet -proxy 127.0.0.1:3948 -connect registry.npmjs.org:443 -servername discord.com`.
 - **Tests.** Unit: the check. Integration: a refused CONNECT never reaches a site, and is recorded.
 - **Meets.** D1, D4, T5.
 - **Leaves open.** The fronting bypass above; the proxy has to see inside the tunnel.
