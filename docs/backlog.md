@@ -44,7 +44,7 @@ Found in review 2026-11-08, untested. The Host check (`gateway/src/guards/reject
 
 ### A late upstream error might crash the gateway
 
-Found in review 2026-11-13, untested. `requestUpstream` (`gateway/src/upstream/requestUpstream.ts`) listens for the upstream request's `'error'` only through `once(outgoing, 'response')`, so no listener is left once the response has started. If llama-server's connection fails mid-stream and Node emits that error on the request, nothing listens for it, and an unheard `'error'` crashes the process. The egress proxy keeps a listener on its site request for its whole life for this reason (`egress/src/request/forwardRequest.ts`). Next step: reproduce it with a fake upstream that resets mid-response; if the gateway crashes, keep an `'error'` listener on the request until it closes.
+Found in review 2026-11-13, untested. `requestUpstream` (`gateway/src/upstream/requestUpstream.ts`) listens for the upstream request's `'error'` only through `once(outgoing, 'response')`, so no listener is left once the response has started. If llama-server's connection fails mid-stream and Node emits that error on the request, nothing listens for it, and an unheard `'error'` crashes the process. The egress proxy keeps a listener on its site request for its whole life for this reason (`egress/src/request/serveRequest.ts`). Next step: reproduce it with a fake upstream that resets mid-response; if the gateway crashes, keep an `'error'` listener on the request until it closes.
 
 ### Slash-command output goes into the model's context with terminal color codes
 

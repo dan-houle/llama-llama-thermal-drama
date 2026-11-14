@@ -4,12 +4,13 @@ import { TLSSocket, type SecureContext } from 'node:tls';
 import type { Logger } from 'pino';
 import { logTunnelOutcome } from '../log/logTunnelOutcome.ts';
 import { connectRefusal } from '../policy/connectRefusal.ts';
-import { forwardRequest } from '../request/forwardRequest.ts';
+import { refuseConnectInTunnel } from '../request/refuseConnectInTunnel.ts';
+import { serveRequest } from '../request/serveRequest.ts';
 import { millisecondsSince } from '../util/millisecondsSince.ts';
 import { endWithStatus } from './endWithStatus.ts';
 import { parseConnectTarget } from './parseConnectTarget.ts';
 
-// Answers a CONNECT, then decrypts the tunnel with the proxy's own certificate and forwards each
+// Answers a CONNECT, then decrypts the tunnel with the proxy's own certificate and serves each
 // request in it. Logs the tunnel once it has closed.
 export async function serveTunnel(
   req: IncomingMessage,
@@ -85,13 +86,22 @@ export async function serveTunnel(
   });
 
   // Node's HTTP parser, for the decrypted bytes: a server that never listens reads requests from a
-  // socket handed to it. One per tunnel, so each request knows its tunnel's host from here.
-  const tunnelServer = createServer((tunnelReq, tunnelRes) => {
-    // forwardRequest handles the request's own failures, so this only catches a bug in it.
-    forwardRequest(tunnelReq, tunnelRes, target.host, logger).catch((err: unknown) => {
+  // socket handed to it. One per tunnel, so each request knows its tunnel's host from here. Host
+  // isn't required, so a request without one still gets the refusal and its log line.
+  const tunnelServer = createServer({ requireHostHeader: false }, (tunnelReq, tunnelRes) => {
+    // The handshake has set the SNI by now, or false if the client sent none.
+    const sni = typeof tlsSocket.servername === 'string' ? tlsSocket.servername : undefined;
+    // serveRequest handles the request's own failures, so this only catches a bug in it.
+    serveRequest(tunnelReq, tunnelRes, target.host, sni, logger).catch((err: unknown) => {
       tunnelRes.destroy();
       logger.error({ err }, 'request handler failed');
     });
+  });
+
+  // Without a listener, Node would close the tunnel with no answer and no log line.
+  tunnelServer.on('connect', (tunnelReq, socket) => {
+    const sni = typeof tlsSocket.servername === 'string' ? tlsSocket.servername : undefined;
+    refuseConnectInTunnel(tunnelReq, socket, target.host, sni, logger);
   });
 
   tunnelServer.emit('connection', tlsSocket);

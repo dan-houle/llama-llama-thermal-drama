@@ -4,25 +4,73 @@ import { request } from 'node:https';
 import { finished } from 'node:stream/promises';
 import type { Logger } from 'pino';
 import { logRequestOutcome } from '../log/logRequestOutcome.ts';
+import { requestRefusal } from '../policy/requestRefusal.ts';
 import { sendText } from '../server/sendText.ts';
 import { abortWhenClientLeaves } from '../util/abortWhenClientLeaves.ts';
 import { errorMessage } from '../util/errorMessage.ts';
 import { millisecondsSince } from '../util/millisecondsSince.ts';
 import { buildSiteRequestOptions } from './buildSiteRequestOptions.ts';
+import { refuseRequest } from './refuseRequest.ts';
 import { withoutHopByHop } from './withoutHopByHop.ts';
 
-// Sends one request from a tunnel to the site as a new request, streams both bodies, and logs it
-// once it has ended.
-export async function forwardRequest(
+// Checks one request from a tunnel, then refuses it or sends it to the site as a new request and
+// streams both bodies. Logs it once it has ended.
+export async function serveRequest(
   req: IncomingMessage,
   res: ServerResponse,
   host: string,
+  sni: string | undefined,
   logger: Logger,
 ): Promise<void> {
   const startedAt = performance.now();
   const method = req.method ?? '';
   const path = req.url ?? '';
+  // req.headers keeps only the first Host.
+  const hostHeaders = req.headersDistinct['host'] ?? [];
   const signal = abortWhenClientLeaves(res);
+
+  const refusal = requestRefusal({
+    connectHost: host,
+    sni,
+    target: path,
+    hostHeaders,
+    // Node's server passes an upgrade here, since nothing listens for 'upgrade'.
+    upgrade: req.headers.upgrade !== undefined,
+  });
+  if (refusal !== null) {
+    try {
+      await refuseRequest(req, res, refusal);
+    } catch (error) {
+      logRequestOutcome(logger, {
+        result: 'refused',
+        host,
+        sni,
+        hostHeaders,
+        method,
+        path,
+        status: undefined,
+        responseBytes: 0,
+        durationMs: millisecondsSince(startedAt),
+        reason: refusal,
+        error: signal.aborted ? 'the client left' : errorMessage(error),
+      });
+      return;
+    }
+    logRequestOutcome(logger, {
+      result: 'refused',
+      host,
+      sni,
+      hostHeaders,
+      method,
+      path,
+      status: 403,
+      responseBytes: 0,
+      durationMs: millisecondsSince(startedAt),
+      reason: refusal,
+      error: undefined,
+    });
+    return;
+  }
 
   let siteResponse: IncomingMessage;
   try {
@@ -48,11 +96,14 @@ export async function forwardRequest(
     logRequestOutcome(logger, {
       result: 'failed',
       host,
+      sni,
+      hostHeaders,
       method,
       path,
       status: clientLeft ? undefined : 502,
       responseBytes: 0,
       durationMs: millisecondsSince(startedAt),
+      reason: undefined,
       error: clientLeft ? 'the client left' : errorMessage(error),
     });
     return;
@@ -77,11 +128,14 @@ export async function forwardRequest(
     logRequestOutcome(logger, {
       result: 'failed',
       host,
+      sni,
+      hostHeaders,
       method,
       path,
       status,
       responseBytes,
       durationMs: millisecondsSince(startedAt),
+      reason: undefined,
       error: clientLeft ? 'the client left' : errorMessage(error),
     });
     return;
@@ -89,11 +143,14 @@ export async function forwardRequest(
   logRequestOutcome(logger, {
     result: 'completed',
     host,
+    sni,
+    hostHeaders,
     method,
     path,
     status,
     responseBytes,
     durationMs: millisecondsSince(startedAt),
+    reason: undefined,
     error: undefined,
   });
 }

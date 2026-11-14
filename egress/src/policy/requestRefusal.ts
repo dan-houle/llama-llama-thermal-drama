@@ -1,0 +1,32 @@
+// Why a request in a tunnel is refused, or null to send it. A CDN picks the site from the SNI and
+// Host, and a server from an absolute URL in the request line, so each name must be the CONNECT
+// host, exactly as the allowlist matched it.
+export function requestRefusal(request: {
+  connectHost: string;
+  sni: string | undefined;
+  target: string; // the request line's target
+  hostHeaders: string[];
+  upgrade: boolean; // whether there's an Upgrade header
+}): string | null {
+  const { connectHost, sni, target, hostHeaders, upgrade } = request;
+  if (sni !== connectHost) {
+    return "SNI doesn't match the tunnel";
+  }
+  // An absolute URL names its own site, and "*" names no path.
+  if (!target.startsWith('/')) {
+    return 'request line must be a plain path';
+  }
+  if (hostHeaders.length !== 1) {
+    return 'needs exactly one Host header';
+  }
+  // A client may name the default port, the only one a tunnel goes to.
+  const [hostHeader] = hostHeaders;
+  if (hostHeader !== connectHost && hostHeader !== `${connectHost}:443`) {
+    return "Host doesn't match the tunnel";
+  }
+  // An upgrade would switch the connection to a protocol the proxy doesn't parse.
+  if (upgrade) {
+    return 'upgrades not allowed';
+  }
+  return null;
+}

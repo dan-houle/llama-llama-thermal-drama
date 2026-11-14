@@ -1,6 +1,6 @@
 # egress
 
-The agent's way to the web, being rebuilt in phases from [`docs/egress-requirements.md`](../docs/egress-requirements.md). This is phase 3: a proxy that opens a tunnel only to an allowed host on port 443, decrypts it with its own certificate, and sends each request in it to that host as a new HTTPS request, logging each tunnel and request. It doesn't yet refuse a request whose names don't match the tunnel's or a method that writes, so compose keeps it off `ltd-internal`, the agent's network.
+The agent's way to the web, being rebuilt in phases from [`docs/egress-requirements.md`](../docs/egress-requirements.md). This is phase 4: a proxy that opens a tunnel only to an allowed host on port 443, decrypts it with its own certificate, and sends each request in it to that host as a new HTTPS request, logging each tunnel and request. A request in a tunnel that names any other site, asks for an upgrade or is itself a CONNECT gets a `403`. It doesn't yet refuse a method that writes, so compose keeps it off `ltd-internal`, the agent's network.
 
 ```
 client ──CONNECT host:443──► ltd-egress:3948
@@ -19,6 +19,14 @@ curl -x http://127.0.0.1:3948 https://registry.npmjs.org/lodash   # fails: the C
 curl -x http://127.0.0.1:3948 https://example.com                 # 403: host not allowed
 ```
 
+Each of these names another site inside an allowed tunnel, and gets a `403` that says why:
+
+```sh
+curl --cacert egress/certs/ca.pem -x http://127.0.0.1:3948 -H 'Host: discord.com' https://registry.npmjs.org/
+curl --cacert egress/certs/ca.pem -x http://127.0.0.1:3948 --request-target https://discord.com/ https://registry.npmjs.org/
+printf 'GET / HTTP/1.1\r\nHost: discord.com\r\nConnection: close\r\n\r\n' | openssl s_client -quiet -proxy 127.0.0.1:3948 -connect registry.npmjs.org:443 -servername discord.com
+```
+
 At each start the proxy makes a new CA, with `openssl`, and one certificate for every allowed host, then deletes the CA's key. It writes the CA's certificate to `EGRESS_CA_CERT`, `egress/certs/ca.pem` by default, for clients to trust. Nothing else should trust it, and a restart replaces it.
 
 The allowed hosts are in [`src/policy/allowedHosts.ts`](src/policy/allowedHosts.ts). A change takes effect at the next `pnpm start`, or the next `docker compose up`, which rebuilds the image; `docker compose restart` keeps the old one.
@@ -33,14 +41,17 @@ The image holds `openssl`, the compiled JavaScript, `package.json` and the runti
 
 Each line is JSON, to stdout and to `EGRESS_LOG_FILE`.
 
-A request in a tunnel gets one line once its response has ended:
+A request in a tunnel gets one line once its response has ended, or once it has been refused:
 
-- `request completed` (info) or `request failed` (warn)
-- `host`: the CONNECT host, where the request went
-- `method`, and `path` with its query
-- `status`: the site's, or `502` when the proxy couldn't reach the site or its certificate wasn't trusted. None if the client left first.
+- `request completed` (info), or `request refused` or `request failed` (warn)
+- `host`: the CONNECT host, where an allowed request goes
+- `sni`: the name in the client's TLS handshake, if it sent one, and `hostHeaders`: every `Host` header it sent
+- `method`, and `path`: the request line's target, with its query
+- `status`: the site's; `403` for a refusal; or `502` when the proxy couldn't reach the site or its certificate wasn't trusted. None if the client left first.
 - `responseBytes`: the response body, as the site sent it
-- `durationMs`, and `error` when something failed: `the client left`, or the error from the site or the connection to it
+- `durationMs`; `reason` for a refusal; and `error` when something failed: `the client left`, or the error from the site or the connection to it
+
+A request is refused unless its SNI and its one `Host` header are the CONNECT host, exactly, its request line is a plain path, and it has no `Upgrade` header. `Host` may add `:443`. The reasons are `SNI doesn't match the tunnel`, `request line must be a plain path`, `needs exactly one Host header`, `Host doesn't match the tunnel` and `upgrades not allowed`. A CONNECT inside a tunnel is refused too, as `CONNECT not allowed in a tunnel`. Before answering, a refusal reads the request's body, up to 16 MiB, so the client gets the `403` instead of a reset connection.
 
 A tunnel gets one line once it has closed:
 
@@ -49,21 +60,21 @@ A tunnel gets one line once it has closed:
 - `status`: the proxy's answer to the CONNECT: `200`, `400` for a target that isn't `host:port`, or `403` for a host or port not allowed
 - `durationMs`; `reason` for a refusal, `host not allowed` or `port not allowed`; and `error` when something failed, such as a client that doesn't trust the CA
 
-A request that isn't a CONNECT gets `403` and a `request refused` line with its method and URL.
+Outside a tunnel, a request that isn't a CONNECT gets `403` and a `request refused` line with only its method, URL and status.
 
 ## Code
 
-| Path           | What's in it                                                                                                     |
-| -------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `src/main.ts`  | Startup: config, logger, certificates, listener                                                                  |
-| `src/config/`  | Defaults, and `resolveConfig` to read the variables over them                                                    |
-| `src/certs/`   | `issueCertificates`, the CA and leaf made at each start                                                          |
-| `src/server/`  | `buildProxyServer`, the listener; `refusePlainRequest`; `sendText`                                               |
-| `src/tunnel/`  | `serveTunnel`, one CONNECT from start to its log line; `parseConnectTarget`; `endWithStatus`                     |
-| `src/request/` | `forwardRequest`, one request in a tunnel from start to its log line; the options and headers of the new request |
-| `src/policy/`  | The allowed hosts, and `connectRefusal`, the check of each CONNECT                                               |
-| `src/log/`     | The logger's options, and the tunnel's and request's log lines                                                   |
-| `src/util/`    | Small helpers for errors, timing and a client that leaves                                                        |
+| Path           | What's in it                                                                                                                                                |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/main.ts`  | Startup: config, logger, certificates, listener                                                                                                             |
+| `src/config/`  | Defaults, and `resolveConfig` to read the variables over them                                                                                               |
+| `src/certs/`   | `issueCertificates`, the CA and leaf made at each start                                                                                                     |
+| `src/server/`  | `buildProxyServer`, the listener; `refusePlainRequest`; `sendText`                                                                                          |
+| `src/tunnel/`  | `serveTunnel`, one CONNECT from start to its log line; `parseConnectTarget`; `endWithStatus`                                                                |
+| `src/request/` | `serveRequest`, one request in a tunnel from start to its log line; `refuseRequest` and `refuseConnectInTunnel`; the options and headers of the new request |
+| `src/policy/`  | The allowed hosts; `connectRefusal`, the check of each CONNECT; and `requestRefusal`, the check of each request in a tunnel                                 |
+| `src/log/`     | The logger's options, and the tunnel's and request's log lines                                                                                              |
+| `src/util/`    | Small helpers for errors, timing and a client that leaves                                                                                                   |
 
 ## Development
 
