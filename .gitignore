@@ -3,8 +3,6 @@
 logs
 *.log
 
-# The egress proxy's CA certificate, rewritten at each start on the Mac.
-egress/certs/
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
