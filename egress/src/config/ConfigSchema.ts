@@ -25,6 +25,7 @@ export const ConfigSchema = Type.Object({
   EGRESS_PORT: Type.Optional(Port),
   EGRESS_LOG_LEVEL: Type.Optional(LogLevel),
   EGRESS_LOG_FILE: Type.Optional(Type.String({ minLength: 1 })),
+  EGRESS_CA_CERT: Type.Optional(Type.String({ minLength: 1 })),
 });
 
 export type Config = Required<StaticDecode<typeof ConfigSchema>>;

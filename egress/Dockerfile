@@ -21,6 +21,12 @@ RUN pnpm --filter ltd-egress build
 
 FROM node:24-trixie-slim
 
+# openssl makes a new CA and leaf at each start, since Node can't make
+# certificates.
+RUN apt-get update \
+    && apt-get install --yes --no-install-recommends openssl \
+    && rm -rf /var/lib/apt/lists/*
+
 WORKDIR /app/egress
 COPY egress/package.json ./
 COPY --from=build /deploy/node_modules/ node_modules/

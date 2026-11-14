@@ -14,12 +14,14 @@ test('reads each variable', () => {
       EGRESS_PORT: '65535',
       EGRESS_LOG_LEVEL: 'debug',
       EGRESS_LOG_FILE: '/var/log/egress.jsonl',
+      EGRESS_CA_CERT: '/certs/ca.pem',
     }),
     {
       EGRESS_HOST: '0.0.0.0',
       EGRESS_PORT: 65535,
       EGRESS_LOG_LEVEL: 'debug',
       EGRESS_LOG_FILE: '/var/log/egress.jsonl',
+      EGRESS_CA_CERT: '/certs/ca.pem',
     },
   );
 });
@@ -43,7 +45,7 @@ test("refuses invalid values, including ports TypeBox's own conversion would acc
       JSON.stringify(port),
     );
   }
-  for (const name of ['EGRESS_HOST', 'EGRESS_LOG_FILE']) {
+  for (const name of ['EGRESS_HOST', 'EGRESS_LOG_FILE', 'EGRESS_CA_CERT']) {
     assert.throws(() => resolveConfig({ [name]: '' }), new RegExp(`^Error: ${name} must `));
   }
   for (const level of ['', 'warning', 'INFO']) {

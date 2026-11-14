@@ -96,7 +96,7 @@ What's left after all this is in `egress-control.md`, "Known limits": slow leaks
 
 Each phase ends with something that runs, a command to try, tests, and one new idea. Phase 1 sets the shape every later phase adds to: each tunnel or request is one async function that runs its steps in order and writes one record at the end (`egress-proxy-research.md`, "Proposed design"). It follows `docs/typescript.md`, as the gateway does.
 
-Phases 1 to 7 run only on the Mac, driven by curl. The agent gets a route to the proxy in phase 8, once every P0 requirement holds. The image and a compose service on `ltd-bridge` alone came early, with phase 1 (2026-11-13), so the proxy can also run in its container; phase 8 adds `openssl`, `ltd-internal` and the volumes. Code from the first version (last at `678482a`, removed in `2e5d341`) is ported in when its phase comes.
+Phases 1 to 7 run only on the Mac, driven by curl. The agent gets a route to the proxy in phase 8, once every P0 requirement holds. The image and a compose service on `ltd-bridge` alone came early, with phase 1 (2026-11-13), so the proxy can also run in its container. Phase 3 added `openssl`, a tmpfs for the keys and a mount that puts the CA certificate in `egress/certs/`, so it still starts there; phase 8 adds `ltd-internal` and the volumes it shares with the agent. Code from the first version (last at `678482a`, removed in `2e5d341`) is ported in when its phase comes.
 
 ### Phase 1: a tunnel that logs
 
@@ -128,7 +128,7 @@ Phases 1 to 7 run only on the Mac, driven by curl. The agent gets a route to the
 - **Try.** `curl --cacert egress/certs/ca.pem -x http://127.0.0.1:3948 https://registry.npmjs.org/lodash` works and records the method, path and status. Without `--cacert`, curl refuses the certificate: loud and safe. `NODE_EXTRA_CA_CERTS=egress/certs/ca.pem` does the same for npm.
 - **Tests.** Integration: loopback HTTPS sites with their own test CA. Unit: building headers and records.
 - **Meets.** D7, D8, T1, U4 (the CA settings), L1 per request.
-- **Leaves open.** The client still picks the SNI and `Host`, and any method goes.
+- **Leaves open.** Each request goes to the CONNECT host, with that name as its SNI and `Host` whatever the client sent (decided 2026-11-13), but nothing refuses a mismatch yet. An absolute-form request line can still name another site, and any method goes.
 
 ### Phase 4: bind the names
 
@@ -168,8 +168,8 @@ Phases 1 to 7 run only on the Mac, driven by curl. The agent gets a route to the
 ### Phase 8: into the sandbox
 
 - **Builds.**
-  - The image: Node plus `openssl`, running the compiled JavaScript.
-  - A compose service on both networks, with the CA certificate in a read-only volume, a tmpfs for the keys and a volume for the logs.
+  - The image: Node plus `openssl` (since phase 3), running the compiled JavaScript.
+  - A compose service on both networks, with the CA certificate in a read-only volume, a tmpfs for the keys (since phase 3) and a volume for the logs.
   - The agent's settings: `HTTPS_PROXY`, the CA setting for each runtime, and `NO_PROXY=ltd-gateway`. The entrypoint refuses to start without the CA.
 - **Try.** The checks in `egress-control.md`, "Verify", then a real session that installs packages.
 - **Meets.** T2, T3, T4, V2. **From here the agent has a way out.**

@@ -78,10 +78,16 @@ services:
       - EGRESS_PORT=3948
       # In the logs/egress mount, below.
       - EGRESS_LOG_FILE=/app/logs/egress/egress.jsonl
+      # In the egress/certs mount, below, where curl on the Mac finds it.
+      - EGRESS_CA_CERT=/app/egress/certs/ca.pem
     volumes:
       - ./logs/egress:/app/logs/egress
-    # Not on ltd-internal: a tunnel to an allowed host can still reach any site
-    # on the same CDN, so the agent mustn't reach the proxy until every P0
+      - ./egress/certs:/app/egress/certs
+    # openssl makes the keys in /tmp at each start, and read_only leaves no
+    # other place to write them. The CA's key is deleted right after.
+    tmpfs:
+      - /tmp
+    # Not on ltd-internal: the agent mustn't reach the proxy until every P0
     # requirement holds (docs/egress-requirements.md, phase 8).
     networks:
       - ltd-bridge
