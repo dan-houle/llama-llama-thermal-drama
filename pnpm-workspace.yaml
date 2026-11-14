@@ -1,5 +1,6 @@
 packages:
   - agent
+  - egress
   - gateway
 
 # Dependencies allowed to run install scripts; any other fails the install.

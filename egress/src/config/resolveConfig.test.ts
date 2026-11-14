@@ -1,0 +1,70 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { defaults } from './defaults.ts';
+import { resolveConfig } from './resolveConfig.ts';
+
+test('uses the defaults for what is unset, and ignores other variables', () => {
+  assert.deepEqual(resolveConfig({ PATH: '/usr/bin', HOME: '/home/x' }), defaults);
+});
+
+test('reads each variable', () => {
+  assert.deepEqual(
+    resolveConfig({
+      EGRESS_HOST: '0.0.0.0',
+      EGRESS_PORT: '65535',
+      EGRESS_LOG_LEVEL: 'debug',
+      EGRESS_LOG_FILE: '/var/log/egress.jsonl',
+    }),
+    {
+      EGRESS_HOST: '0.0.0.0',
+      EGRESS_PORT: 65535,
+      EGRESS_LOG_LEVEL: 'debug',
+      EGRESS_LOG_FILE: '/var/log/egress.jsonl',
+    },
+  );
+});
+
+test('decodes process.env without changing it', (t) => {
+  process.env['EGRESS_PORT'] = '5000';
+  t.after(() => {
+    delete process.env['EGRESS_PORT'];
+  });
+  const before = { ...process.env };
+
+  assert.equal(resolveConfig(process.env).EGRESS_PORT, 5000);
+  assert.deepEqual({ ...process.env }, before);
+});
+
+test("refuses invalid values, including ports TypeBox's own conversion would accept", () => {
+  for (const port of ['', '0', '65536', '1.5', '0x10', '1e3', ' 42', '-1']) {
+    assert.throws(
+      () => resolveConfig({ EGRESS_PORT: port }),
+      /^Error: EGRESS_PORT must /,
+      JSON.stringify(port),
+    );
+  }
+  for (const name of ['EGRESS_HOST', 'EGRESS_LOG_FILE']) {
+    assert.throws(() => resolveConfig({ [name]: '' }), new RegExp(`^Error: ${name} must `));
+  }
+  for (const level of ['', 'warning', 'INFO']) {
+    assert.throws(
+      () => resolveConfig({ EGRESS_LOG_LEVEL: level }),
+      /^Error: EGRESS_LOG_LEVEL must /,
+      JSON.stringify(level),
+    );
+  }
+});
+
+test('stops at the first bad variable, naming it but not its value', () => {
+  assert.throws(
+    () => resolveConfig({ EGRESS_PORT: '70000', EGRESS_LOG_LEVEL: 'secret-2' }),
+    (error: Error) => {
+      assert.equal(error.message, 'EGRESS_PORT must be a port from 1 to 65535');
+      return true;
+    },
+  );
+  assert.throws(
+    () => resolveConfig({ EGRESS_PORT: 'secret-1' }),
+    (error: Error) => !error.message.includes('secret'),
+  );
+});

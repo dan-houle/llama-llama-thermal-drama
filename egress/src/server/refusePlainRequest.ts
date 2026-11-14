@@ -1,0 +1,19 @@
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { Logger } from 'pino';
+
+// Every site is reached over HTTPS, through a tunnel, so a plain request has nowhere to go.
+export function refusePlainRequest(
+  req: IncomingMessage,
+  res: ServerResponse,
+  logger: Logger,
+): void {
+  // The newline ends curl's output cleanly in a terminal.
+  const body = 'ltd-egress: only CONNECT is allowed\n';
+  res.writeHead(403, {
+    'content-type': 'text/plain',
+    'content-length': Buffer.byteLength(body),
+    connection: 'close',
+  });
+  res.end(body);
+  logger.warn({ method: req.method, url: req.url, status: 403 }, 'request refused');
+}

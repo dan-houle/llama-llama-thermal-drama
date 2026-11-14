@@ -1,6 +1,7 @@
 # The project's containers. `docker compose up`, from the repo root, runs the
-# gateway; agent/sandbox.sh runs the agent in the project you start it from.
-# The gateway's settings are in gateway/.env: see gateway/.env.example.
+# gateway and the egress proxy; agent/sandbox.sh runs the agent in the project
+# you start it from. The gateway's and egress's settings are in gateway/.env
+# and egress/.env: see each .env.example.
 name: ltd
 
 services:
@@ -49,6 +50,41 @@ services:
       - ltd-bridge
       - ltd-internal
 
+  egress:
+    # Rebuilt at every start, checking Docker Hub for a newer base image.
+    build:
+      context: .
+      dockerfile: egress/Dockerfile
+      pull: true
+    pull_policy: build
+    image: ltd-egress
+    container_name: ltd-egress
+    extends:
+      file: compose.base.yaml
+      service: hardened
+    # The gateway's limits. The proxy's own load is unmeasured.
+    mem_limit: 1g
+    cpus: 1
+    pids_limit: 256
+    # Loopback only, as for the gateway.
+    ports:
+      - "127.0.0.1:3948:3948"
+    # The same file `pnpm start` reads. Variables in environment, below, win.
+    env_file:
+      - path: egress/.env
+        required: false
+    environment:
+      - EGRESS_HOST=0.0.0.0
+      - EGRESS_PORT=3948
+      # In the logs/egress mount, below.
+      - EGRESS_LOG_FILE=/app/logs/egress/egress.jsonl
+    volumes:
+      - ./logs/egress:/app/logs/egress
+    # Not on ltd-internal: it tunnels to any host, so the agent mustn't reach
+    # it until it enforces an allowlist (docs/egress-requirements.md, phase 8).
+    networks:
+      - ltd-bridge
+
   agent:
     # On demand only: plain `docker compose up` leaves it out. agent/sandbox.sh
     # adds what depends on where you start it, such as the project's mounts.
@@ -93,7 +129,8 @@ services:
       - TERM_PROGRAM_VERSION
 
 networks:
-  # For the gateway: its published port, and its way to llama-server.
+  # For the gateway and egress: their published ports, and their ways out, to
+  # llama-server and the internet.
   ltd-bridge:
     name: ltd-bridge
   # No gateway and no masquerading: containers on it reach each other and

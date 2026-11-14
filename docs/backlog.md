@@ -4,7 +4,7 @@
 
 Ranked 2026-11-05 against `principles.md`. Details are in the items below, or in `egress-control.md` for the allowlist.
 
-1. **Egress allowlist.** Without it the agent can't install packages, so it can't do real work, and it's how web traffic gets logged. Settle open decision 3 in `egress-control.md` first, since it can change the choice of proxy.
+1. **Egress allowlist.** Without it the agent can't install packages, so it can't do real work, and it's how web traffic gets logged. The design is settled in `egress-control.md`.
 2. **48 GB server sizing** ("Server sizing"). A stated principle, and it needs no monitor data. Test it on a real 48 GB Mac.
 3. **Make gitignored writes visible** ("The agent can write files git doesn't show"). This blocks "Make bypass the default". Its `node_modules` volume needs installs in the container, so it follows the allowlist.
 4. **Log controls** ("Feature flag to turn prompt logging off", "Script to prune old logs"). Opting out is a must in the principles, and following the allowlist lets the switch cover the egress proxy's logs.
@@ -14,9 +14,9 @@ Ranked 2026-11-05 against `principles.md`. Details are in the items below, or in
 8. **Container limits.** It needs monitor data from real work, so it follows the allowlist.
 9. **Per-project Node versions.** Pick the design during priority 1, since one option needs an allowlist entry.
 10. **Cache and prompt work.** The open issues on tool-call rewrites, message order, compaction and checkpoints each cost seconds. Compaction matters more with the smaller slots of a 48 GB Mac.
-11. **Housekeeping** ("Follow Claude Code's stable tag", "Advisory checks", "Prompt tuning", "TS dev tooling").
+11. **Housekeeping** ("Follow Claude Code's stable tag", "Advisory checks", "Prompt tuning", "TS dev tooling", "Move the gateway and llama-server ports").
 
-Later: TLS interception, a second enforcement layer, and the web search and fetch tools (`egress-control.md`).
+Later: a second enforcement layer, and the web search and fetch tools (`egress-control.md`).
 
 ## Open issues
 
@@ -72,7 +72,7 @@ A disposable config dir with per-project history closed more of this and was tes
 
 ### The agent can write files git doesn't show
 
-Security principles 6 and 7 require anything the agent writes to be reviewable in a git diff, and reviewed before it can alter the agent's permissions or run on the host. That includes generated and gitignored files (decided 2026-11-05), but the agent can write gitignored paths such as `node_modules`, `dist` and `.env` (`agent/README.md`, "What the sandbox doesn't cover"). In this repo, that includes a `.env` or `compose.override.yaml` beside `compose.yaml`, which `docker compose up` loads; adding `!/.env` to `.gitignore` would make it visible. It also includes `gateway/.env`, which `pnpm start` and `docker compose up` load on the Mac (chosen 2026-11-09, to fix later). Verified 2026-11-12 inside a session this repo started: `gateway/.env` sits in the read-write workdir mount, so a session started here can also read the `UPSTREAM_API_KEY` it holds, not just replace it. `sandbox.sh`'s `--env-file /dev/null` covers only a `.env` at the repo root, and a session here can rewrite `compose.yaml` itself, so no way of delivering the key closes the write path while this repo is the workdir ("Keep llama-server's key out of the agent's read reach").
+Security principles 6 and 7 require anything the agent writes to be reviewable in a git diff, and reviewed before it can alter the agent's permissions or run on the host. That includes generated and gitignored files (decided 2026-11-05), but the agent can write gitignored paths such as `node_modules`, `dist` and `.env` (`agent/README.md`, "What the sandbox doesn't cover"). In this repo, that includes a `.env` or `compose.override.yaml` beside `compose.yaml`, which `docker compose up` loads; adding `!/.env` to `.gitignore` would make it visible. It also includes `gateway/.env`, which `pnpm start` and `docker compose up` load on the Mac (chosen 2026-11-09, to fix later). Since 2026-11-13 it also includes `egress/.env`, which egress's `pnpm start` loads: it holds no key, but it sets the listening address and log file of the proxy that becomes the agent's way to the web in phase 8. Verified 2026-11-12 inside a session this repo started: `gateway/.env` sits in the read-write workdir mount, so a session started here can also read the `UPSTREAM_API_KEY` it holds, not just replace it. `sandbox.sh`'s `--env-file /dev/null` covers only a `.env` at the repo root, and a session here can rewrite `compose.yaml` itself, so no way of delivering the key closes the write path while this repo is the workdir ("Keep llama-server's key out of the agent's read reach").
 
 Installs have to write `node_modules` somewhere, so how to meet the rule is open. Untested options:
 
@@ -86,7 +86,7 @@ Installs have to write `node_modules` somewhere, so how to meet the rule is open
 
 ### Make bypass the default
 
-The principles say to trust the sandbox rather than approve every tool call. The default is `acceptEdits` and bypass is opt-in (`agent/README.md`, "Run"), because approval prompts are still the human check on commands that run code. Change the default in `claude-local.sh` once priority 3 is done. That comes after the allowlist, so settle open decisions 2 and 3 in `egress-control.md` first, because bypass plus a route out removes the human check on what leaves.
+The principles say to trust the sandbox rather than approve every tool call. The default is `acceptEdits` and bypass is opt-in (`agent/README.md`, "Run"), because approval prompts are still the human check on commands that run code. Change the default in `claude-local.sh` once priority 3 is done. That comes after the allowlist, so decide the tripwire again first (`egress-control.md`, decision 2), because bypass plus a route out removes the human check on what leaves.
 
 ### Explore a named Docker volume per project for the config dir
 
@@ -147,11 +147,11 @@ Tested 2026-11-04 in Linux containers: neither mise nor pnpm's `node` shim reads
 Two designs came out of that:
 
 - **Baked versions.** The launcher reads the project's pin, including `volta.node`, and puts that version first on PATH. It needs no network and can fail loudly if the version isn't in the image. Four versions took the image from 1.05 GB to 1.72 GB.
-- **Download each session.** It needs `nodejs.org` on the allowlist and pnpm working through the egress proxy (untested). Images stay small and any version works.
+- **Download each session.** It needs `nodejs.org` on the allowlist. `pnpm add` worked through a test proxy on 2026-11-06, but a Node download through it is untested. Images stay small and any version works.
 
 ### TypeScript 7
 
-`gateway/` uses TypeScript 6.0 because typescript-eslint supports only TypeScript below 6.1, as of 2026-11-08. Move it to 7 once typescript-eslint supports 7. oxlint, built on TypeScript 7's compiler, was the alternative to ESLint.
+`gateway/` and `egress/` use TypeScript 6.0 because typescript-eslint supports only TypeScript below 6.1, as of 2026-11-08. Move both to 7 once typescript-eslint supports 7. oxlint, built on TypeScript 7's compiler, was the alternative to ESLint.
 
 ### `ltd` CLI
 
@@ -194,7 +194,7 @@ Not scoped yet. It includes the TODO in `agent/claude-local.sh` to add back Ente
 
 The gateway's half is done: `GATEWAY_LOG_LEVEL` defaults to `info`, which logs each request's method, URL, status and timings with no headers or bodies. `debug` adds Claude Code's headers and counts, and `trace` whole requests. Responses aren't logged.
 
-**Proposed:** `LOG_PROMPTS=0 model/serve.sh` to leave out `--log-prompts-dir`. `server.log` stays, since at the default level it holds timings and slot choices rather than text. Today's behavior stays the default. The Verify section in `model/README.md` depends on the prompt logs, so it must say so.
+**Proposed:** `EGRESS_LOG` with the same values as the gateway's `GATEWAY_LOG_LEVEL` for the egress proxy, where `meta` drops the bodies and keeps the rest of the record, and `LOG_PROMPTS=0 model/serve.sh` to leave out `--log-prompts-dir`. `server.log` stays, since at the default level it holds timings and slot choices rather than text. Today's behavior stays the default, and egress header redaction is the same in every mode. The Verify section in `model/README.md` depends on the prompt logs, so it must say so.
 
 ### Log responses at `trace`
 
@@ -241,3 +241,9 @@ Nothing removes old runs, and every run holds code and prompts in plaintext.
 ### Validate `GATEWAY_LOG_FILE` path at startup
 
 `pino/file` runs the file transport in a thread-stream worker, so when `GATEWAY_LOG_FILE` points to a path that can't be created (bad directory, a file in the path instead of a directory, no permission), the transport emits an unhandled `'error'` that crashes the process before `app.listen()` is reached. A `mkdir: true` option doesn't help — it tries to create the parent directories and fails with `ENOTDIR` or `EACCES`, with no graceful path. The gateway should check the log file's parent directory exists and is writable during config validation (`resolveConfig.ts`), and emit a clear error message naming the variable and path if it isn't.
+
+### Move the gateway and llama-server ports
+
+Decided 2026-11-13: each service's port spells its role on a phone keypad, clear of common defaults and of the ports the OS hands out for outgoing connections (32768 and up in the containers, 49152 and up on the Mac). Egress moved from 3128 to 3948 (EXIT) that day. The gateway moves from 9930 to 4283 (GATE), and `llama-server` from 9931 to 5262 (LAMA).
+
+**Next step:** change every `9930` and `9931`: the defaults, `gateway/.env.example`, `compose.yaml`, `agent/managed-settings.json`, `agent/claude-local.sh`, `gateway/requests/`, `model/serve.sh`, the gateway's tests, the READMEs and `docs/`. Pick a new spare port for the second gateway `gateway/README.md` runs on 9929, check `gateway/.env` for a `GATEWAY_PORT` or `UPSTREAM_PORT`, and rebuild the agent's image, which bakes in the managed settings.

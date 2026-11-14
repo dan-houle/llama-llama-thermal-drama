@@ -1,0 +1,201 @@
+# Egress proxy: requirements and build plan
+
+Draft, 2026-11-13. This sets aside the current design in [`egress-control.md`](egress-control.md) and the code in `egress/`, and starts from what the agent needs and what the threat model forbids. The build plan then rebuilds the proxy in phases, each adding one idea to something that already runs. [`egress-proxy-research.md`](egress-proxy-research.md) covers the prior art behind the design choices.
+
+## Context
+
+- **Who uses it.** Claude Code in the sandbox, on `ltd-internal` only. Its one other route is the gateway, which reaches the model and nothing else.
+- **The threat.** Prompt injection, from anything the agent reads, gets the agent to send project data somewhere an attacker can read. For each destination, ask whether an attacker can read what's sent there. A second threat is the proxy itself becoming a way onto the Mac, since its network reaches it.
+- **The principles it serves.**
+  - Privacy 3, 4 and 5: log where data goes, keep credentials out of logs, and let users opt out.
+  - Security 1, 5, 8, 9, 10 and 11: assume the agent is manipulated; it reaches only the gateway and this proxy; it makes no authenticated requests; it can run unattended; nothing outside the machine can reach the proxy; dependencies are few.
+
+## Priorities
+
+- **P0:** must hold before the agent has any route to the proxy.
+- **P1:** must hold before sessions run unattended (backlog, "Make bypass the default").
+- **P2:** hardening and convenience; done when cheap or needed.
+
+## Requirements
+
+### What it's for
+
+- **U1 · P0.** npm and pnpm can install public packages from `registry.npmjs.org`. _Why:_ without installs the agent can't do real work (backlog priority 1).
+- **U2 · P1.** git can clone and fetch public repos from `github.com` over HTTPS, including npm dependencies given as GitHub repos. _Why:_ reading other code.
+- **U3 · P1.** The agent can read single files and GitHub API data from public repos (`raw.githubusercontent.com`, `api.github.com`). _Why:_ issues, pull requests and files without a clone.
+- **U4 · P0.** Clients use the proxy through standard settings (`HTTPS_PROXY`) plus one setting per runtime to trust its CA, with no plugin or wrapper per tool. _Why:_ a tool that honors the settings should just work. A tool that ignores them fails, because the network has no other route (T3).
+- **U5 · P0.** Bodies stream in both directions and parallel requests don't wait on each other, so `npm install` isn't noticeably slower through the proxy. _Why:_ npm opens many connections at once and downloads large tarballs.
+- **U6 · P1.** A refusal tells the client why, in the response, so the agent and you can tell a policy refusal from a site's own error.
+- **U7 · P2.** A host is added by editing the allowlist and restarting, with no code change. PyPI, `nodejs.org` and `codeload.github.com` wait until something needs them.
+
+### What may leave
+
+- **D1 · P0.** Deny by default: only hosts on the allowlist, on port 443, can be reached. Everything else is refused.
+- **D2 · P0.** A request reaches exactly the host that was checked. Every name the client gives for the destination must be the same allowed host, or the request is refused: the CONNECT target, the TLS SNI, the `Host` header and any absolute URL in the request line. _Why:_ CDNs pick the site from the SNI and `Host`, so a tunnel to an allowed host can reach an attacker's site on the same CDN (tested 2026-11-06; `egress-control.md`, "Why it terminates TLS").
+- **D3 · P0.** On an allowed host, only listed methods and paths are allowed, so read access doesn't bring write access: no `npm publish`, `git push` or GitHub API writes. _Why:_ anyone can read a public package or repo, so a write there is a way out. D2 and D3 together are why the proxy has to see inside TLS.
+- **D4 · P0.** A refused name never reaches a DNS resolver. _Why:_ looking up `<data>.attacker.example` delivers the data to the attacker's DNS server, even if no connection follows.
+- **D5 · P0.** Only traffic the proxy can fully parse and check goes out: HTTP/1.1 over TLS. It refuses plain HTTP, WebSockets and other upgrades, HTTP/2, CONNECT inside a tunnel and raw TCP, and never passes them through as bytes. _Why:_ anything that passes unparsed skips D2 and D3.
+- **D6 · P0.** The proxy never connects to the Mac, the Docker networks or any private or reserved address, even for an allowed name. _Why:_ the proxy's network reaches the Mac, including `llama-server` and the gateway's port, so a DNS answer pointing there would make the proxy a way onto the Mac (Security principle 5). Certificate checks (D7) would also stop most of this; this check doesn't depend on them.
+- **D7 · P0.** The proxy always checks sites' certificates against public roots.
+- **D8 · P0.** What reaches the site is what was checked. The outgoing request is built from the parsed request, never from the client's bytes. _Why:_ request smuggling relies on two parsers reading the same bytes differently. Building a new request leaves only one parser.
+- **D9 · P1.** Credentials are removed from every request (`Authorization`, `Proxy-Authorization`, `Cookie`), so a token the agent finds or is fed can't act as anyone. _Why:_ Security principle 8. _Cost:_ no private repos or registries (N4).
+- **D10 · P2.** The proxy refuses request framing that two parsers could read differently, such as both `Content-Length` and `Transfer-Encoding`. _Why:_ a second layer behind D8, in case a later change forwards bytes.
+- **D11 · P2.** Limits: request bodies over a set size are refused, and idle tunnels, slow TLS handshakes and stalled connections are closed. _Why:_ a runaway or hostile client can't tie up the proxy's memory, sockets or disk.
+
+### What it records
+
+- **L1 · P0.** Every request leaves exactly one record, whether allowed or refused, and so does every refused CONNECT. A record holds the time, decision, reason, method, the names from D2, path with query, status, response size and the address connected to. _Why:_ Privacy principle 3 and the threat model require that every way out is logged and every denial leaves a record.
+- **L2 · P0.** Records never contain credentials. _Why:_ Privacy principle 4.
+- **L3 · P1.** A record includes a sample of the request body, with its size and a hash. _Why:_ after an unattended session, it shows what a request sent, such as the body of a `git-upload-pack` POST.
+- **L4 · P1.** Traffic that never became a request is recorded too: bytes that didn't parse, and failed TLS handshakes with their cause. _Why:_ a failed handshake usually means a tool doesn't trust the CA, which a discovery run needs to show.
+- **L5 · P1.** Each record also prints as one console line, with request fields made safe to print. _Why:_ watching live during a discovery run.
+- **L6 · P2.** Logging can be reduced, to no bodies or no records at all, with a warning at start. _Why:_ Privacy principle 5 (backlog, "Feature flag to turn prompt logging off").
+- **L7 · P2.** Logs stay on the Mac, in one directory per run, and can be pruned (backlog, "Script to prune old logs").
+
+### How it fails
+
+- **F1 · P0.** Fail closed. If anything goes wrong, the request is refused or its connection closed: a check throws, a lookup fails, or the code reaches a state nobody planned for. Nothing goes out unless every check passed.
+- **F2 · P0.** Startup fails closed. If the allowlist is invalid, the log can't be written or the CA can't be made, the proxy doesn't start.
+- **F3 · P1.** A record that can't be written is reported on the console. Open: whether the proxy should also refuse every later request until it's restarted (see "Open decisions").
+
+### Trust and setup
+
+- **T1 · P0.** Only the sandbox trusts the proxy's CA. The Mac never does, and the agent can read the CA certificate but not replace it.
+- **T2 · P0.** The proxy accepts connections only from the sandbox. In Docker it listens on the sandbox's network; on the Mac, on loopback. It's never published to the LAN. _Why:_ Security principle 10.
+- **T3 · P0.** The agent's only routes out are the gateway and this proxy, so a client that ignores the proxy settings fails. _Why:_ Security principle 5. The network meets this, not the proxy; it's listed because every other requirement assumes it.
+- **T4 · P0.** The proxy runs in its own container, apart from the gateway (decided 2026-11-05).
+- **T5 · P1.** The allowlist is a file under review: a change shows in a git diff and takes effect only on restart. _Why:_ the agent can write to the project it runs in, and that can be this repo.
+- **T6 · P1.** Dependencies are few, justified and locked. _Why:_ Security principle 11.
+- **T7 · P1.** Before sessions run unattended, decide whether a refusal stops all traffic until someone looks (`egress-control.md`, decision 2).
+- **T8 · P2.** The CA's private key doesn't outlive startup, so a compromised proxy can't issue certificates for other names. _Why:_ a second layer; only the sandbox trusts the CA, so the gain is small.
+- **T9 · P2.** It runs on the Mac without Docker, for development.
+
+### Verification
+
+- **V1 · P0.** Each P0 requirement has an automated test. Each bypass in `egress-control.md` has an end-to-end test showing it's refused, reaches no site and is recorded: CDN fronting, an SNI swap, a `Host` swap, an absolute-form request line, an upgrade, a publish and a push.
+- **V2 · P0.** The sandbox checks in `egress-control.md`, "Verify", pass with the proxy running.
+
+### Not doing
+
+- **N1.** HTTP/2, HTTP/3 and WebSockets. Reopen with the web search and fetch tools.
+- **N2.** Plain-HTTP sites.
+- **N3.** Inspecting or logging response bodies. Responses are untrusted input anyway (Security principle 1), and filtering them isn't this proxy's job.
+- **N4.** Private repos and registries, which D9 rules out.
+- **N5.** Scanning request bodies for secrets. A scanner can't be complete, and D3 already limits where data can go.
+- **N6.** Caching, rate limiting, logins for the proxy's clients, reloading the allowlist without a restart, and serving anything but the sandbox.
+
+What's left after all this is in `egress-control.md`, "Known limits": slow leaks through download and clone counts, and public code the agent reads being untrusted input.
+
+## Compared with today's design
+
+- **The same:** the current code meets D1 to D8, L1 to L5, F1, F2, T1, T2 and T8. TLS termination, the per-start CA and building a new outgoing request are still how D2, D3 and D8 get met.
+- **Lower priority:** the framing checks (D10), the body cap (D11) and deleting the CA key (T8) were treated as core. With D8 in place they're a second layer, so they move to P2.
+- **New:** failed handshakes are recorded (L4), slow handshakes get a limit (D11), a refusal explains itself (U6, which today's 403 text already does), and what a failed log write should do is open (F3).
+
+## Build plan
+
+Each phase ends with something that runs, a command to try, tests, and one new idea. Phase 1 sets the shape every later phase adds to: each tunnel or request is one async function that runs its steps in order and writes one record at the end (`egress-proxy-research.md`, "Proposed design"). It follows `docs/typescript.md`, as the gateway does.
+
+Phases 1 to 7 run only on the Mac, driven by curl. The agent gets a route to the proxy in phase 8, once every P0 requirement holds. The image and a compose service on `ltd-bridge` alone came early, with phase 1 (2026-11-13), so the proxy can also run in its container; phase 8 adds `openssl`, `ltd-internal` and the volumes. Code from the first version (last at `678482a`, removed in `2e5d341`) is ported in when its phase comes.
+
+### Phase 1: a tunnel that logs
+
+- **Builds.** The package skeleton: `main.ts`, config, logger and test scripts. A listener on `127.0.0.1:3948`.
+  - A CONNECT dials the target, answers `200`, pipes the two sockets together, and writes a record once both sides have closed: target, bytes each way, duration and any error.
+  - Any other request is refused with `403`.
+- **Node pieces.** The server's `connect` event, `net.connect`, the `head` buffer, and `pipeline` from `node:stream/promises`.
+- **Try.** `curl -x http://127.0.0.1:3948 https://registry.npmjs.org/lodash` works with no CA, and so does `HTTPS_PROXY=http://127.0.0.1:3948 npm view lodash version`. The record names only `registry.npmjs.org:443` and byte counts.
+- **Tests.** Integration: a tunnel to a loopback site carries bytes both ways and writes one record; a closed port gets `502`, a bad target `400`, and a plain request `403`, each logged.
+- **Meets.** U4 and U5, and L1 for tunnels.
+- **Leaves open.** It allows any host and sees nothing inside a tunnel.
+
+### Phase 2: deny by default
+
+- **Builds.** An allowlist file of hosts, read and checked at start; a bad file stops the proxy. A pure check of the CONNECT's port and host, run before any lookup. A refusal is a `403` written to the socket, plus a record.
+- **Try.** An unlisted host gets `403`. CDN fronting still works through an allowed tunnel. This command should reach Discord through npm's tunnel (not yet tried): `printf 'GET / HTTP/1.1\r\nHost: discord.com\r\nConnection: close\r\n\r\n' | openssl s_client -quiet -proxy 127.0.0.1:3948 -connect registry.npmjs.org:443 -servername discord.com`.
+- **Tests.** Unit: parsing the allowlist, and the check. Integration: a refused CONNECT never reaches a site, and is recorded.
+- **Meets.** D1, D4, F2 for the allowlist, T5.
+- **Leaves open.** The fronting bypass above; the proxy has to see inside the tunnel.
+
+### Phase 3: terminate TLS
+
+- **Builds.**
+  - At start: a new CA and one leaf certificate for the allowlisted hosts, made with `openssl`. The CA's key is deleted right after, which costs nothing here (T8). The CA certificate is written out for clients.
+  - Each tunnel: a TLS server over its socket, using that leaf and allowing only HTTP/1.1. The decrypted socket is handed to an HTTP server that never listens.
+  - Each request: a new HTTPS request to the CONNECT host, built from the method, path, headers and body. Hop-by-hop headers are dropped, certificates are checked, both bodies stream, and one record is written per request.
+  - This is where the per-request function and its `try`/`catch` land.
+- **Node pieces.** `tls.TLSSocket`, `server.emit('connection', socket)`, `https.request`, and request and response streams.
+- **Try.** `curl --cacert egress/certs/ca.pem -x http://127.0.0.1:3948 https://registry.npmjs.org/lodash` works and records the method, path and status. Without `--cacert`, curl refuses the certificate: loud and safe. `NODE_EXTRA_CA_CERTS=egress/certs/ca.pem` does the same for npm.
+- **Tests.** Integration: loopback HTTPS sites with their own test CA. Unit: building headers and records.
+- **Meets.** D7, D8, T1, U4 (the CA settings), L1 per request.
+- **Leaves open.** The client still picks the SNI and `Host`, and any method goes.
+
+### Phase 4: bind the names
+
+- **Builds.**
+  - A pure check on each request: the SNI equals the CONNECT host, there's exactly one `Host` and it equals the CONNECT host, the request line is a plain path, and there's no `Upgrade`.
+  - CONNECT inside a tunnel is refused.
+  - A refusal reads the body, up to a cap, then answers `403` with its reason and writes the record, so the record shows what was tried.
+- **Try.** The phase 2 fronting command now gets `403`. So do a `Host` swap (`curl -H 'Host: discord.com'`) and an absolute-form request line (`curl --request-target https://discord.com/`).
+- **Tests.** Each bypass in V1 is refused end to end and reaches no site.
+- **Meets.** D2, D5, U6.
+- **Leaves open.** `npm publish` and `git push` still go through.
+
+### Phase 5: methods and paths
+
+- **Builds.** Rules per host in the allowlist: methods, plus an anchored pattern for the path and query. For discovery, run the real tools, read the records, and write the narrowest rules that work.
+- **Try.** `npm install` and `git clone` work. A `PUT` to the registry gets `403`, and so does `git push`.
+- **Tests.** Unit: matching rules. Integration: the publish and push cases.
+- **Meets.** D3, U1, U2, U3.
+- **Leaves open.** The outbound side trusts DNS, and nothing has checked what happens when a step fails.
+
+### Phase 6: outbound address check
+
+- **Builds.** The proxy resolves the name itself, refuses it if any address isn't public, connects only to an address it checked, and records the address.
+- **Node pieces.** `dns.promises.lookup`, `net.BlockList`, and the `lookup` option of `https.request`.
+- **Tests.** Unit, with the resolver replaced by `mock.module`: a private answer, a mix, no answer, and a lookup that throws. These have no command to try, since real names resolve to public addresses.
+- **Meets.** D6.
+
+### Phase 7: fail closed
+
+- **Builds.**
+  - Go through every step for what happens when it throws or the other side misbehaves. A test injects a failure into each check, into the lookup and into the log.
+  - Bytes Node's parser rejects get a `400`, or a `431` for headers that are too large.
+  - At start, a failure with the allowlist, the log directory, `openssl` or the CA file stops the proxy.
+  - Settle F3.
+- **Meets.** F1, F2, F3. Every P0 requirement now holds except the wiring.
+
+### Phase 8: into the sandbox
+
+- **Builds.**
+  - The image: Node plus `openssl`, running the compiled JavaScript.
+  - A compose service on both networks, with the CA certificate in a read-only volume, a tmpfs for the keys and a volume for the logs.
+  - The agent's settings: `HTTPS_PROXY`, the CA setting for each runtime, and `NO_PROXY=ltd-gateway`. The entrypoint refuses to start without the CA.
+- **Try.** The checks in `egress-control.md`, "Verify", then a real session that installs packages.
+- **Meets.** T2, T3, T4, V2. **From here the agent has a way out.**
+
+### Phase 9: records for review
+
+- **Builds.**
+  - Request headers in the record, with credentials redacted.
+  - A body sample, with its size and SHA-256.
+  - Records for unparsed bytes and failed handshakes, with the cause.
+  - The console line, and one log directory per run.
+- **Meets.** L2 once headers are logged, L3, L4, L5, and part of L7.
+
+### Phase 10: outbound hygiene
+
+- **Builds.** Credentials removed from requests; a body cap, both declared and while streaming; idle and handshake timeouts; the framing checks.
+- **Meets.** D9, D10, D11.
+
+### Phase 11: before unattended sessions
+
+- **Builds.** Log levels (full, metadata only, off), and the tripwire decision.
+- **Meets.** L6, T7.
+
+## Open decisions
+
+1. **Launch uses.** U1 (npm) is P0. Should git and GitHub reads (U2, U3) also be P0, or wait for P1?
+2. **Logging from phase 1.** Use pino from the start, or write JSON lines by hand and decide later? Recommended: pino from phase 1. Phase 1's whole output is a log record, pino is already locked for the gateway, and it would be the proxy's only runtime dependency (T6).
+3. **Where to rebuild.** Decided 2026-11-13: in place, starting fresh. The first version is in git at `678482a`, and its tests are ported as each phase arrives.
+4. **A failed log write (F3).** Keep serving and report it, as today, or refuse everything until restart, since every way out must be logged? Recommended: refuse until restart. A full disk or a broken log volume would otherwise let traffic out unrecorded.
