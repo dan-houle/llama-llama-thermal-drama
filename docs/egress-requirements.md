@@ -100,11 +100,11 @@ Phases 1 to 7 run only on the Mac, driven by curl. The agent gets a route to the
 
 ### Phase 1: a tunnel that logs
 
-- **Builds.** The package skeleton: `main.ts`, config, logger and test scripts. A listener on `127.0.0.1:3128`.
+- **Builds.** The package skeleton: `main.ts`, config, logger and test scripts. A listener on `127.0.0.1:3948`.
   - A CONNECT dials the target, answers `200`, pipes the two sockets together, and writes a record once both sides have closed: target, bytes each way, duration and any error.
   - Any other request is refused with `403`.
 - **Node pieces.** The server's `connect` event, `net.connect`, the `head` buffer, and `pipeline` from `node:stream/promises`.
-- **Try.** `curl -x http://127.0.0.1:3128 https://registry.npmjs.org/lodash` works with no CA, and so does `HTTPS_PROXY=http://127.0.0.1:3128 npm view lodash version`. The record names only `registry.npmjs.org:443` and byte counts.
+- **Try.** `curl -x http://127.0.0.1:3948 https://registry.npmjs.org/lodash` works with no CA, and so does `HTTPS_PROXY=http://127.0.0.1:3948 npm view lodash version`. The record names only `registry.npmjs.org:443` and byte counts.
 - **Tests.** Integration: a tunnel to a loopback site carries bytes both ways and writes one record; a closed port gets `502`, a bad target `400`, and a plain request `403`, each logged.
 - **Meets.** U4 and U5, and L1 for tunnels.
 - **Leaves open.** It allows any host and sees nothing inside a tunnel.
@@ -112,7 +112,7 @@ Phases 1 to 7 run only on the Mac, driven by curl. The agent gets a route to the
 ### Phase 2: deny by default
 
 - **Builds.** An allowlist file of hosts, read and checked at start; a bad file stops the proxy. A pure check of the CONNECT's port and host, run before any lookup. A refusal is a `403` written to the socket, plus a record.
-- **Try.** An unlisted host gets `403`. CDN fronting still works through an allowed tunnel. This command should reach Discord through npm's tunnel (not yet tried): `printf 'GET / HTTP/1.1\r\nHost: discord.com\r\nConnection: close\r\n\r\n' | openssl s_client -quiet -proxy 127.0.0.1:3128 -connect registry.npmjs.org:443 -servername discord.com`.
+- **Try.** An unlisted host gets `403`. CDN fronting still works through an allowed tunnel. This command should reach Discord through npm's tunnel (not yet tried): `printf 'GET / HTTP/1.1\r\nHost: discord.com\r\nConnection: close\r\n\r\n' | openssl s_client -quiet -proxy 127.0.0.1:3948 -connect registry.npmjs.org:443 -servername discord.com`.
 - **Tests.** Unit: parsing the allowlist, and the check. Integration: a refused CONNECT never reaches a site, and is recorded.
 - **Meets.** D1, D4, F2 for the allowlist, T5.
 - **Leaves open.** The fronting bypass above; the proxy has to see inside the tunnel.
@@ -125,7 +125,7 @@ Phases 1 to 7 run only on the Mac, driven by curl. The agent gets a route to the
   - Each request: a new HTTPS request to the CONNECT host, built from the method, path, headers and body. Hop-by-hop headers are dropped, certificates are checked, both bodies stream, and one record is written per request.
   - This is where the per-request function and its `try`/`catch` land.
 - **Node pieces.** `tls.TLSSocket`, `server.emit('connection', socket)`, `https.request`, and request and response streams.
-- **Try.** `curl --cacert egress/certs/ca.pem -x http://127.0.0.1:3128 https://registry.npmjs.org/lodash` works and records the method, path and status. Without `--cacert`, curl refuses the certificate: loud and safe. `NODE_EXTRA_CA_CERTS=egress/certs/ca.pem` does the same for npm.
+- **Try.** `curl --cacert egress/certs/ca.pem -x http://127.0.0.1:3948 https://registry.npmjs.org/lodash` works and records the method, path and status. Without `--cacert`, curl refuses the certificate: loud and safe. `NODE_EXTRA_CA_CERTS=egress/certs/ca.pem` does the same for npm.
 - **Tests.** Integration: loopback HTTPS sites with their own test CA. Unit: building headers and records.
 - **Meets.** D7, D8, T1, U4 (the CA settings), L1 per request.
 - **Leaves open.** The client still picks the SNI and `Host`, and any method goes.

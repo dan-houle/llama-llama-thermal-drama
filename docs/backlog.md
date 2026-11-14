@@ -14,7 +14,7 @@ Ranked 2026-11-05 against `principles.md`. Details are in the items below, or in
 8. **Container limits.** It needs monitor data from real work, so it follows the allowlist.
 9. **Per-project Node versions.** Pick the design during priority 1, since one option needs an allowlist entry.
 10. **Cache and prompt work.** The open issues on tool-call rewrites, message order, compaction and checkpoints each cost seconds. Compaction matters more with the smaller slots of a 48 GB Mac.
-11. **Housekeeping** ("Follow Claude Code's stable tag", "Advisory checks", "Prompt tuning", "TS dev tooling").
+11. **Housekeeping** ("Follow Claude Code's stable tag", "Advisory checks", "Prompt tuning", "TS dev tooling", "Move the gateway and llama-server ports").
 
 Later: a second enforcement layer, and the web search and fetch tools (`egress-control.md`).
 
@@ -72,7 +72,7 @@ A disposable config dir with per-project history closed more of this and was tes
 
 ### The agent can write files git doesn't show
 
-Security principles 6 and 7 require anything the agent writes to be reviewable in a git diff, and reviewed before it can alter the agent's permissions or run on the host. That includes generated and gitignored files (decided 2026-11-05), but the agent can write gitignored paths such as `node_modules`, `dist` and `.env` (`agent/README.md`, "What the sandbox doesn't cover"). In this repo, that includes a `.env` or `compose.override.yaml` beside `compose.yaml`, which `docker compose up` loads; adding `!/.env` to `.gitignore` would make it visible. It also includes `gateway/.env`, which `pnpm start` and `docker compose up` load on the Mac (chosen 2026-11-09, to fix later). Verified 2026-11-12 inside a session this repo started: `gateway/.env` sits in the read-write workdir mount, so a session started here can also read the `UPSTREAM_API_KEY` it holds, not just replace it. `sandbox.sh`'s `--env-file /dev/null` covers only a `.env` at the repo root, and a session here can rewrite `compose.yaml` itself, so no way of delivering the key closes the write path while this repo is the workdir ("Keep llama-server's key out of the agent's read reach").
+Security principles 6 and 7 require anything the agent writes to be reviewable in a git diff, and reviewed before it can alter the agent's permissions or run on the host. That includes generated and gitignored files (decided 2026-11-05), but the agent can write gitignored paths such as `node_modules`, `dist` and `.env` (`agent/README.md`, "What the sandbox doesn't cover"). In this repo, that includes a `.env` or `compose.override.yaml` beside `compose.yaml`, which `docker compose up` loads; adding `!/.env` to `.gitignore` would make it visible. It also includes `gateway/.env`, which `pnpm start` and `docker compose up` load on the Mac (chosen 2026-11-09, to fix later). Since 2026-11-13 it also includes `egress/.env`, which egress's `pnpm start` loads: it holds no key, but it sets the listening address and log file of the proxy that becomes the agent's way to the web in phase 8. Verified 2026-11-12 inside a session this repo started: `gateway/.env` sits in the read-write workdir mount, so a session started here can also read the `UPSTREAM_API_KEY` it holds, not just replace it. `sandbox.sh`'s `--env-file /dev/null` covers only a `.env` at the repo root, and a session here can rewrite `compose.yaml` itself, so no way of delivering the key closes the write path while this repo is the workdir ("Keep llama-server's key out of the agent's read reach").
 
 Installs have to write `node_modules` somewhere, so how to meet the rule is open. Untested options:
 
@@ -241,3 +241,9 @@ Nothing removes old runs, and every run holds code and prompts in plaintext.
 ### Validate `GATEWAY_LOG_FILE` path at startup
 
 `pino/file` runs the file transport in a thread-stream worker, so when `GATEWAY_LOG_FILE` points to a path that can't be created (bad directory, a file in the path instead of a directory, no permission), the transport emits an unhandled `'error'` that crashes the process before `app.listen()` is reached. A `mkdir: true` option doesn't help — it tries to create the parent directories and fails with `ENOTDIR` or `EACCES`, with no graceful path. The gateway should check the log file's parent directory exists and is writable during config validation (`resolveConfig.ts`), and emit a clear error message naming the variable and path if it isn't.
+
+### Move the gateway and llama-server ports
+
+Decided 2026-11-13: each service's port spells its role on a phone keypad, clear of common defaults and of the ports the OS hands out for outgoing connections (32768 and up in the containers, 49152 and up on the Mac). Egress moved from 3128 to 3948 (EXIT) that day. The gateway moves from 9930 to 4283 (GATE), and `llama-server` from 9931 to 5262 (LAMA).
+
+**Next step:** change every `9930` and `9931`: the defaults, `gateway/.env.example`, `compose.yaml`, `agent/managed-settings.json`, `agent/claude-local.sh`, `gateway/requests/`, `model/serve.sh`, the gateway's tests, the READMEs and `docs/`. Pick a new spare port for the second gateway `gateway/README.md` runs on 9929, check `gateway/.env` for a `GATEWAY_PORT` or `UPSTREAM_PORT`, and rebuild the agent's image, which bakes in the managed settings.

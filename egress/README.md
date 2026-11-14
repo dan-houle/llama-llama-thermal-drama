@@ -3,7 +3,7 @@
 The agent's way to the web, being rebuilt in phases from [`docs/egress-requirements.md`](../docs/egress-requirements.md). This is phase 1: a proxy that opens a tunnel for any CONNECT and logs each one. It allows every host and can't see inside a tunnel, so don't point the agent at it. Compose doesn't start it.
 
 ```
-client ──CONNECT host:443──► ltd-egress:3128 ──TCP──► host:443
+client ──CONNECT host:443──► ltd-egress:3948 ──TCP──► host:443
        ◄──── TLS bytes, relayed unread, both ways ────►
 ```
 
@@ -13,11 +13,11 @@ From the repo root:
 
 ```sh
 pnpm --filter ltd-egress start
-curl -x http://127.0.0.1:3128 https://registry.npmjs.org/lodash
-HTTPS_PROXY=http://127.0.0.1:3128 npm view lodash version
+curl -x http://127.0.0.1:3948 https://registry.npmjs.org/lodash
+HTTPS_PROXY=http://127.0.0.1:3948 npm view lodash version
 ```
 
-`src/config/defaults.ts` has the settings, each overridden by a variable of the same name: `EGRESS_HOST` (`127.0.0.1`), `EGRESS_PORT` (`3128`), `EGRESS_LOG_LEVEL` (`info`) and `EGRESS_LOG_FILE` (`logs/egress/egress.jsonl`).
+`src/config/defaults.ts` has the settings, each overridden by a variable of the same name: `EGRESS_HOST` (`127.0.0.1`), `EGRESS_PORT` (`3948`), `EGRESS_LOG_LEVEL` (`info`) and `EGRESS_LOG_FILE` (`logs/egress/egress.jsonl`). `pnpm start` reads them from `egress/.env`: copy [`.env.example`](.env.example), which lists each at its default. A variable set in the shell wins over the file.
 
 ## Logs
 
