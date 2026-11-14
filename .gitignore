@@ -2,7 +2,6 @@
 # prompts from whatever repo the agent worked on.
 logs
 *.log
-
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
