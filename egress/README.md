@@ -1,6 +1,6 @@
 # egress
 
-The agent's way to the web, being rebuilt in phases from [`docs/egress-requirements.md`](../docs/egress-requirements.md). This is phase 4: a proxy that opens a tunnel only to an allowed host on port 443, decrypts it with its own certificate, and sends each request in it to that host as a new HTTPS request, logging each tunnel and request. A request in a tunnel that names any other site, asks for an upgrade or is itself a CONNECT gets a `403`. It doesn't yet refuse a method that writes, so compose keeps it off `ltd-internal`, the agent's network.
+The agent's way to the web, being rebuilt in phases from [`docs/egress-requirements.md`](../docs/egress-requirements.md). This is phase 5: a proxy that opens a tunnel only to an allowed host on port 443, decrypts it with its own certificate, and sends each request in it to that host as a new HTTPS request, logging each tunnel and request. A request in a tunnel that names any other site, asks for an upgrade, is itself a CONNECT, or has a method and path its host's rules don't allow gets a `403`. It doesn't yet check where a name resolves to, and the agent gets a route to it only once every P0 requirement holds, so compose keeps it off `ltd-internal`, the agent's network.
 
 ```
 client ──CONNECT host:443──► ltd-egress:3948
@@ -27,9 +27,17 @@ curl --cacert egress/certs/ca.pem -x http://127.0.0.1:3948 --request-target http
 printf 'GET / HTTP/1.1\r\nHost: discord.com\r\nConnection: close\r\n\r\n' | openssl s_client -quiet -proxy 127.0.0.1:3948 -connect registry.npmjs.org:443 -servername discord.com
 ```
 
+Reads go through, and writes to the same hosts get a `403`, such as a `PUT` to the registry, which is how `npm publish` starts:
+
+```sh
+HTTPS_PROXY=http://127.0.0.1:3948 NODE_EXTRA_CA_CERTS=egress/certs/ca.pem npm install --prefix "$(mktemp -d)" express
+HTTPS_PROXY=http://127.0.0.1:3948 GIT_SSL_CAINFO=egress/certs/ca.pem git clone https://github.com/octocat/Hello-World "$(mktemp -d)"
+curl --cacert egress/certs/ca.pem -x http://127.0.0.1:3948 -X PUT --data '{}' https://registry.npmjs.org/some-package
+```
+
 At each start the proxy makes a new CA, with `openssl`, and one certificate for every allowed host, then deletes the CA's key. It writes the CA's certificate to `EGRESS_CA_CERT`, `egress/certs/ca.pem` by default, for clients to trust. Nothing else should trust it, and a restart replaces it.
 
-The allowed hosts are in [`src/policy/allowedHosts.ts`](src/policy/allowedHosts.ts). A change takes effect at the next `pnpm start`, or the next `docker compose up`, which rebuilds the image; `docker compose restart` keeps the old one.
+The allowed hosts, each with its rules, are in [`src/policy/allowlist.ts`](src/policy/allowlist.ts). A rule lists methods and a pattern for the path with its query, anchored at both ends. A change takes effect at the next `pnpm start`, or the next `docker compose up`, which rebuilds the image; `docker compose restart` keeps the old one.
 
 [`.env.example`](.env.example) lists each setting at its default. `pnpm start` reads `egress/.env`, and a variable set in the shell wins over the file.
 
@@ -51,7 +59,7 @@ A request in a tunnel gets one line once its response has ended, or once it has 
 - `responseBytes`: the response body, as the site sent it
 - `durationMs`; `reason` for a refusal; and `error` when something failed: `the client left`, or the error from the site or the connection to it
 
-A request is refused unless its SNI and its one `Host` header are the CONNECT host, exactly, its request line is a plain path, and it has no `Upgrade` header. `Host` may add `:443`. The reasons are `SNI doesn't match the tunnel`, `request line must be a plain path`, `needs exactly one Host header`, `Host doesn't match the tunnel` and `upgrades not allowed`. A CONNECT inside a tunnel is refused too, as `CONNECT not allowed in a tunnel`. Before answering, a refusal reads the request's body, up to 16 MiB, so the client gets the `403` instead of a reset connection.
+A request is refused unless its SNI and its one `Host` header are the CONNECT host, exactly, its request line is a plain path, and it has no `Upgrade` header. `Host` may add `:443`. Then one of the CONNECT host's rules must allow its method and path: `GET` and `HEAD` of any path on the registry, raw files and the API, and on `github.com` only the two requests of a `git clone` or `git fetch`. So `npm install`'s audit `POST` is refused, which npm doesn't report. The reasons are `SNI doesn't match the tunnel`, `request line must be a plain path`, `needs exactly one Host header`, `Host doesn't match the tunnel`, `upgrades not allowed` and `method or path not allowed`. A CONNECT inside a tunnel is refused too, as `CONNECT not allowed in a tunnel`. Before answering, a refusal reads the request's body, up to 16 MiB, so the client gets the `403` instead of a reset connection.
 
 A tunnel gets one line once it has closed:
 
@@ -72,7 +80,7 @@ Outside a tunnel, a request that isn't a CONNECT gets `403` and a `request refus
 | `src/server/`  | `buildProxyServer`, the listener; `refusePlainRequest`; `sendText`                                                                                          |
 | `src/tunnel/`  | `serveTunnel`, one CONNECT from start to its log line; `parseConnectTarget`; `endWithStatus`                                                                |
 | `src/request/` | `serveRequest`, one request in a tunnel from start to its log line; `refuseRequest` and `refuseConnectInTunnel`; the options and headers of the new request |
-| `src/policy/`  | The allowed hosts; `connectRefusal`, the check of each CONNECT; and `requestRefusal`, the check of each request in a tunnel                                 |
+| `src/policy/`  | The allowlist and its rules; `connectRefusal`, the check of each CONNECT; and `requestRefusal`, the check of each request in a tunnel                       |
 | `src/log/`     | The logger's options, and the tunnel's and request's log lines                                                                                              |
 | `src/util/`    | Small helpers for errors, timing and a client that leaves                                                                                                   |
 
