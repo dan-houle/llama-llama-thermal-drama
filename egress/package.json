@@ -6,10 +6,12 @@
     "start": "node src/main.ts",
     "build": "tsc",
     "check": "tsc --noEmit",
-    "test": "node --test 'src/**/*.test.ts'",
+    "test": "node --test --experimental-test-module-mocks 'src/**/*.test.ts'",
+    "test:integration": "node --test 'src/**/*.integration.ts'",
     "lint": "eslint .",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "check-all": "pnpm format:check && pnpm check && pnpm lint && pnpm test && pnpm test:integration"
   },
   "devDependencies": {
     "@eslint/js": "~10.0.1",
@@ -19,5 +21,9 @@
     "prettier": "~3.9.10",
     "typescript": "~6.0.3",
     "typescript-eslint": "~8.72.1"
+  },
+  "dependencies": {
+    "pino": "~10.4.0",
+    "typebox": "~1.4.6"
   }
 }

@@ -16,6 +16,8 @@ The shared config dir and the project directory as a way back onto the Mac are s
 
 ## Design
 
+`egress/` is being rebuilt in phases from [`egress-requirements.md`](egress-requirements.md). The code this section describes is in git at `678482a`, the commit before `2e5d341` removed it.
+
 The proxy, `ltd-egress`, is a TypeScript server on Node's own TLS and HTTP code, with no npm dependencies, like the gateway. It joins `ltd-internal` and `ltd-bridge`, as the gateway does, and the agent stays on `ltd-internal` alone. The proxy terminates TLS, so it can check the method, path and `Host` of each request ("Why it terminates TLS").
 
 - **Policy.** Deny by default, on port 443 only. `egress/allowlist.json` names exact hosts with rules per host, and it lives in this repo because the agent can write to the project. Hostnames match exactly: no IP literals, no trailing dot.

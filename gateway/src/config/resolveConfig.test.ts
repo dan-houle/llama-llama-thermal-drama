@@ -47,6 +47,19 @@ test('reads each variable', () => {
   );
 });
 
+test('decodes process.env without changing it', (t) => {
+  process.env['UPSTREAM_API_KEY'] = 'llama-key';
+  process.env['GATEWAY_REWRITE_SYSTEM_MESSAGES'] = '0';
+  t.after(() => {
+    delete process.env['UPSTREAM_API_KEY'];
+    delete process.env['GATEWAY_REWRITE_SYSTEM_MESSAGES'];
+  });
+  const before = { ...process.env };
+
+  assert.equal(resolveConfig(process.env).GATEWAY_REWRITE_SYSTEM_MESSAGES, false);
+  assert.deepEqual({ ...process.env }, before);
+});
+
 test('requires UPSTREAM_API_KEY', () => {
   assert.throws(
     () => resolveConfig({ GATEWAY_PORT: '5000' }),
