@@ -4,12 +4,12 @@ import type { Rule } from './types/Rule.ts';
 // them. Names match exactly, so a different case or a trailing dot is refused too. A request in a
 // tunnel goes only if one of its host's rules allows it, so reading a public package or repo
 // doesn't bring writing to it.
-export const allowlist: ReadonlyMap<string, readonly Rule[]> = new Map<string, readonly Rule[]>([
-  // Installs, not npm publish.
+export const allowlist = new Map<string, Rule[]>([
+  // Installs. npm publish is a PUT, so it's refused.
   ['registry.npmjs.org', [{ methods: ['GET', 'HEAD'], path: /^\/.*$/ }]],
-  // git clone and git fetch, not git push, which uses git-receive-pack. An owner name can't start
-  // with a dot, so it can't be "..". A repository name can, as in .github, and a ".." there only
-  // shortens the path to /git-upload-pack or /info/refs, which still read.
+  // The two requests of git clone and git fetch. git push uses git-receive-pack, so it's refused.
+  // An owner name can't start with a dot, so it can't be "..". A repository name can, as in
+  // .github, and a ".." there only shortens the path to /git-upload-pack or /info/refs, both reads.
   [
     'github.com',
     [

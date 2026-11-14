@@ -2,5 +2,5 @@
 // target, query included, matches the path pattern.
 export type Rule = {
   methods: string[];
-  path: RegExp; // anchored with ^ and $, around any alternation, and without flags
+  path: RegExp; // ^ and $ at the ends, any | inside a group so both anchors apply, and no flags
 };

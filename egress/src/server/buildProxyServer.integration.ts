@@ -10,7 +10,8 @@ import { setImmediate } from 'node:timers/promises';
 import { pino } from 'pino';
 import { issueCertificates } from '../certs/issueCertificates.ts';
 
-// The proxy's certificates and the site's, each from its own CA.
+// The proxy's certificates and the site's, each from its own CA. The proxy checks the site's names,
+// so the site's certificate names every host a test sends a request to.
 const proxyCertificates = issueCertificates(['registry.npmjs.org']);
 const siteCertificates = issueCertificates(['registry.npmjs.org', 'github.com']);
 
@@ -101,28 +102,25 @@ test(
   },
 );
 
-test(
-  "streams a request body to the site, by the rules of the tunnel's host",
-  { timeout: 5000 },
-  async (t) => {
-    const { port } = await startProxy(t);
-    const siteRequestsBefore = siteRequests.length;
-    const size = 1024 * 1024;
+test('streams a request body to the site', { timeout: 5000 }, async (t) => {
+  const { port } = await startProxy(t);
+  const siteRequestsBefore = siteRequests.length;
+  const size = 1024 * 1024;
 
-    const { head, body } = await requestThroughProxy(
-      port,
-      'POST /octocat/Hello-World.git/git-upload-pack HTTP/1.1\r\nHost: github.com\r\n' +
-        `Connection: close\r\nContent-Length: ${size}\r\n\r\n${'x'.repeat(size)}`,
-      'github.com',
-    );
+  // A git fetch's POST, the one request with a body that the rules allow.
+  const { head, body } = await requestThroughProxy(
+    port,
+    'POST /octocat/Hello-World.git/git-upload-pack HTTP/1.1\r\nHost: github.com\r\n' +
+      `Connection: close\r\nContent-Length: ${size}\r\n\r\n${'x'.repeat(size)}`,
+    'github.com',
+  );
 
-    assert.match(head, /^HTTP\/1\.1 200 /);
-    const echo = JSON.parse(body) as Record<string, unknown>;
-    assert.equal(echo['method'], 'POST');
-    assert.equal(echo['bodyBytes'], size);
-    assert.deepEqual(siteRequests.slice(siteRequestsBefore), ['github.com']);
-  },
-);
+  assert.match(head, /^HTTP\/1\.1 200 /);
+  const echo = JSON.parse(body) as Record<string, unknown>;
+  assert.equal(echo['method'], 'POST');
+  assert.equal(echo['bodyBytes'], size);
+  assert.deepEqual(siteRequests.slice(siteRequestsBefore), ['github.com']);
+});
 
 test(
   'sends the CONNECT host as Host, without a port the client named, and drops hop-by-hop headers',

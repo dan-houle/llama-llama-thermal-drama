@@ -144,7 +144,7 @@ Phases 1 to 7 run only on the Mac, driven by curl. The agent gets a route to the
 
 ### Phase 5: methods and paths
 
-- **Builds.** Rules per host in the allowlist: methods, plus an anchored pattern for the path and query. For discovery, run the real tools, read the records, and write the narrowest rules that work. The first version's rules (`egress-control.md`, "First allowlist") came forward unchanged: on 2026-11-14, `npm install`, `pnpm add`, `git ls-remote` and reads of a raw file and the API worked through them. The only refusal was `npm install`'s audit `POST`, which npm doesn't report. The first version's agent settings turned audits off with `npm_config_audit=false` (`egress-control.md`, "Agent settings").
+- **Builds.** Rules per host in the allowlist: methods, plus an anchored pattern for the path and query. For discovery, run the real tools, read the records, and write the narrowest rules that work. The first version's rules (`egress-control.md`, "First allowlist") came forward unchanged: on 2026-11-14, `npm install`, `pnpm add`, `git ls-remote` and reads of a raw file and the API worked through them. The only refusal was `npm install`'s audit `POST`, which npm doesn't report. The first version's agent settings turned audits off with `npm_config_audit=false` (`egress-control.md`, "Agent settings"). The `github.com` patterns then let a repository name start with a dot, so `.github` repos clone too.
 - **Try.** `npm install` and `git clone` work. A `PUT` to the registry gets `403`, and so does `git push`.
 - **Tests.** Unit: matching rules. Integration: the publish and push cases.
 - **Meets.** D3, U1, U2, U3.
