@@ -2,7 +2,6 @@ import type { ConnectTarget } from './types/ConnectTarget.ts';
 
 const PORT = /^[0-9]{1,5}$/;
 
-// A CONNECT request line's host:port, or null if it isn't one.
 export function parseConnectTarget(target: string): ConnectTarget | null {
   const colon = target.lastIndexOf(':');
   if (colon <= 0) {

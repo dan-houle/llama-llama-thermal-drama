@@ -3,8 +3,6 @@ import type { Logger } from 'pino';
 import { relayTunnel } from '../tunnel/relayTunnel.ts';
 import { refusePlainRequest } from './refusePlainRequest.ts';
 
-// The proxy's listener, built without listening. A CONNECT opens a tunnel; any other request is
-// refused.
 export function buildProxyServer(options: { logger: Logger }): Server {
   const { logger } = options;
 

@@ -69,8 +69,7 @@ services:
     # Loopback only, as for the gateway.
     ports:
       - "127.0.0.1:3948:3948"
-    # The same file `pnpm start` reads. As for the gateway, a variable listed
-    # in environment, below, wins over it.
+    # The same file `pnpm start` reads. Variables in environment, below, win.
     env_file:
       - path: egress/.env
         required: false

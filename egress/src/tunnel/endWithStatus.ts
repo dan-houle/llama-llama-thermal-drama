@@ -1,13 +1,9 @@
 import { STATUS_CODES } from 'node:http';
 import type { Duplex } from 'node:stream';
 
-/**
- * The proxy's own answer to a CONNECT it won't relay, written straight to the socket since a CONNECT
- * has no response object, then closing the connection. Each line of the head ends with CRLF, and an
- * empty line ends the head.
- */
+// Written to the socket itself, since Node gives a CONNECT no response object.
 export function endWithStatus(socket: Duplex, status: number, message: string): void {
-  // The newline ends the text cleanly in a terminal, such as curl's output.
+  // The newline ends curl's output cleanly in a terminal.
   const body = `ltd-egress: ${message}\n`;
   const head = [
     `HTTP/1.1 ${status} ${STATUS_CODES[status] ?? ''}`,

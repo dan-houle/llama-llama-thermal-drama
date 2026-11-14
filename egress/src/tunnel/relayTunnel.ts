@@ -11,11 +11,7 @@ import { millisecondsSince } from '../util/millisecondsSince.ts';
 import { endWithStatus } from './endWithStatus.ts';
 import { parseConnectTarget } from './parseConnectTarget.ts';
 
-/**
- * Connects to the CONNECT target and relays bytes both ways until both sides have closed, then logs
- * one line for the tunnel. It takes the server's connect event arguments, with the client's socket
- * named apart from the site's. The proxy sees the target and the byte counts, not what's inside.
- */
+// Relays a CONNECT tunnel until both sides have closed, then logs it once.
 export async function relayTunnel(
   req: IncomingMessage,
   clientSocket: Duplex,
@@ -24,9 +20,8 @@ export async function relayTunnel(
 ): Promise<void> {
   const startedAt = performance.now();
   const connect = req.url ?? '';
-  // Node's HTTP server removes its own 'error' listener before handing the socket over, and an
-  // 'error' with no listener crashes the process. The pipelines below listen once they start, but
-  // until then nothing else does: while connecting to the site, and when answering 400 or 502.
+  // Node's HTTP server hands over the socket without an 'error' listener, and an 'error' nobody
+  // listens for crashes the process. The pipelines below listen only once the site has connected.
   clientSocket.on('error', (err: Error) => {
     logger.trace({ err, connect }, 'client socket error');
   });
@@ -46,8 +41,7 @@ export async function relayTunnel(
     return;
   }
 
-  // Half-open, as Node's HTTP server makes the client's socket, so each direction closes on its own:
-  // if the site finishes sending first, the client can still send to it.
+  // Half-open, like the client's socket, so the client can keep sending after the site finishes.
   const siteSocket = createConnection({
     host: target.host,
     port: target.port,
@@ -70,12 +64,12 @@ export async function relayTunnel(
     return;
   }
 
-  // A status line, then the empty line that ends the head: no headers, and no body.
+  // No headers or body: the tunnel's bytes follow the empty line.
   clientSocket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
   if (head.length > 0) {
     siteSocket.write(head);
   }
-  // Each direction ends on its own. If one fails, pipeline destroys both sockets, which ends the other.
+  // If one direction fails, pipeline destroys both sockets, which ends the other.
   const directions = await Promise.allSettled([
     pipeline(clientSocket, siteSocket),
     pipeline(siteSocket, clientSocket),

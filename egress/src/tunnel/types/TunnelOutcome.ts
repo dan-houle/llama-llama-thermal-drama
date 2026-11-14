@@ -1,4 +1,3 @@
-// How one CONNECT tunnel ended, for its log line.
 export type TunnelOutcome = {
   result: 'closed' | 'failed';
   connect: string; // the CONNECT target, as the client sent it

@@ -1,5 +1,4 @@
-// The proxy over loopback, with a client sending through it to a local TCP site. These open real
-// sockets, so they run apart from the unit tests, with `pnpm test:integration`.
+// These open real sockets, so they run apart from the unit tests, with `pnpm test:integration`.
 import { after, before, test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
@@ -63,7 +62,7 @@ test(
   async (t) => {
     const { port, lines } = await startProxy(t);
     const { target, bytesReceived } = await startSiteThatFinishesFirst(t);
-    // Half-open as well, so this client can still send once the proxy has finished sending to it.
+    // Half-open, so this client can still send after the proxy has finished sending to it.
     const client = connect({ port, host: '127.0.0.1', allowHalfOpen: true });
     let received = '';
     client.on('data', (chunk: Buffer) => {
@@ -176,9 +175,8 @@ async function startProxy(
   return { port: (proxy.address() as AddressInfo).port, lines };
 }
 
-// The first line with this message, waiting for it: a tunnel logs once both its sockets have closed,
-// which can be after the client has finished. The test's signal ends the wait if the test times out,
-// since node:test can't stop a loop that keeps scheduling itself.
+// Waits for the line: a tunnel logs once both sockets have closed, after the client may be done.
+// The signal ends the loop if the test times out, which node:test can't do itself.
 async function logLine(
   lines: Record<string, unknown>[],
   message: string,
@@ -197,11 +195,8 @@ function connectTo(target: string): string {
   return `CONNECT ${target} HTTP/1.1\r\nHost: ${target}\r\n\r\n`;
 }
 
-/**
- * Sends a request to the proxy and reads its answer. After a 200 it sends the payload through the
- * tunnel and finishes sending. Either way it reads until the connection ends. The answer is the
- * proxy's response head, and the reply is everything after it.
- */
+// Returns the proxy's response head as answer and the rest as reply. After a 200 it sends the
+// payload through the tunnel, then finishes sending.
 async function talkThroughProxy(
   port: number,
   request: string,
@@ -225,11 +220,10 @@ async function talkThroughProxy(
   return { answer: answer ?? received, reply: received };
 }
 
-// Reads until the client finishes sending, then replies with how many bytes it got and closes.
 function answerWithByteCount(socket: Socket): void {
   siteConnections += 1;
   let received = 0;
-  // A client that resets is one of the cases above.
+  // One test's client resets, which can reach the site as an error.
   socket.on('error', () => {});
   socket.on('data', (chunk: Buffer) => {
     received += chunk.length;
@@ -239,8 +233,6 @@ function answerWithByteCount(socket: Socket): void {
   });
 }
 
-// A site that sends its reply and finishes sending as soon as a client connects, then counts what
-// the client sends it until the client finishes too.
 async function startSiteThatFinishesFirst(
   t: TestContext,
 ): Promise<{ target: string; bytesReceived: Promise<number> }> {
@@ -263,7 +255,6 @@ async function startSiteThatFinishesFirst(
   return { target: `127.0.0.1:${(server.address() as AddressInfo).port}`, bytesReceived };
 }
 
-// A port nothing listens on, from a server that listened briefly.
 async function closedPort(): Promise<number> {
   const server = createServer();
   server.listen(0, '127.0.0.1');

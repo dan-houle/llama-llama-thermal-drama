@@ -5,7 +5,6 @@ import {
   type TransportTargetOptions,
 } from 'pino';
 
-// Pino options: every line as JSON to the log file and to stdout.
 export function buildLoggerOptions(options: { logLevel: Level; logFile: string }): LoggerOptions {
   const { logLevel: level, logFile } = options;
 
@@ -24,7 +23,7 @@ export function buildLoggerOptions(options: { logLevel: Level; logFile: string }
   return {
     level,
     timestamp: stdTimeFunctions.isoTime,
-    // remove pid and hostname
+    // No pid or hostname on each line.
     base: null,
     transport: {
       targets: [consoleTarget, fileTarget],
