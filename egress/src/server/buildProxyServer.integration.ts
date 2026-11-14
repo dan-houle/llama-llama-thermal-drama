@@ -12,7 +12,7 @@ import { issueCertificates } from '../certs/issueCertificates.ts';
 
 // The proxy's certificates and the site's, each from its own CA.
 const proxyCertificates = issueCertificates(['registry.npmjs.org']);
-const siteCertificates = issueCertificates(['registry.npmjs.org']);
+const siteCertificates = issueCertificates(['registry.npmjs.org', 'github.com']);
 
 // A test site can't stand in for an allowed host on port 443, so each request the proxy sends goes
 // to redirectPort on loopback, trusting trustedSiteCa. The TLS name and Host stay as the proxy set
@@ -101,21 +101,28 @@ test(
   },
 );
 
-test('streams a request body to the site', { timeout: 5000 }, async (t) => {
-  const { port } = await startProxy(t);
-  const size = 1024 * 1024;
+test(
+  "streams a request body to the site, by the rules of the tunnel's host",
+  { timeout: 5000 },
+  async (t) => {
+    const { port } = await startProxy(t);
+    const siteRequestsBefore = siteRequests.length;
+    const size = 1024 * 1024;
 
-  const { head, body } = await requestThroughProxy(
-    port,
-    'POST /upload HTTP/1.1\r\nHost: registry.npmjs.org\r\nConnection: close\r\n' +
-      `Content-Length: ${size}\r\n\r\n${'x'.repeat(size)}`,
-  );
+    const { head, body } = await requestThroughProxy(
+      port,
+      'POST /octocat/Hello-World.git/git-upload-pack HTTP/1.1\r\nHost: github.com\r\n' +
+        `Connection: close\r\nContent-Length: ${size}\r\n\r\n${'x'.repeat(size)}`,
+      'github.com',
+    );
 
-  assert.match(head, /^HTTP\/1\.1 200 /);
-  const echo = JSON.parse(body) as Record<string, unknown>;
-  assert.equal(echo['method'], 'POST');
-  assert.equal(echo['bodyBytes'], size);
-});
+    assert.match(head, /^HTTP\/1\.1 200 /);
+    const echo = JSON.parse(body) as Record<string, unknown>;
+    assert.equal(echo['method'], 'POST');
+    assert.equal(echo['bodyBytes'], size);
+    assert.deepEqual(siteRequests.slice(siteRequestsBefore), ['github.com']);
+  },
+);
 
 test(
   'sends the CONNECT host as Host, without a port the client named, and drops hop-by-hop headers',
@@ -177,6 +184,7 @@ test('refuses CDN fronting, an SNI that is not the CONNECT host', { timeout: 500
   const { head, body } = await requestThroughProxy(
     port,
     'GET / HTTP/1.1\r\nHost: discord.com\r\n\r\n',
+    'registry.npmjs.org',
     'discord.com',
   );
 
@@ -220,6 +228,60 @@ test('refuses an upgrade, and logs it', { timeout: 5000 }, async (t) => {
   const line = await logLine(lines, 'request refused', t.signal);
   assert.equal(line['reason'], 'upgrades not allowed');
 });
+
+test(
+  'refuses an npm publish once its body has arrived, reaches no site, and logs it',
+  { timeout: 5000 },
+  async (t) => {
+    const { port, lines } = await startProxy(t);
+    const siteRequestsBefore = siteRequests.length;
+    const size = 1024 * 1024;
+
+    const { head, body } = await requestThroughProxy(
+      port,
+      'PUT /some-package HTTP/1.1\r\nHost: registry.npmjs.org\r\n' +
+        `Content-Type: application/json\r\nContent-Length: ${size}\r\n\r\n${'x'.repeat(size)}`,
+    );
+
+    assert.match(head, /^HTTP\/1\.1 403 /);
+    assert.equal(body, 'ltd-egress: method or path not allowed\n');
+    assert.equal(siteRequests.length, siteRequestsBefore);
+    const line = await logLine(lines, 'request refused', t.signal);
+    assert.equal(line['host'], 'registry.npmjs.org');
+    assert.equal(line['method'], 'PUT');
+    assert.equal(line['path'], '/some-package');
+    assert.equal(line['status'], 403);
+    assert.equal(line['reason'], 'method or path not allowed');
+  },
+);
+
+test(
+  'refuses a git push once its body has arrived, reaches no site, and logs it',
+  { timeout: 5000 },
+  async (t) => {
+    const { port, lines } = await startProxy(t);
+    const siteRequestsBefore = siteRequests.length;
+    const size = 1024 * 1024;
+
+    const { head, body } = await requestThroughProxy(
+      port,
+      'POST /octocat/Hello-World.git/git-receive-pack HTTP/1.1\r\nHost: github.com\r\n' +
+        'Content-Type: application/x-git-receive-pack-request\r\n' +
+        `Content-Length: ${size}\r\n\r\n${'x'.repeat(size)}`,
+      'github.com',
+    );
+
+    assert.match(head, /^HTTP\/1\.1 403 /);
+    assert.equal(body, 'ltd-egress: method or path not allowed\n');
+    assert.equal(siteRequests.length, siteRequestsBefore);
+    const line = await logLine(lines, 'request refused', t.signal);
+    assert.equal(line['host'], 'github.com');
+    assert.equal(line['method'], 'POST');
+    assert.equal(line['path'], '/octocat/Hello-World.git/git-receive-pack');
+    assert.equal(line['status'], 403);
+    assert.equal(line['reason'], 'method or path not allowed');
+  },
+);
 
 test('refuses a CONNECT inside a tunnel, and logs it', { timeout: 5000 }, async (t) => {
   const { port, lines } = await startProxy(t);
@@ -447,12 +509,16 @@ async function sendToProxy(port: number, request: string): Promise<string> {
   return received;
 }
 
-// Opens a tunnel to registry.npmjs.org through the proxy, sending servername as the SNI. It trusts
-// the proxy's CA but skips the check of the certificate's names, as `openssl s_client` does, so a
-// test can send a name the certificate doesn't have. issueCertificates.test.ts checks the names.
-async function openTunnel(port: number, servername = 'registry.npmjs.org'): Promise<TLSSocket> {
+// Opens a tunnel to host through the proxy, sending servername as the SNI. It trusts the proxy's CA
+// but skips the check of the certificate's names, as `openssl s_client` does, so a test can send a
+// name the certificate doesn't have. issueCertificates.test.ts checks the names.
+async function openTunnel(
+  port: number,
+  host = 'registry.npmjs.org',
+  servername = host,
+): Promise<TLSSocket> {
   const client = connect(port, '127.0.0.1');
-  client.write(connectTo(allowedTarget));
+  client.write(connectTo(`${host}:443`));
   assert.match(await readHead(client), /^HTTP\/1\.1 200 /);
 
   const tunnel = connectTls({
@@ -470,9 +536,10 @@ async function openTunnel(port: number, servername = 'registry.npmjs.org'): Prom
 async function requestThroughProxy(
   port: number,
   request: string,
+  host?: string,
   servername?: string,
 ): Promise<{ head: string; body: string }> {
-  const tunnel = await openTunnel(port, servername);
+  const tunnel = await openTunnel(port, host, servername);
   tunnel.write(request);
   let received = '';
   for await (const chunk of tunnel) {

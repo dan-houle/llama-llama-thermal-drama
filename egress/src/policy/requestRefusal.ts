@@ -1,14 +1,18 @@
+import { allowlist } from './allowlist.ts';
+
 // Why a request in a tunnel is refused, or null to send it. A CDN picks the site from the SNI and
 // Host, and a server from an absolute URL in the request line, so each name must be the CONNECT
-// host, exactly as the allowlist matched it.
+// host, exactly as the allowlist matched it. Then one of that host's rules must allow the method
+// and path.
 export function requestRefusal(request: {
   connectHost: string;
   sni: string | undefined;
+  method: string;
   target: string; // the request line's target
   hostHeaders: string[];
   upgrade: boolean; // whether there's an Upgrade header
 }): string | null {
-  const { connectHost, sni, target, hostHeaders, upgrade } = request;
+  const { connectHost, sni, method, target, hostHeaders, upgrade } = request;
   if (sni !== connectHost) {
     return "SNI doesn't match the tunnel";
   }
@@ -27,6 +31,11 @@ export function requestRefusal(request: {
   // An upgrade would switch the connection to a protocol the proxy doesn't parse.
   if (upgrade) {
     return 'upgrades not allowed';
+  }
+  // A host without rules allows nothing.
+  const rules = allowlist.get(connectHost) ?? [];
+  if (!rules.some((rule) => rule.methods.includes(method) && rule.path.test(target))) {
+    return 'method or path not allowed';
   }
   return null;
 }

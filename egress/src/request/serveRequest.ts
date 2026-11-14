@@ -32,6 +32,7 @@ export async function serveRequest(
   const refusal = requestRefusal({
     connectHost: host,
     sni,
+    method,
     target: path,
     hostHeaders,
     // Node's server passes an upgrade here, since nothing listens for 'upgrade'.
