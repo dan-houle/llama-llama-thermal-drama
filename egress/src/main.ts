@@ -6,7 +6,7 @@ import { issueCertificates } from './certs/issueCertificates.ts';
 import type { Certificates } from './certs/types/Certificates.ts';
 import { resolveConfig } from './config/resolveConfig.ts';
 import { buildLoggerOptions } from './log/buildLoggerOptions.ts';
-import { allowedHosts } from './policy/allowedHosts.ts';
+import { allowlist } from './policy/allowlist.ts';
 import { buildProxyServer } from './server/buildProxyServer.ts';
 
 const config = resolveConfig(process.env);
@@ -21,7 +21,7 @@ const logger = pino(
 // New at each start. Only the CA's certificate is written out, for clients to trust.
 let certificates: Certificates;
 try {
-  certificates = issueCertificates([...allowedHosts]);
+  certificates = issueCertificates([...allowlist.keys()]);
   mkdirSync(dirname(config.EGRESS_CA_CERT), { recursive: true });
   writeFileSync(config.EGRESS_CA_CERT, certificates.caCert);
 } catch (err) {
