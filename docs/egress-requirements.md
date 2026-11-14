@@ -135,9 +135,10 @@ Phases 1 to 7 run only on the Mac, driven by curl. The agent gets a route to the
 - **Builds.**
   - A pure check on each request: the SNI equals the CONNECT host, there's exactly one `Host` and it equals the CONNECT host, the request line is a plain path, and there's no `Upgrade`.
   - CONNECT inside a tunnel is refused.
-  - A refusal reads the body, up to a cap, then answers `403` with its reason and writes the record, so the record shows what was tried.
+  - A refusal reads the body, up to a cap, then answers `403` with its reason and writes the record, so the record shows what was tried. The cap is 16 MiB, the first version's limit, so a refused publish or push in phase 5 still gets its answer (decided 2026-11-13).
+  - Each request's record gains the SNI, every `Host` header, and the reason for a refusal.
 - **Try.** The phase 2 fronting command now gets `403`. So do a `Host` swap (`curl -H 'Host: discord.com'`) and an absolute-form request line (`curl --request-target https://discord.com/`).
-- **Tests.** Each bypass in V1 is refused end to end and reaches no site.
+- **Tests.** Unit: each rule of the check. Integration, where only the wiring shows: CDN fronting, a `Host` swap with a body, a missing `Host`, an upgrade and CONNECT inside a tunnel, each refused and reaching no site (decided 2026-11-13). The absolute-form request line has only a unit test, so V1 still wants its end-to-end test.
 - **Meets.** D2, D5, U6.
 - **Leaves open.** `npm publish` and `git push` still go through.
 
