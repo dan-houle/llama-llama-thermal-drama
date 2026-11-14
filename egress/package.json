@@ -7,7 +7,7 @@
     "build": "tsc",
     "check": "tsc --noEmit",
     "test": "node --test --experimental-test-module-mocks 'src/**/*.test.ts'",
-    "test:integration": "node --test 'src/**/*.integration.ts'",
+    "test:integration": "node --test --experimental-test-module-mocks 'src/**/*.integration.ts'",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
