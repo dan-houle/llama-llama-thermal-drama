@@ -98,7 +98,7 @@ services:
     profiles:
       - agent
     # agent/Dockerfile.dockerignore limits what the build sees. pull checks
-    # Docker Hub for a newer base image rather than using the local copy.
+    # Docker Hub for a newer base image at each build.
     build:
       context: .
       dockerfile: agent/Dockerfile

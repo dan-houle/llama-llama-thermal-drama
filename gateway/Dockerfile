@@ -12,8 +12,8 @@ WORKDIR /build
 COPY --parents package.json pnpm-lock.yaml pnpm-workspace.yaml gateway/package.json ./
 RUN --mount=type=cache,id=ltd-pnpm-store,target=/pnpm-store,sharing=locked \
     pnpm install --frozen-lockfile --filter ltd-gateway --store-dir /pnpm-store
-# The runtime dependencies alone, as files rather than links into pnpm's
-# store, for the final image.
+# The runtime dependencies alone, as plain files that need no pnpm store, for
+# the final image.
 RUN --mount=type=cache,id=ltd-pnpm-store,target=/pnpm-store,sharing=locked \
     pnpm --filter ltd-gateway --prod deploy --store-dir /pnpm-store /deploy
 COPY --parents gateway/tsconfig.json gateway/src/ ./

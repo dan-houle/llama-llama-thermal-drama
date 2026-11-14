@@ -42,6 +42,10 @@ At `GATEWAY_LOG_LEVEL=trace`, each request's body is logged whole, and again as 
 
 Found in review 2026-11-08, untested. The Host check (`gateway/src/guards/rejectUnknownHosts.ts`) allows `ltd-gateway`, the name the agent uses on `ltd-internal`. On the Mac, that name goes to whatever DNS server the network provides, so on a hostile network a page could load from `http://ltd-gateway:9930`, rebind the name to 127.0.0.1, and reach the model through the published port with the public placeholder. It needs control of DNS, browsers' local-network protections may block it, and it gains only use of the model through `/anthropic/v1/messages`. Next step: allow `ltd-gateway` only on connections from `ltd-internal`, or give the agent a name under `.localhost`, which browsers resolve only to loopback; check that either works with Docker's DNS.
 
+### A late upstream error might crash the gateway
+
+Found in review 2026-11-13, untested. `requestUpstream` (`gateway/src/upstream/requestUpstream.ts`) listens for the upstream request's `'error'` only through `once(outgoing, 'response')`, so no listener is left once the response has started. If llama-server's connection fails mid-stream and Node emits that error on the request, nothing listens for it, and an unheard `'error'` crashes the process. The egress proxy keeps a listener on its site request for its whole life for this reason (`egress/src/request/forwardRequest.ts`). Next step: reproduce it with a fake upstream that resets mid-response; if the gateway crashes, keep an `'error'` listener on the request until it closes.
+
 ### Slash-command output goes into the model's context with terminal color codes
 
 `/context` and other slash commands are recorded in the next user message with their ANSI escape codes, which wastes tokens. Small; strip the codes only if it turns out to matter.
