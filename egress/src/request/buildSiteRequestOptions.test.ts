@@ -1,0 +1,36 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { buildSiteRequestOptions } from './buildSiteRequestOptions.ts';
+
+test('sends the request to the CONNECT host on 443, by that name, without hop-by-hop headers', () => {
+  assert.deepEqual(
+    buildSiteRequestOptions({
+      host: 'registry.npmjs.org',
+      method: 'GET',
+      path: '/lodash?write=true',
+      headers: {
+        host: 'discord.com',
+        connection: 'keep-alive',
+        accept: 'application/json',
+      },
+    }),
+    {
+      host: 'registry.npmjs.org',
+      port: 443,
+      servername: 'registry.npmjs.org',
+      method: 'GET',
+      path: '/lodash?write=true',
+      headers: { accept: 'application/json', host: 'registry.npmjs.org' },
+    },
+  );
+});
+
+test('adds a Host header when the client sent none', () => {
+  const options = buildSiteRequestOptions({
+    host: 'github.com',
+    method: 'POST',
+    path: '/',
+    headers: {},
+  });
+  assert.deepEqual(options.headers, { host: 'github.com' });
+});

@@ -1,12 +1,5 @@
 import type { ConnectTarget } from '../tunnel/types/ConnectTarget.ts';
-
-// Deny by default. Names match exactly, so a different case or a trailing dot is refused too.
-const allowedHosts = new Set([
-  'registry.npmjs.org',
-  'github.com',
-  'raw.githubusercontent.com',
-  'api.github.com',
-]);
+import { allowedHosts } from './allowedHosts.ts';
 
 // Why a CONNECT is refused, or null to open the tunnel.
 export function connectRefusal(target: ConnectTarget): string | null {

@@ -12,14 +12,20 @@ WORKDIR /build
 COPY --parents package.json pnpm-lock.yaml pnpm-workspace.yaml egress/package.json ./
 RUN --mount=type=cache,id=ltd-pnpm-store,target=/pnpm-store,sharing=locked \
     pnpm install --frozen-lockfile --filter ltd-egress --store-dir /pnpm-store
-# The runtime dependencies alone, as files rather than links into pnpm's
-# store, for the final image.
+# The runtime dependencies alone, as plain files that need no pnpm store, for
+# the final image.
 RUN --mount=type=cache,id=ltd-pnpm-store,target=/pnpm-store,sharing=locked \
     pnpm --filter ltd-egress --prod deploy --store-dir /pnpm-store /deploy
 COPY --parents egress/tsconfig.json egress/src/ ./
 RUN pnpm --filter ltd-egress build
 
 FROM node:24-trixie-slim
+
+# openssl makes a new CA and leaf at each start, since Node can't make
+# certificates.
+RUN apt-get update \
+    && apt-get install --yes --no-install-recommends openssl \
+    && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app/egress
 COPY egress/package.json ./
