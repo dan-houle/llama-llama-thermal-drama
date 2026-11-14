@@ -124,6 +124,8 @@ test('allows git clone and fetch from github.com', () => {
     ['POST', '/octocat/Hello-World/git-upload-pack'],
     ['POST', '/expressjs/express.git/git-upload-pack'],
     ['POST', '/a_b/c-d.e/git-upload-pack'],
+    ['GET', '/microsoft/.github/info/refs?service=git-upload-pack'],
+    ['POST', '/microsoft/.github/git-upload-pack'],
   ] as const) {
     assert.equal(
       requestRefusal(requestTo('github.com', method, target)),
