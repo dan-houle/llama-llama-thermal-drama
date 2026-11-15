@@ -104,6 +104,12 @@ Outside a tunnel, a request that isn't a CONNECT gets `403` and a `request refus
 | `src/log/`     | The logger's options, and the tunnel's and request's log lines                                                                                              |
 | `src/util/`    | Small helpers for errors, timing and a client that leaves                                                                                                   |
 
+Messages follow one rule (decided 2026-11-14):
+
+- The proxy's own answers to clients start with `ltd-egress:`, through `sendText` and `endWithStatus`, so a client can tell them from a site's.
+- Plain-text messages on stderr start with `ltd-egress:` too, the program's name.
+- Log lines are JSON with no prefix, since the stream or file they're in already says where they came from.
+
 ## Development
 
 From `egress/`:
