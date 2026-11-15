@@ -5,4 +5,5 @@ export type TunnelOutcome = {
   reason: string | undefined; // why the policy refused it
   error: string | undefined;
   durationMs: number;
+  requests: number; // how many requests the tunnel carried, refused ones too
 };

@@ -155,6 +155,7 @@ test(
     assert.equal(tunnel['connect'], allowedTarget);
     assert.equal(tunnel['status'], 200);
     assert.equal(tunnel['error'], undefined);
+    assert.equal(tunnel['requests'], 1);
   },
 );
 
@@ -776,13 +777,38 @@ test('logs a tunnel the client cuts off as failed', { timeout: 5000 }, async (t)
   client.write(connectTo(allowedTarget));
   assert.match(await readHead(client), /^HTTP\/1\.1 200 /);
 
+  // As curl and git on the Mac do during the handshake when they don't trust the proxy's CA.
   client.resetAndDestroy();
 
   const line = await logLine(lines, 'tunnel failed', t.signal);
   assert.equal(line['connect'], allowedTarget);
   assert.equal(line['status'], 200);
   assert.equal(typeof line['error'], 'string');
+  assert.equal(line['requests'], 0);
 });
+
+test(
+  "logs a tunnel whose Node client refuses the proxy's certificate as one with no requests",
+  { timeout: 5000 },
+  async (t) => {
+    const { port, lines } = await startProxy(t);
+    const client = connect(port, '127.0.0.1');
+    client.write(connectTo(allowedTarget));
+    assert.match(await readHead(client), /^HTTP\/1\.1 200 /);
+
+    // Trusting only the public roots, as npm does without NODE_EXTRA_CA_CERTS. Node's client
+    // finishes the handshake, then checks the certificate and hangs up.
+    const tunnel = connectTls({ socket: client, servername: 'registry.npmjs.org' });
+    await assert.rejects(once(tunnel, 'secureConnect'), {
+      code: 'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
+    });
+
+    const line = await logLine(lines, 'tunnel closed', t.signal);
+    assert.equal(line['status'], 200);
+    assert.equal(line['error'], undefined);
+    assert.equal(line['requests'], 0);
+  },
+);
 
 test(
   'closes the connection when the CONNECT check throws, reaches no site, and logs the target',
@@ -886,6 +912,144 @@ test(
     assert.match(unparsed, /^HTTP\/1\.1 400 /);
     assert.match(large, /^HTTP\/1\.1 431 /);
     assert.equal(siteRequests.length, siteRequestsBefore);
+  },
+);
+
+// The framing tests pin Node's own parser, so an upgrade that loosens it shows. Each sends a POST
+// the rules allow, so only the parser stands in the way.
+const gitPost = 'POST /octocat/Hello-World.git/git-upload-pack';
+const chunkedBody = '4\r\nabcd\r\n0\r\n\r\n';
+
+test(
+  "answers Node's 400 to framing two parsers could read differently, and reaches no site",
+  { timeout: 5000 },
+  async (t) => {
+    const { port, lines } = await startProxy(t);
+    const siteRequestsBefore = siteRequests.length;
+    const head = `${gitPost} HTTP/1.1\r\nHost: github.com\r\n`;
+
+    for (const [name, request] of [
+      [
+        'Content-Length with Transfer-Encoding',
+        `${head}Content-Length: 4\r\nTransfer-Encoding: chunked\r\n\r\n${chunkedBody}`,
+      ],
+      ['two Content-Length headers', `${head}Content-Length: 4\r\nContent-Length: 4\r\n\r\nabcd`],
+      [
+        'two different Content-Length headers',
+        `${head}Content-Length: 4\r\nContent-Length: 2\r\n\r\nabcd`,
+      ],
+      ['a Content-Length list', `${head}Content-Length: 4, 4\r\n\r\nabcd`],
+      ['a signed Content-Length', `${head}Content-Length: +4\r\n\r\nabcd`],
+      ['a hex Content-Length', `${head}Content-Length: 0x4\r\n\r\nabcd`],
+      [
+        'two Transfer-Encoding headers',
+        `${head}Transfer-Encoding: chunked\r\nTransfer-Encoding: chunked\r\n\r\n${chunkedBody}`,
+      ],
+      ['chunked twice', `${head}Transfer-Encoding: chunked, chunked\r\n\r\n${chunkedBody}`],
+      ['a space before the colon', `${head}Transfer-Encoding : chunked\r\n\r\n${chunkedBody}`],
+      ['a folded header', `${head}X-A: 1\r\n folded\r\nContent-Length: 4\r\n\r\nabcd`],
+      ['lines ending in a bare LF', `${head.replaceAll('\r\n', '\n')}Content-Length: 4\n\nabcd`],
+    ] as const) {
+      const { head: answer } = await requestThroughProxy(port, request, 'github.com');
+      assert.match(answer, /^HTTP\/1\.1 400 /, name);
+    }
+
+    assert.equal(siteRequests.length, siteRequestsBefore);
+    // Node answers before the proxy has a request, so none is recorded.
+    assert.equal(lines.filter((line) => String(line['msg']).startsWith('request')).length, 0);
+  },
+);
+
+test(
+  "answers Node's 400 to a body it can't read, and the site never gets the request whole",
+  { timeout: 5000 },
+  async (t) => {
+    const head = `${gitPost} HTTP/1.1\r\nHost: github.com\r\n`;
+    let wholeRequestsAtSite = 0;
+    const countWholeRequests = (req: IncomingMessage) => {
+      req.on('end', () => {
+        wholeRequestsAtSite += 1;
+      });
+    };
+    site.on('request', countWholeRequests);
+    t.after(() => site.off('request', countWholeRequests));
+
+    for (const [name, request] of [
+      ["a coding that isn't chunked", `${head}Transfer-Encoding: gzip\r\n\r\n${chunkedBody}`],
+      ['an unknown coding', `${head}Transfer-Encoding: xchunked\r\n\r\n${chunkedBody}`],
+      [
+        'a stray character in a chunk size',
+        `${head}Transfer-Encoding: chunked\r\n\r\n4\r\nabcd\r\n4 x\r\nefgh\r\n0\r\n\r\n`,
+      ],
+      [
+        'a chunk line ending in a bare LF',
+        `${head}Transfer-Encoding: chunked\r\n\r\n4\r\nabcd\r\n4\nefgh\r\n0\r\n\r\n`,
+      ],
+    ] as const) {
+      const { port, lines } = await startProxy(t);
+
+      const { head: answer } = await requestThroughProxy(port, request, 'github.com');
+
+      assert.match(answer, /^HTTP\/1\.1 400 /, name);
+      // Node finds the fault once the proxy has the request, so the request has a record too.
+      const tunnel = await logLine(lines, 'tunnel failed', t.signal);
+      assert.match(String(tunnel['error']), /^Parse Error: /, name);
+      const record = await logLine(lines, 'request failed', t.signal);
+      assert.equal(record['path'], '/octocat/Hello-World.git/git-upload-pack', name);
+    }
+    assert.equal(wholeRequestsAtSite, 0);
+  },
+);
+
+test(
+  'sends a body Node accepts, with framing of its own, without the codings or extensions sent',
+  { timeout: 5000 },
+  async (t) => {
+    const { port } = await startProxy(t);
+    const head = `${gitPost} HTTP/1.1\r\nHost: github.com\r\nConnection: close\r\n`;
+
+    for (const [name, request] of [
+      ['gzip before chunked', `${head}Transfer-Encoding: gzip, chunked\r\n\r\n${chunkedBody}`],
+      ['chunked in capitals', `${head}Transfer-Encoding: CHUNKED\r\n\r\n${chunkedBody}`],
+      [
+        'chunked on HTTP/1.0',
+        `${gitPost} HTTP/1.0\r\nHost: github.com\r\nTransfer-Encoding: chunked\r\n\r\n${chunkedBody}`,
+      ],
+      [
+        'a chunk extension',
+        `${head}Transfer-Encoding: chunked\r\n\r\n4;ext=1\r\nabcd\r\n0\r\n\r\n`,
+      ],
+    ] as const) {
+      const { head: answer, body } = await requestThroughProxy(port, request, 'github.com');
+
+      assert.match(answer, /^HTTP\/1\.1 200 /, name);
+      const echo = JSON.parse(body) as Record<string, unknown>;
+      const headers = echo['headers'] as Record<string, unknown>;
+      assert.equal(headers['transfer-encoding'], 'chunked', name);
+      assert.equal(echo['bodyBytes'], 4, name);
+    }
+  },
+);
+
+test(
+  'sends a Content-Length with leading zeros as the number Node read',
+  { timeout: 5000 },
+  async (t) => {
+    const { port } = await startProxy(t);
+
+    // A parser that read 010 as octal would take 8 bytes and the last 2 as another request.
+    const { head, body } = await requestThroughProxy(
+      port,
+      `${gitPost} HTTP/1.1\r\nHost: github.com\r\nConnection: close\r\nContent-Length: 010\r\n\r\n` +
+        'abcdefghij',
+      'github.com',
+    );
+
+    assert.match(head, /^HTTP\/1\.1 200 /);
+    const echo = JSON.parse(body) as Record<string, unknown>;
+    const headers = echo['headers'] as Record<string, unknown>;
+    assert.equal(headers['content-length'], '10');
+    assert.equal(echo['bodyBytes'], 10);
   },
 );
 

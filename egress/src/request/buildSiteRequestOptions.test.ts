@@ -28,6 +28,25 @@ test("sends to the checked address by the host's name, without hop-by-hop or cre
   );
 });
 
+test('sends the length as the number Node read, without leading zeros', () => {
+  for (const [sent, expected] of [
+    ['010', '10'],
+    ['0', '0'],
+    ['000', '0'],
+    ['4', '4'],
+    ['18446744073709551615', '18446744073709551615'],
+  ] as const) {
+    const options = buildSiteRequestOptions({
+      host: 'github.com',
+      address: '140.82.112.3',
+      method: 'POST',
+      path: '/',
+      headers: { 'content-length': sent },
+    });
+    assert.deepEqual(options.headers, { host: 'github.com', 'content-length': expected }, sent);
+  }
+});
+
 test('adds a Host header when the client sent none', () => {
   const options = buildSiteRequestOptions({
     host: 'github.com',

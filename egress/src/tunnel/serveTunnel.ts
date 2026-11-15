@@ -41,6 +41,7 @@ export async function serveTunnel(
       connect,
       status: 400,
       durationMs: millisecondsSince(startedAt),
+      requests: 0,
       reason: undefined,
       error: 'CONNECT target must be host:port',
     });
@@ -56,6 +57,7 @@ export async function serveTunnel(
       connect,
       status: 403,
       durationMs: millisecondsSince(startedAt),
+      requests: 0,
       reason: refusal,
       error: undefined,
     });
@@ -73,6 +75,7 @@ export async function serveTunnel(
       connect,
       status: 502,
       durationMs: millisecondsSince(startedAt),
+      requests: 0,
       reason: undefined,
       error: errorMessage(error),
     });
@@ -87,6 +90,7 @@ export async function serveTunnel(
       connect,
       status: 403,
       durationMs: millisecondsSince(startedAt),
+      requests: 0,
       reason: lookupRefusal,
       error: undefined,
     });
@@ -103,6 +107,7 @@ export async function serveTunnel(
       connect,
       status: undefined,
       durationMs: millisecondsSince(startedAt),
+      requests: 0,
       reason: undefined,
       error: 'the client left',
     });
@@ -125,6 +130,10 @@ export async function serveTunnel(
   });
 
   let tunnelError: Error | undefined;
+  // A tunnel that opens and carries none usually means the client doesn't trust the proxy's CA.
+  // Node's client finishes the handshake before it checks the certificate, so then there's no
+  // error to record.
+  let requests = 0;
 
   // The first error is the cause; any later one is fallout from it.
   tlsSocket.on('error', (err: Error) => {
@@ -157,6 +166,7 @@ export async function serveTunnel(
   // socket handed to it. One per tunnel, so each request knows its tunnel's host from here. Host
   // isn't required, so a request without one still gets the refusal and its log line.
   const tunnelServer = createServer({ requireHostHeader: false }, (tunnelReq, tunnelRes) => {
+    requests += 1;
     // The handshake has set the SNI by now, or false if the client sent none.
     const sni = typeof tlsSocket.servername === 'string' ? tlsSocket.servername : undefined;
     // serveRequest handles the request's own failures, so this only catches a bug in it. The line
@@ -180,6 +190,7 @@ export async function serveTunnel(
 
   // Without a listener, Node would close the tunnel with no answer and no log line.
   tunnelServer.on('connect', (tunnelReq, socket) => {
+    requests += 1;
     const sni = typeof tlsSocket.servername === 'string' ? tlsSocket.servername : undefined;
     refuseConnectInTunnel(tunnelReq, socket, target.host, address, sni, logger);
   });
@@ -195,6 +206,7 @@ export async function serveTunnel(
     connect,
     status: 200,
     durationMs: millisecondsSince(startedAt),
+    requests,
     reason: undefined,
     error: tunnelError?.message,
   });
