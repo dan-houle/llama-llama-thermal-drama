@@ -10,6 +10,9 @@ import { connect as connectTls, type TLSSocket } from 'node:tls';
 import { setImmediate, setTimeout as delay } from 'node:timers/promises';
 import { pino } from 'pino';
 import { issueCertificates } from '../certs/issueCertificates.ts';
+import { addressRefusal } from '../policy/addressRefusal.ts';
+import { connectRefusal } from '../policy/connectRefusal.ts';
+import { requestRefusal } from '../policy/requestRefusal.ts';
 
 // The proxy's certificates and the site's, each from its own CA. The proxy checks the site's names,
 // so the site's certificate names every host a test sends a request to.
@@ -44,6 +47,39 @@ mock.module('node:https', {
     },
   },
 });
+// Each check the proxy imports is the real one, imported above, unless a test sets throwingCheck to
+// make it throw.
+let throwingCheck: 'connectRefusal' | 'addressRefusal' | 'requestRefusal' | undefined;
+mock.module('../policy/connectRefusal.ts', {
+  exports: {
+    connectRefusal: (target: Parameters<typeof connectRefusal>[0]) => {
+      if (throwingCheck === 'connectRefusal') {
+        throw new Error('connectRefusal threw');
+      }
+      return connectRefusal(target);
+    },
+  },
+});
+mock.module('../policy/addressRefusal.ts', {
+  exports: {
+    addressRefusal: (addresses: Parameters<typeof addressRefusal>[0]) => {
+      if (throwingCheck === 'addressRefusal') {
+        throw new Error('addressRefusal threw');
+      }
+      return addressRefusal(addresses);
+    },
+  },
+});
+mock.module('../policy/requestRefusal.ts', {
+  exports: {
+    requestRefusal: (request: Parameters<typeof requestRefusal>[0]) => {
+      if (throwingCheck === 'requestRefusal') {
+        throw new Error('requestRefusal threw');
+      }
+      return requestRefusal(request);
+    },
+  },
+});
 const { buildProxyServer } = await import('./buildProxyServer.ts');
 
 const allowedTarget = 'registry.npmjs.org:443';
@@ -61,6 +97,7 @@ before(async () => {
 });
 
 beforeEach(() => {
+  throwingCheck = undefined;
   lookupAnswer = async () => [{ address: publicAddress, family: 4 }];
   redirectPort = sitePort;
   trustedSiteCa = siteCertificates.caCert;
@@ -563,6 +600,111 @@ test('logs a tunnel the client cuts off as failed', { timeout: 5000 }, async (t)
   assert.equal(typeof line['error'], 'string');
 });
 
+test(
+  'closes the connection when the CONNECT check throws, reaches no site, and logs the target',
+  { timeout: 5000 },
+  async (t) => {
+    const { port, lines } = await startProxy(t);
+    const siteRequestsBefore = siteRequests.length;
+    throwingCheck = 'connectRefusal';
+
+    const answer = await sendToProxy(port, connectTo(allowedTarget));
+
+    assert.equal(answer, '');
+    assert.equal(siteRequests.length, siteRequestsBefore);
+    const line = await logLine(lines, 'tunnel handler failed', t.signal);
+    assert.equal(line['level'], 50);
+    assert.equal(line['connect'], allowedTarget);
+    assert.equal((line['err'] as Record<string, unknown>)['message'], 'connectRefusal threw');
+    await assertStillServing(port);
+  },
+);
+
+test(
+  'closes the connection when the address check throws, reaches no site, and logs the target',
+  { timeout: 5000 },
+  async (t) => {
+    const { port, lines } = await startProxy(t);
+    const siteRequestsBefore = siteRequests.length;
+    throwingCheck = 'addressRefusal';
+
+    const answer = await sendToProxy(port, connectTo(allowedTarget));
+
+    assert.equal(answer, '');
+    assert.equal(siteRequests.length, siteRequestsBefore);
+    const line = await logLine(lines, 'tunnel handler failed', t.signal);
+    assert.equal(line['level'], 50);
+    assert.equal(line['connect'], allowedTarget);
+    assert.equal((line['err'] as Record<string, unknown>)['message'], 'addressRefusal threw');
+    await assertStillServing(port);
+  },
+);
+
+test(
+  'closes the tunnel when the request check throws, reaches no site, and logs the request',
+  { timeout: 5000 },
+  async (t) => {
+    const { port, lines } = await startProxy(t);
+    const siteRequestsBefore = siteRequests.length;
+    throwingCheck = 'requestRefusal';
+    const tunnel = await openTunnel(port);
+    // The proxy destroys the tunnel, which can reach the client as a reset.
+    tunnel.on('error', () => {});
+    let received = '';
+    tunnel.on('data', (chunk: Buffer) => {
+      received += String(chunk);
+    });
+
+    tunnel.write('GET /lodash?x=1 HTTP/1.1\r\nHost: registry.npmjs.org\r\n\r\n');
+    await once(tunnel, 'close', { signal: t.signal });
+
+    assert.equal(received, '');
+    assert.equal(siteRequests.length, siteRequestsBefore);
+    const line = await logLine(lines, 'request handler failed', t.signal);
+    assert.equal(line['level'], 50);
+    assert.equal(line['host'], 'registry.npmjs.org');
+    assert.equal(line['method'], 'GET');
+    assert.equal(line['path'], '/lodash?x=1');
+    assert.equal((line['err'] as Record<string, unknown>)['message'], 'requestRefusal threw');
+    await assertStillServing(port);
+  },
+);
+
+test(
+  "answers Node's 400 to bytes it can't parse, and 431 to headers over its limit",
+  { timeout: 5000 },
+  async (t) => {
+    const { port } = await startProxy(t);
+    const tooLarge = `X-Large: ${'a'.repeat(20 * 1024)}\r\n`;
+
+    assert.match(await sendToProxy(port, 'NOT HTTP\r\n\r\n'), /^HTTP\/1\.1 400 /);
+    assert.match(
+      await sendToProxy(port, `CONNECT ${allowedTarget} HTTP/1.1\r\n${tooLarge}\r\n`),
+      /^HTTP\/1\.1 431 /,
+    );
+  },
+);
+
+test(
+  "answers Node's 400 and 431 inside a tunnel too, and reaches no site",
+  { timeout: 5000 },
+  async (t) => {
+    const { port } = await startProxy(t);
+    const siteRequestsBefore = siteRequests.length;
+    const tooLarge = `X-Large: ${'a'.repeat(20 * 1024)}\r\n`;
+
+    const { head: unparsed } = await requestThroughProxy(port, 'NOT HTTP\r\n\r\n');
+    const { head: large } = await requestThroughProxy(
+      port,
+      `GET / HTTP/1.1\r\nHost: registry.npmjs.org\r\n${tooLarge}\r\n`,
+    );
+
+    assert.match(unparsed, /^HTTP\/1\.1 400 /);
+    assert.match(large, /^HTTP\/1\.1 431 /);
+    assert.equal(siteRequests.length, siteRequestsBefore);
+  },
+);
+
 // A proxy with its own log, so each test sees only its own lines.
 async function startProxy(
   t: TestContext,
@@ -600,6 +742,16 @@ async function logLine(
     }
     await setImmediate(undefined, { signal });
   }
+}
+
+// After a failure, a new tunnel still gets its request through.
+async function assertStillServing(port: number): Promise<void> {
+  throwingCheck = undefined;
+  const { head } = await requestThroughProxy(
+    port,
+    'GET / HTTP/1.1\r\nHost: registry.npmjs.org\r\nConnection: close\r\n\r\n',
+  );
+  assert.match(head, /^HTTP\/1\.1 200 /);
 }
 
 function connectTo(target: string): string {

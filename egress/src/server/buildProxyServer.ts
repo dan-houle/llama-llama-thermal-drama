@@ -19,10 +19,11 @@ export function buildProxyServer(options: {
   });
 
   server.on('connect', (req, socket, head) => {
-    // serveTunnel handles the tunnel's own failures, so this only catches a bug in it.
+    // serveTunnel handles the tunnel's own failures, so this only catches a bug in it. The line
+    // stands in for the tunnel's record.
     serveTunnel(req, socket, head, secureContext, logger).catch((err: unknown) => {
       socket.destroy();
-      logger.error({ err }, 'tunnel handler failed');
+      logger.error({ err, connect: req.url }, 'tunnel handler failed');
     });
   });
 

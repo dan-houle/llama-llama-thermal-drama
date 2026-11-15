@@ -1,5 +1,5 @@
 import { once } from 'node:events';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { closeSync, mkdirSync, openSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { pino } from 'pino';
 import { issueCertificates } from './certs/issueCertificates.ts';
@@ -8,8 +8,19 @@ import { resolveConfig } from './config/resolveConfig.ts';
 import { buildLoggerOptions } from './log/buildLoggerOptions.ts';
 import { allowlist } from './policy/allowlist.ts';
 import { buildProxyServer } from './server/buildProxyServer.ts';
+import { errorMessage } from './util/errorMessage.ts';
 
 const config = resolveConfig(process.env);
+
+// pino opens the log file in a worker and crashes the process if it can't, which can come after
+// the proxy is listening. Opening it here first stops the proxy before it serves anything.
+try {
+  mkdirSync(dirname(config.EGRESS_LOG_FILE), { recursive: true });
+  closeSync(openSync(config.EGRESS_LOG_FILE, 'a'));
+} catch (err) {
+  console.error(`ltd-egress: cannot open EGRESS_LOG_FILE: ${errorMessage(err)}`);
+  process.exit(1);
+}
 
 const logger = pino(
   buildLoggerOptions({

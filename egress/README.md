@@ -1,6 +1,6 @@
 # egress
 
-The agent's way to the web, being rebuilt in phases from [`docs/egress-requirements.md`](../docs/egress-requirements.md). This is phase 6: a proxy that opens a tunnel only to an allowed host on port 443 whose addresses are all public, decrypts it with its own certificate, and sends each request in it to that host as a new HTTPS request, logging each tunnel and request. A request in a tunnel that names any other site, asks for an upgrade, is itself a CONNECT, or has a method and path its host's rules don't allow gets a `403`. The agent gets a route to it only once every P0 requirement holds, so compose keeps it off `ltd-internal`, the agent's network.
+The agent's way to the web, being rebuilt in phases from [`docs/egress-requirements.md`](../docs/egress-requirements.md). This is phase 7: a proxy that opens a tunnel only to an allowed host on port 443 whose addresses are all public, decrypts it with its own certificate, and sends each request in it to that host as a new HTTPS request, logging each tunnel and request. A request in a tunnel that names any other site, asks for an upgrade, is itself a CONNECT, or has a method and path its host's rules don't allow gets a `403`. Anything that fails closes the connection or stops the proxy, so nothing leaves unchecked or unrecorded. The agent gets a route to it only once every P0 requirement holds, so compose keeps it off `ltd-internal`, the agent's network.
 
 ```
 client ──CONNECT host:443──► ltd-egress:3948
@@ -81,6 +81,14 @@ A tunnel gets one line once it has closed:
 Once a CONNECT's host and port are allowed, the proxy looks up the host's IPv4 addresses, once per tunnel. If any address is private, loopback, link-local or otherwise not on the public internet, the tunnel is refused, since the proxy's network reaches the Mac. Otherwise every request in the tunnel goes to the first address, by the host's name, so the site's certificate is still checked against that name.
 
 Outside a tunnel, a request that isn't a CONNECT gets `403` and a `request refused` line with only its method, URL and status.
+
+## Failures
+
+- **Bytes Node's HTTP parser rejects** get its `400`, or `431` for headers over 16 KiB, outside a tunnel or in one. Nothing is logged for them yet (phase 9).
+- **A bug in the proxy's own handling** closes the connection and logs `tunnel handler failed` with the CONNECT target, or `request handler failed` with the request's `host`, `method` and `path`, at error level, in place of the usual line.
+- **A log file that can't be opened at start** stops the proxy before it listens, with `ltd-egress: cannot open EGRESS_LOG_FILE:` and the cause on stderr. So do the certificates failing and the port being taken, logged as `cannot make the certificates` and `cannot listen`.
+- **A record that can't be written later,** such as on a full disk, crashes the proxy with Node's error on stderr, so nothing goes out unrecorded. Restart it once the log can be written.
+- **A tunnel still open when the proxy stops** ends with it and leaves no line.
 
 ## Code
 

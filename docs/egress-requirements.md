@@ -56,7 +56,7 @@ Draft, 2026-11-13. This sets aside the current design in [`egress-control.md`](e
 
 - **F1 · P0.** Fail closed. If anything goes wrong, the request is refused or its connection closed: a check throws, a lookup fails, or the code reaches a state nobody planned for. Nothing goes out unless every check passed.
 - **F2 · P0.** Startup fails closed. If the allowlist is invalid, the log can't be written or the CA can't be made, the proxy doesn't start.
-- **F3 · P1.** A record that can't be written is reported on the console. Open: whether the proxy should also refuse every later request until it's restarted (see "Open decisions").
+- **F3 · P1.** A record that can't be written is reported on the console, and the proxy stops, so it refuses everything until it's restarted (decided 2026-11-14, "Open decisions").
 
 ### Trust and setup
 
@@ -165,6 +165,13 @@ Phases 1 to 7 run only on the Mac, driven by curl. The agent gets a route to the
   - Bytes Node's parser rejects get a `400`, or a `431` for headers that are too large.
   - At start, a failure with the allowlist, the log directory, `openssl` or the CA file stops the proxy.
   - Settle F3.
+- **Built** on 2026-11-14:
+  - **Checks that throw.** `connectRefusal`, `addressRefusal` and `requestRefusal` run before anything is sent, so one that throws sends nothing. The catch around each tunnel and each request closes the connection and logs `tunnel handler failed` or `request handler failed` with the target, in place of the record. A check is a pure function, so a throw is a bug, and a `403` would dress it up as policy (decided 2026-11-14). The lookup already had its `502` (phase 6). Integration tests make each check throw on demand and show that nothing reaches a site, the connection closes, the line names the target and the next tunnel is served.
+  - **The parser.** Node's own handling already answers `400`, or `431` for headers over 16 KiB, on the listener and in a tunnel, and it refuses both `Content-Length` and `Transfer-Encoding` on one request (D10). Integration tests pin the `400` and `431`. Recording them is L4, in phase 9.
+  - **Startup.** `main.ts` opens the log file before building the logger and exits with one line on stderr if it can't. pino opens it in a worker, so without the check its crash could come after the proxy was listening. `openssl`, the CA certificate and the port already stopped the proxy. The allowlist is code, so its unit tests and the type check stand in for a check at start. Tried by hand, with no `main.ts` process test, as for the gateway.
+  - **F3.** A record that can't be written crashes the proxy (decided 2026-11-14). Seen with the proxy's logger options writing to a 64 KiB tmpfs in a container: the process exited with `ENOSPC` at the first line that didn't fit. With no restart policy in compose, it stays down until someone restarts it.
+  - **Found:** a tunnel still open when the proxy stops ends with the process and leaves no record, so a request in the middle of an upload at that moment can go unrecorded (L1). Open.
+- **Try.** `EGRESS_LOG_FILE=/dev/null/egress.jsonl pnpm --filter ltd-egress start` prints `ltd-egress: cannot open EGRESS_LOG_FILE:` and exits `1`.
 - **Meets.** F1, F2, F3. Every P0 requirement now holds except the wiring.
 
 ### Phase 8: into the sandbox
@@ -200,4 +207,4 @@ Phases 1 to 7 run only on the Mac, driven by curl. The agent gets a route to the
 1. **Launch uses.** U1 (npm) is P0. Should git and GitHub reads (U2, U3) also be P0, or wait for P1?
 2. **Logging from phase 1.** Use pino from the start, or write JSON lines by hand and decide later? Recommended: pino from phase 1. Phase 1's whole output is a log record, pino is already locked for the gateway, and it would be the proxy's only runtime dependency (T6).
 3. **Where to rebuild.** Decided 2026-11-13: in place, starting fresh. The first version is in git at `678482a`, and its tests are ported as each phase arrives.
-4. **A failed log write (F3).** Keep serving and report it, as today, or refuse everything until restart, since every way out must be logged? Recommended: refuse until restart. A full disk or a broken log volume would otherwise let traffic out unrecorded.
+4. **A failed log write (F3).** Decided 2026-11-14: the proxy crashes, which refuses everything until it's restarted. That's pino's own behavior: its file transport raises an unhandled `'error'`, and Node prints it on stderr and exits. A full disk or a broken log volume would otherwise let traffic out unrecorded.
