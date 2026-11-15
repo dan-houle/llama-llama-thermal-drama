@@ -1,0 +1,6 @@
+{
+  "env": {},
+  "tui": "fullscreen",
+  "theme": "dark",
+  "skipDangerousModePermissionPrompt": true
+}

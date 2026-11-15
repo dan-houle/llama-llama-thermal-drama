@@ -4,7 +4,7 @@ Draft, 2026-11-13. This sets aside the current design in [`egress-control.md`](e
 
 ## Context
 
-- **Who uses it.** Claude Code in the sandbox, on `ltd-internal` only. Its one other route is the gateway, which reaches the model and nothing else.
+- **Who uses it.** Claude Code in the sandbox, which reaches it on `ltd-agent-egress`. Its one other route is the gateway, on `ltd-agent-gateway`, which reaches the model and nothing else.
 - **The threat.** Prompt injection, from anything the agent reads, gets the agent to send project data somewhere an attacker can read. For each destination, ask whether an attacker can read what's sent there. A second threat is the proxy itself becoming a way onto the Mac, since its network reaches it.
 - **The principles it serves.**
   - Privacy 3, 4 and 5: log where data goes, keep credentials out of logs, and let users opt out.
@@ -96,7 +96,7 @@ What's left after all this is in `egress-control.md`, "Known limits": slow leaks
 
 Each phase ends with something that runs, a command to try, tests, and one new idea. Phase 1 sets the shape every later phase adds to: each tunnel or request is one async function that runs its steps in order and writes one record at the end (`egress-proxy-research.md`, "Proposed design"). It follows `docs/typescript.md`, as the gateway does.
 
-Phases 1 to 7 run only on the Mac, driven by curl. The agent gets a route to the proxy in phase 8, once every P0 requirement holds. The image and a compose service on `ltd-bridge` alone came early, with phase 1 (2026-11-13), so the proxy can also run in its container. Phase 3 added `openssl`, a tmpfs for the keys and a mount that puts the CA certificate in `egress/certs/`, so it still starts there; phase 8 adds `ltd-internal` and the volumes it shares with the agent. Code from the first version (last at `678482a`, removed in `2e5d341`) is ported in when its phase comes.
+Phases 1 to 7 run only on the Mac, driven by curl. The agent gets a route to the proxy in phase 8, once every P0 requirement holds. The image and a compose service on a bridge network alone came early, with phase 1 (2026-11-13), so the proxy can also run in its container. Phase 3 added `openssl`, a tmpfs for the keys and a mount that puts the CA certificate in `egress/certs/`, so it still starts there; phase 8 adds the network it shares with the agent and the CA's mount in the agent. Code from the first version (last at `678482a`, removed in `2e5d341`) is ported in when its phase comes.
 
 ### Phase 1: a tunnel that logs
 
@@ -144,7 +144,7 @@ Phases 1 to 7 run only on the Mac, driven by curl. The agent gets a route to the
 
 ### Phase 5: methods and paths
 
-- **Builds.** Rules per host in the allowlist: methods, plus an anchored pattern for the path and query. For discovery, run the real tools, read the records, and write the narrowest rules that work. The first version's rules (`egress-control.md`, "First allowlist") came forward unchanged: on 2026-11-14, `npm install`, `pnpm add`, `git ls-remote` and reads of a raw file and the API worked through them. The only refusal was `npm install`'s audit `POST`, which npm doesn't report. The first version's agent settings turned audits off with `npm_config_audit=false` (`egress-control.md`, "Agent settings"). The `github.com` patterns then let a repository name start with a dot, so `.github` repos clone too.
+- **Builds.** Rules per host in the allowlist: methods, plus an anchored pattern for the path and query. For discovery, run the real tools, read the records, and write the narrowest rules that work. The first version's rules (`egress-control.md`, "First allowlist") came forward unchanged: on 2026-11-14, `npm install`, `pnpm add`, `git ls-remote` and reads of a raw file and the API worked through them. The only refusal was `npm install`'s audit `POST`, which npm doesn't report. The first version's agent settings turned audits off with `npm_config_audit=false`, and phase 8 does the same. The `github.com` patterns then let a repository name start with a dot, so `.github` repos clone too.
 - **Try.** `npm install` and `git clone` work. A `PUT` to the registry gets `403`, and so does `git push`.
 - **Tests.** Unit: matching rules. Integration: the publish and push cases.
 - **Meets.** D3, U1, U2, U3.
@@ -178,10 +178,20 @@ Phases 1 to 7 run only on the Mac, driven by curl. The agent gets a route to the
 
 - **Builds.**
   - The image: Node plus `openssl` (since phase 3), running the compiled JavaScript.
-  - A compose service on both networks, with the CA certificate in a read-only volume, a tmpfs for the keys (since phase 3) and a volume for the logs. Splitting the networks and guarding the proxy's way out is a backlog item of its own (`backlog.md`, "Split the Docker networks and guard the ways out"). If it lands first, the proxy joins the agent's network through its guard.
+  - A compose service on both networks, with the CA certificate in a read-only volume, a tmpfs for the keys (since phase 3) and a volume for the logs. Guarding the proxy's way out is a backlog item of its own (`backlog.md`, "Guard the gateway's and the proxy's ways out"). If it lands first, the proxy joins the agent's network through its guard.
   - The agent's settings: `HTTPS_PROXY`, the CA setting for each runtime, and `NO_PROXY=ltd-gateway`. The entrypoint refuses to start without the CA.
-- **Try.** The checks in `egress-control.md`, "Verify", then a real session that installs packages.
-- **Meets.** T2, T3, T4, V2. **From here the agent has a way out.**
+- **Built** on 2026-11-14, with the guards left for later (decided 2026-11-14):
+  - **Networks.** The two networks became the backlog's four: the agent shares `ltd-agent-gateway` with the gateway and `ltd-agent-egress` with the proxy, and each of those two has a bridge of its own, `ltd-gateway-bridge` and `ltd-egress-bridge`, for its published port and its way out. So the gateway and the proxy share no network, though each bridge still reaches the other's published port on the Mac. The proxy listens on `0.0.0.0` in its container and stays published on `127.0.0.1:3948`, so curl on the Mac can drive it.
+  - **The CA.** The agent mounts `egress/certs` read-only at `/etc/ltd-egress`, so it can read the certificate but not replace it (T1). The entrypoint refuses to start if `ca.pem` is missing or empty. The file stays on the Mac between runs, so this catches a missing mount or a proxy that has never started, not a stale certificate, which fails each handshake instead.
+  - **Proxy settings,** in `agent/managed-settings.json`. `HTTPS_PROXY` is `http://ltd-egress:3948`, and `HTTP_PROXY` and `ALL_PROXY` stay empty, so plain HTTP never reaches the proxy and fails its lookup. Pointing `HTTP_PROXY` and `http_proxy` at the proxy too (curl and git read only the lowercase one) was tried on 2026-11-14 and dropped on 2026-11-15. It gave a plain-HTTP attempt the proxy's `403` and a record, but plain HTTP can't get out either way, and it sent curl's and Python's requests for `localhost` to the proxy. It also made the model requests, plain HTTP to the gateway, depend on `NO_PROXY=ltd-gateway`, which stays as a second guard. The proxy's answer to plain HTTP became `only HTTPS is allowed`, for clients that send it there. The `CLAUDE_CODE_PROXY_URL` pin was dropped: Claude Code only sets it, for a proxy login helper, and never reads it (2.1.319's code). `NODE_USE_ENV_PROXY` stays empty, so Node's built-in `fetch` ignores the proxy and fails.
+  - **CA settings,** one per runtime in the image: `NODE_EXTRA_CA_CERTS` (Node and npm), `GIT_SSL_CAINFO` (git) and `SSL_CERT_FILE` (curl and Python). The first version's `CURL_CA_BUNDLE` was dropped, since curl reads `SSL_CERT_FILE` too, and so was `PIP_CERT`, since the image has no pip. `npm_config_audit=false` came forward from the first version.
+  - **Agent permissions.** The managed deny rules now cover only git commands that change a repository. `git clone` and `git fetch` are allowed, so U2 holds for the agent too, not just for curl. The cloud, database and `gh` rules went, since none of those tools is in the image and the sandbox has no credentials for them (decided 2026-11-14).
+  - **What the agent is told.** Sessions in the sandbox assumed they had no network, since nothing in their prompt said otherwise. `agent/claude-sandbox.example/rules/sandbox.md`, copied by hand into `~/.claude-sandbox/rules/`, lists the hosts and rules the agent can reach. It also asks the agent to report each request the network blocked, or that it skipped, on a line starting `Egress blocked:`, so real sessions can show what the allowlist lacks.
+  - The image and the log volume were already in place.
+- **Try.** The checks in `egress-control.md`, "Verify", then a real session that installs packages. Tried on 2026-11-14:
+  - From an `ltd-agent` container with the managed settings' env and a shell as its entrypoint: Verify checks 1 to 3, 5 and 6 passed, and the CA mount was read-only. `npm install express`, `git ls-remote` and a Python read of a raw file worked through the proxy, and while `HTTP_PROXY` pointed at the proxy, plain HTTP from curl, git, npm and Python got its `403`. Without its CA setting, each of npm, git, curl and Python failed the handshake. Each of the entrypoint's three refusals worked.
+  - In a real session: model requests skipped the proxy, so Claude Code honors `NO_PROXY`, and the agent's commands had the managed settings. Verify checks 1 to 5, a `git clone` and the agent's own `npm install express` passed, and the proxy's log held only the expected refusals.
+- **Meets.** T2, T3, T4, V2, and U2 and U3 in the sandbox. **From here the agent has a way out.**
 
 ### Phase 9: records for review
 
@@ -204,7 +214,7 @@ Phases 1 to 7 run only on the Mac, driven by curl. The agent gets a route to the
 
 ## Open decisions
 
-1. **Launch uses.** U1 (npm) is P0. Should git and GitHub reads (U2, U3) also be P0, or wait for P1?
+1. **Launch uses.** U1 (npm) is P0. Should git and GitHub reads (U2, U3) also be P0, or wait for P1? Moot since phase 8 (2026-11-14): all three work in the sandbox.
 2. **Logging from phase 1.** Use pino from the start, or write JSON lines by hand and decide later? Recommended: pino from phase 1. Phase 1's whole output is a log record, pino is already locked for the gateway, and it would be the proxy's only runtime dependency (T6).
 3. **Where to rebuild.** Decided 2026-11-13: in place, starting fresh. The first version is in git at `678482a`, and its tests are ported as each phase arrives.
 4. **A failed log write (F3).** Decided 2026-11-14: the proxy crashes, which refuses everything until it's restarted. That's pino's own behavior: its file transport raises an unhandled `'error'`, and Node prints it on stderr and exits. A full disk or a broken log volume would otherwise let traffic out unrecorded.

@@ -577,7 +577,7 @@ test('refuses a request that is not a CONNECT, and logs it', { timeout: 5000 }, 
   const answer = await sendToProxy(port, `GET ${url} HTTP/1.1\r\nHost: registry.npmjs.org\r\n\r\n`);
 
   assert.match(answer, /^HTTP\/1\.1 403 /);
-  assert.match(answer, /\r\n\r\nltd-egress: only CONNECT is allowed\n$/);
+  assert.match(answer, /\r\n\r\nltd-egress: only HTTPS is allowed\n$/);
   const line = await logLine(lines, 'request refused', t.signal);
   assert.equal(line['level'], 40);
   assert.equal(line['method'], 'GET');
