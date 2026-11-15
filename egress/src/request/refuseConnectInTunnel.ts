@@ -23,9 +23,11 @@ export function refuseConnectInTunnel(
     host,
     address,
     sni,
-    hostHeaders: req.headersDistinct['host'] ?? [],
     method: req.method ?? '',
     path: req.url ?? '',
+    headers: req.headersDistinct,
+    // What follows a CONNECT is a tunnel's bytes, not a body.
+    body: undefined,
     status: 403,
     responseBytes: 0,
     durationMs: millisecondsSince(startedAt),

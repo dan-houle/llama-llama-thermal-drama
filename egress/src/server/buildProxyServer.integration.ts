@@ -2,6 +2,7 @@
 import { after, before, beforeEach, mock, test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import type { LookupAddress } from 'node:dns';
+import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import * as https from 'node:https';
@@ -135,9 +136,13 @@ test(
     assert.equal(request['host'], 'registry.npmjs.org');
     assert.equal(request['address'], publicAddress);
     assert.equal(request['sni'], 'registry.npmjs.org');
-    assert.deepEqual(request['hostHeaders'], ['registry.npmjs.org']);
     assert.equal(request['method'], 'GET');
     assert.equal(request['path'], '/lodash?x=1');
+    assert.deepEqual(request['headers'], {
+      host: ['registry.npmjs.org'],
+      connection: ['close'],
+    });
+    assert.equal(request['body'], undefined);
     assert.equal(request['status'], 200);
     assert.equal(request['responseBytes'], Buffer.byteLength(body));
     assert.equal(typeof request['durationMs'], 'number');
@@ -152,27 +157,38 @@ test(
   },
 );
 
-test('streams a request body to the site', { timeout: 5000 }, async (t) => {
-  const { port } = await startProxy(t);
-  const siteRequestsBefore = siteRequests.length;
-  const size = 1024 * 1024;
+test(
+  'streams a request body to the site, and logs a sample of it',
+  { timeout: 5000 },
+  async (t) => {
+    const { port, lines } = await startProxy(t);
+    const siteRequestsBefore = siteRequests.length;
+    const size = 1024 * 1024;
 
-  // A git fetch's POST, the one request with a body that the rules allow.
-  const { head, body } = await requestThroughProxy(
-    port,
-    'POST /octocat/Hello-World.git/git-upload-pack HTTP/1.1\r\nHost: github.com\r\n' +
-      `Connection: close\r\nContent-Length: ${size}\r\n\r\n${'x'.repeat(size)}`,
-    'github.com',
-  );
+    // A git fetch's POST, the one request with a body that the rules allow.
+    const { head, body } = await requestThroughProxy(
+      port,
+      'POST /octocat/Hello-World.git/git-upload-pack HTTP/1.1\r\nHost: github.com\r\n' +
+        `Connection: close\r\nContent-Length: ${size}\r\n\r\n${'x'.repeat(size)}`,
+      'github.com',
+    );
 
-  assert.match(head, /^HTTP\/1\.1 200 /);
-  const echo = JSON.parse(body) as Record<string, unknown>;
-  assert.equal(echo['method'], 'POST');
-  assert.equal(echo['bodyBytes'], size);
-  assert.deepEqual(siteRequests.slice(siteRequestsBefore), [
-    { name: 'github.com', address: publicAddress },
-  ]);
-});
+    assert.match(head, /^HTTP\/1\.1 200 /);
+    const echo = JSON.parse(body) as Record<string, unknown>;
+    assert.equal(echo['method'], 'POST');
+    assert.equal(echo['bodyBytes'], size);
+    assert.deepEqual(siteRequests.slice(siteRequestsBefore), [
+      { name: 'github.com', address: publicAddress },
+    ]);
+    const line = await logLine(lines, 'request completed', t.signal);
+    assert.deepEqual(line['body'], {
+      size,
+      sha256: createHash('sha256').update('x'.repeat(size)).digest('hex'),
+      truncated: true,
+      text: 'x'.repeat(64 * 1024),
+    });
+  },
+);
 
 test(
   'sends the CONNECT host as Host, without a port the client named, and drops hop-by-hop headers',
@@ -216,9 +232,15 @@ test(
     assert.equal(line['level'], 40);
     assert.equal(line['host'], 'registry.npmjs.org');
     assert.equal(line['sni'], 'registry.npmjs.org');
-    assert.deepEqual(line['hostHeaders'], ['discord.com']);
     assert.equal(line['method'], 'POST');
     assert.equal(line['path'], '/upload?x=1');
+    assert.deepEqual(line['headers'], {
+      host: ['discord.com'],
+      'content-length': [String(size)],
+    });
+    const sample = line['body'] as Record<string, unknown>;
+    assert.equal(sample['size'], size);
+    assert.equal(sample['truncated'], true);
     assert.equal(line['status'], 403);
     assert.equal(line['responseBytes'], 0);
     assert.equal(typeof line['durationMs'], 'number');
@@ -244,7 +266,7 @@ test('refuses CDN fronting, an SNI that is not the CONNECT host', { timeout: 500
   const line = await logLine(lines, 'request refused', t.signal);
   assert.equal(line['host'], 'registry.npmjs.org');
   assert.equal(line['sni'], 'discord.com');
-  assert.deepEqual(line['hostHeaders'], ['discord.com']);
+  assert.deepEqual(line['headers'], { host: ['discord.com'] });
   assert.equal(line['reason'], "SNI doesn't match the tunnel");
 });
 
@@ -258,7 +280,7 @@ test('refuses a request without a Host header, and logs it', { timeout: 5000 }, 
   assert.equal(body, 'ltd-egress: needs exactly one Host header\n');
   assert.equal(siteRequests.length, siteRequestsBefore);
   const line = await logLine(lines, 'request refused', t.signal);
-  assert.deepEqual(line['hostHeaders'], []);
+  assert.deepEqual(line['headers'], {});
   assert.equal(line['reason'], 'needs exactly one Host header');
 });
 
@@ -346,9 +368,10 @@ test('refuses a CONNECT inside a tunnel, and logs it', { timeout: 5000 }, async 
   assert.equal(line['level'], 40);
   assert.equal(line['host'], 'registry.npmjs.org');
   assert.equal(line['sni'], 'registry.npmjs.org');
-  assert.deepEqual(line['hostHeaders'], ['discord.com:443']);
   assert.equal(line['method'], 'CONNECT');
   assert.equal(line['path'], 'discord.com:443');
+  assert.deepEqual(line['headers'], { host: ['discord.com:443'] });
+  assert.equal(line['body'], undefined);
   assert.equal(line['status'], 403);
   assert.equal(line['reason'], 'CONNECT not allowed in a tunnel');
 });
@@ -583,6 +606,8 @@ test('refuses a request that is not a CONNECT, and logs it', { timeout: 5000 }, 
   assert.equal(line['method'], 'GET');
   assert.equal(line['url'], url);
   assert.equal(line['status'], 403);
+  assert.equal(line['reason'], 'only HTTPS is allowed');
+  assert.deepEqual(line['headers'], { host: ['registry.npmjs.org'] });
   assert.equal(siteRequests.length, siteRequestsBefore);
 });
 

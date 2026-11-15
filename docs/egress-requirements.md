@@ -38,19 +38,19 @@ Draft, 2026-11-13. This sets aside the current design in [`egress-control.md`](e
 - **D6 · P0.** The proxy never connects to the Mac, the Docker networks or any private or reserved address, even for an allowed name. _Why:_ the proxy's network reaches the Mac, including `llama-server` and the gateway's port, so a DNS answer pointing there would make the proxy a way onto the Mac (Security principle 5). Certificate checks (D7) would also stop most of this; this check doesn't depend on them.
 - **D7 · P0.** The proxy always checks sites' certificates against public roots.
 - **D8 · P0.** What reaches the site is what was checked. The outgoing request is built from the parsed request, never from the client's bytes. _Why:_ request smuggling relies on two parsers reading the same bytes differently. Building a new request leaves only one parser.
-- **D9 · P1.** Credentials are removed from every request (`Authorization`, `Proxy-Authorization`, `Cookie`), so a token the agent finds or is fed can't act as anyone. _Why:_ Security principle 8. _Cost:_ no private repos or registries (N4).
+- **D9 · P1.** Credential headers are removed from every request (`Authorization`, `Proxy-Authorization`, `Cookie`, `X-Api-Key`), so a token the agent finds or is fed can't act as anyone. _Why:_ Security principle 8. _Cost:_ no private repos or registries (N4).
 - **D10 · P2.** The proxy refuses request framing that two parsers could read differently, such as both `Content-Length` and `Transfer-Encoding`. _Why:_ a second layer behind D8, in case a later change forwards bytes.
-- **D11 · P2.** Limits: request bodies over a set size are refused, and idle tunnels, slow TLS handshakes and stalled connections are closed. _Why:_ a runaway or hostile client can't tie up the proxy's memory, sockets or disk.
+- **D11 · P2.** Limits: idle tunnels, slow TLS handshakes and stalled connections are closed. _Why:_ a runaway or hostile client can't tie up the proxy's sockets. Request bodies aren't capped (decided 2026-11-15): they stream, and only a sample is kept (L3), so a large one costs the proxy no memory or disk.
 
 ### What it records
 
 - **L1 · P0.** Every request leaves exactly one record, whether allowed or refused, and so does every refused CONNECT. A record holds the time, decision, reason, method, the names from D2, path with query, status, response size and the address connected to. _Why:_ Privacy principle 3 and the threat model require that every way out is logged and every denial leaves a record.
-- **L2 · P0.** Records never contain credentials. _Why:_ Privacy principle 4.
+- **L2 · P0.** Records never contain credential headers: those D9 removes are recorded as redacted. Bodies, paths and queries are recorded as sent, so they can hold a credential the agent sends, since scanning for one can't be complete (N5). _Why:_ Privacy principle 4. Reworded 2026-11-15.
 - **L3 · P1.** A record includes a sample of the request body, with its size and a hash. _Why:_ after an unattended session, it shows what a request sent, such as the body of a `git-upload-pack` POST.
 - **L4 · P1.** Traffic that never became a request is recorded too: bytes that didn't parse, and failed TLS handshakes with their cause. _Why:_ a failed handshake usually means a tool doesn't trust the CA, which a discovery run needs to show.
-- **L5 · P1.** Each record also prints as one console line, with request fields made safe to print. _Why:_ watching live during a discovery run.
+- **L5 · P1.** Each record also prints as one console line, with request fields made safe to print. _Why:_ watching live during a discovery run. Moved to the backlog, "Logging cleanup" (2026-11-15).
 - **L6 · P2.** Logging can be reduced, to no bodies or no records at all, with a warning at start. _Why:_ Privacy principle 5 (backlog, "Feature flag to turn prompt logging off").
-- **L7 · P2.** Logs stay on the Mac, in one directory per run, and can be pruned (backlog, "Script to prune old logs").
+- **L7 · P2.** Logs stay on the Mac and can be pruned (backlog, "Script to prune old logs"). Whether each run gets its own directory is decided there, with the gateway's logs (2026-11-15).
 
 ### How it fails
 
@@ -66,7 +66,7 @@ Draft, 2026-11-13. This sets aside the current design in [`egress-control.md`](e
 - **T4 · P0.** The proxy runs in its own container, apart from the gateway (decided 2026-11-05).
 - **T5 · P1.** The allowlist is a file under review: a change shows in a git diff and takes effect only on restart. _Why:_ the agent can write to the project it runs in, and that can be this repo.
 - **T6 · P1.** Dependencies are few, justified and locked. _Why:_ Security principle 11.
-- **T7 · P1.** Before sessions run unattended, decide whether a refusal stops all traffic until someone looks (`egress-control.md`, decision 2).
+- **T7 · P1.** Before sessions run unattended, decide whether a refusal stops all traffic until someone looks (backlog, "Egress tripwire"; `egress-control.md`, decision 2).
 - **T8 · P2.** The CA's private key doesn't outlive startup, so a compromised proxy can't issue certificates for other names. _Why:_ a second layer; only the sandbox trusts the CA, so the gain is small.
 - **T9 · P2.** It runs on the Mac without Docker, for development.
 
@@ -167,7 +167,7 @@ Phases 1 to 7 run only on the Mac, driven by curl. The agent gets a route to the
   - Settle F3.
 - **Built** on 2026-11-14:
   - **Checks that throw.** `connectRefusal`, `addressRefusal` and `requestRefusal` run before anything is sent, so one that throws sends nothing. The catch around each tunnel and each request closes the connection and logs `tunnel handler failed` or `request handler failed` with the target, in place of the record. A check is a pure function, so a throw is a bug, and a `403` would dress it up as policy (decided 2026-11-14). The lookup already had its `502` (phase 6). Integration tests make each check throw on demand and show that nothing reaches a site, the connection closes, the line names the target and the next tunnel is served.
-  - **The parser.** Node's own handling already answers `400`, or `431` for headers over 16 KiB, on the listener and in a tunnel, and it refuses both `Content-Length` and `Transfer-Encoding` on one request (D10). Integration tests pin the `400` and `431`. Recording them is L4, in phase 9.
+  - **The parser.** Node's own handling already answers `400`, or `431` for headers over 16 KiB, on the listener and in a tunnel, and it refuses both `Content-Length` and `Transfer-Encoding` on one request (D10). Integration tests pin the `400` and `431`. Recording them is L4, in phase 11.
   - **Startup.** `main.ts` opens the log file before building the logger and exits with one line on stderr if it can't. pino opens it in a worker, so without the check its crash could come after the proxy was listening. `openssl`, the CA certificate and the port already stopped the proxy. The allowlist is code, so its unit tests and the type check stand in for a check at start. Tried by hand, with no `main.ts` process test, as for the gateway.
   - **F3.** A record that can't be written crashes the proxy (decided 2026-11-14). Seen with the proxy's logger options writing to a 64 KiB tmpfs in a container: the process exited with `ENOSPC` at the first line that didn't fit. With no restart policy in compose, it stays down until someone restarts it.
   - **Found:** a tunnel still open when the proxy stops ends with the process and leaves no record, so a request in the middle of an upload at that moment can go unrecorded (L1). Open.
@@ -193,24 +193,56 @@ Phases 1 to 7 run only on the Mac, driven by curl. The agent gets a route to the
   - In a real session: model requests skipped the proxy, so Claude Code honors `NO_PROXY`, and the agent's commands had the managed settings. Verify checks 1 to 5, a `git clone` and the agent's own `npm install express` passed, and the proxy's log held only the expected refusals.
 - **Meets.** T2, T3, T4, V2, and U2 and U3 in the sandbox. **From here the agent has a way out.**
 
-### Phase 9: records for review
+### Phases 9 to 12
+
+Re-planned on 2026-11-15, in this order: what a request sent, outbound hygiene, refusals without a record, and log modes. Three items moved to the backlog: the console line (L5, "Logging cleanup"), one log directory per run (L7, "Script to prune old logs") and the tripwire (T7, "Egress tripwire"). `EGRESS_LOG_LEVEL` stays as it is, though `warn` or above drops records, since what gets logged is the user's choice.
+
+### Phase 9: what a request sent
 
 - **Builds.**
-  - Request headers in the record, with credentials redacted.
-  - A body sample, with its size and SHA-256.
-  - Records for unparsed bytes and failed handshakes, with the cause.
-  - The console line, and one log directory per run.
-- **Meets.** L2 once headers are logged, L3, L4, L5, and part of L7.
+  - Each request's record gains its headers. The credential headers D9 names are recorded as redacted. Phase 10 removes the same list from the outgoing request, so a header a record shows redacted never went out.
+  - A sample of the request body: the first 64 KiB, the first version's size, as text when it's UTF-8 and as base64 otherwise, with the whole body's size and SHA-256. It's taken as the body streams to the site. A refused request gets one too, from the body `refuseRequest` already reads.
+  - A plain-HTTP request's line gains its redacted headers.
+- **Built** on 2026-11-15:
+  - **Headers** are Node's `headersDistinct`: each lowercase name with every value sent, in place of the first version's pairs in the order received. Order across names doesn't help a review, and the object reads more easily with `jq`. pino's `redact` option hides the four credential headers, as the gateway's logger does for its own, so the redaction lives in `buildLoggerOptions`. The record's `hostHeaders`, from phase 3, is gone, since `headers.host` holds the same values.
+  - **The body sample** is `sampleBody`, which listens to the request as it streams and returns a function that describes what has arrived when the record is written. Listening starts the body flowing, so `serveRequest` starts it in the same tick as the pipe to the site or `refuseRequest`. A sample cut partway through a character stays text, without that character.
+  - **Field order** (decided 2026-11-15): each line's fields run from what it's about, to how it ended, to its measurements, to the details and the longest fields, `headers`, `body` and `err`. `logRequestOutcome` and `logTunnelOutcome` set the order. pino keeps `level` and `time` first and `msg` last, its default. The plain-HTTP refusal gains the `reason` every other refusal has.
+- **Try.** Not yet tried. With `pnpm --filter ltd-egress start`:
+  - `curl --cacert egress/certs/ca.pem -x http://127.0.0.1:3948 -H 'Cookie: session=not-a-secret' -o /dev/null https://registry.npmjs.org/lodash`: the record's `headers.cookie` is `[Redacted]`.
+  - `HTTPS_PROXY=http://127.0.0.1:3948 GIT_SSL_CAINFO=egress/certs/ca.pem git ls-remote https://github.com/octocat/Hello-World`: the record of its `POST` to `git-upload-pack` has a `body` whose `text` holds `command=ls-refs`.
+- **Tests.** Unit: the sample (text, binary, past 64 KiB, cut mid-character, a byte order mark, no body, described twice) and the logger's redaction. Integration: an allowed request's headers, an allowed body's sample, a refused body's size, and the headers of a CONNECT in a tunnel and of a plain-HTTP request.
+- **Meets.** L2, now that headers are logged, and L3.
 
 ### Phase 10: outbound hygiene
 
-- **Builds.** Credentials removed from requests; a body cap, both declared and while streaming; idle and handshake timeouts; the framing checks.
-- **Meets.** D9, D10, D11.
+- **Builds.**
+  - D9's credential headers are removed from every request.
+  - Timeouts, each on inactivity, so a long download or clone is never cut off: the TLS handshake, an idle tunnel and an idle site response. Starting points: 10 seconds, 10 minutes (the first version's) and 2 minutes, the last a guess to check against a large clone. Each is a setting in `config/defaults.ts`.
+  - No request body cap (decided 2026-11-15, D11). `refuseRequest`'s 16 MiB read limit stays, so a refusal still reaches the client.
+- **Why the timeouts.** Nothing in a tunnel times out today. Node's header and request timeouts run only on a server that listens, and each tunnel's server never does. Tried on Node 24.22.2 (2026-11-15) with half a request and then nothing: a listening server closed the connection after its 1-second limit, and a server fed the socket by hand was still open at 4 seconds. Nothing times out the handshake or the site's response either.
+- **Meets.** D9, D11.
 
-### Phase 11: before unattended sessions
+### Phase 11: refusals without a record
 
-- **Builds.** Log levels (full, metadata only, off), and the tripwire decision.
-- **Meets.** L6, T7.
+Proposed on 2026-11-15, not yet agreed.
+
+- **Builds.**
+  - A `clientError` listener on the listener and on each tunnel's server. Adding one turns off Node's own answer, so it answers the `400` or `431` itself. It records each parser error, `HPE_…`, with its code and byte count but not the bytes, since Node's copy of them holds headers unredacted. A client's reset isn't a parser error and already shows in the tunnel's `error`.
+  - Integration tests that pin Node's refusals of ambiguous framing (D10), so a Node upgrade that loosens one shows. Tried on Node 24.22.2 (2026-11-15) with the first version's cases:
+    - Node already refuses `Content-Length` with `Transfer-Encoding`, two `Content-Length` headers or one with two values, two `Transfer-Encoding` headers, a `Transfer-Encoding` that doesn't end in `chunked`, and a `Content-Length` of `+5` or `0x5`.
+    - Node lets through `Transfer-Encoding: gzip, chunked` and `chunked` on HTTP/1.0, which it de-chunks, and a `Content-Length` of `05`, which it reads as 5. The proxy builds a new request from what Node parsed (D8), so none of these reach the site to be read two ways. At worst a site gets a `gzip, chunked` body without its gzip coding. D10 then needs no code of its own.
+  - An end-to-end test for the absolute-form request line, which has only a unit test since phase 4 (V1).
+  - Failed handshakes have been recorded since phase 3, in the tunnel's `error`, such as a client that doesn't trust the CA. An integration test pins that.
+- **Meets.** L4, D10, V1.
+
+### Phase 12: log modes
+
+- **Builds.** Log modes: full; metadata only, which drops the body samples and keeps the rest of the record; or off. A reduced mode warns at start. Credential headers are redacted in every mode.
+- **Meets.** L6.
+
+### After phase 12
+
+- **Docs.** "Compared with today's design", above, compares the plan with the first version, which is gone; rewrite or remove it. In `egress-control.md`, decision 1 says the proxy has no dependencies, but it has pino and TypeBox (agreed 2026-11-15).
 
 ## Open decisions
 
@@ -218,3 +250,4 @@ Phases 1 to 7 run only on the Mac, driven by curl. The agent gets a route to the
 2. **Logging from phase 1.** Use pino from the start, or write JSON lines by hand and decide later? Recommended: pino from phase 1. Phase 1's whole output is a log record, pino is already locked for the gateway, and it would be the proxy's only runtime dependency (T6).
 3. **Where to rebuild.** Decided 2026-11-13: in place, starting fresh. The first version is in git at `678482a`, and its tests are ported as each phase arrives.
 4. **A failed log write (F3).** Decided 2026-11-14: the proxy crashes, which refuses everything until it's restarted. That's pino's own behavior: its file transport raises an unhandled `'error'`, and Node prints it on stderr and exits. A full disk or a broken log volume would otherwise let traffic out unrecorded.
+5. **Tunnels open when the proxy stops (L1).** Found in phase 7: a tunnel still open when the proxy stops ends with the process. A request in flight then leaves no record, though part of its body may have reached the site. Only stopping the proxy mid-request does this: `docker compose down` or a restart, Ctrl-C, or a crash, and a crash from F3 means the record couldn't be written anyway. The agent can't stop the proxy. A fix: `main.ts` passes an `AbortSignal` to each tunnel; on a stop each tunnel closes and writes its record with `error: 'the proxy stopped'`, and the proxy exits once every connection has closed, or after a time limit under Docker's 10-second grace. Recommended (2026-11-15): leave it open until the tripwire (backlog, "Egress tripwire"), which needs the same way to close every open tunnel and record it.

@@ -28,7 +28,7 @@ export async function serveTunnel(
   // Node's HTTP server hands over the socket without an 'error' listener, and an 'error' nobody
   // listens for crashes the process.
   clientSocket.on('error', (err: Error) => {
-    logger.trace({ err, connect }, 'client socket error');
+    logger.trace({ connect, err }, 'client socket error');
   });
 
   const target = parseConnectTarget(connect);
@@ -146,7 +146,7 @@ export async function serveTunnel(
     serveRequest(tunnelReq, tunnelRes, target.host, address, sni, logger).catch((err: unknown) => {
       tunnelRes.destroy();
       logger.error(
-        { err, host: target.host, method: tunnelReq.method, path: tunnelReq.url },
+        { method: tunnelReq.method, host: target.host, path: tunnelReq.url, err },
         'request handler failed',
       );
     });

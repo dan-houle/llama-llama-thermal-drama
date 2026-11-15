@@ -4,6 +4,7 @@ import { request } from 'node:https';
 import { finished } from 'node:stream/promises';
 import type { Logger } from 'pino';
 import { logRequestOutcome } from '../log/logRequestOutcome.ts';
+import { sampleBody } from '../log/sampleBody.ts';
 import { requestRefusal } from '../policy/requestRefusal.ts';
 import { sendText } from '../server/sendText.ts';
 import { abortWhenClientLeaves } from '../util/abortWhenClientLeaves.ts';
@@ -28,7 +29,11 @@ export async function serveRequest(
   const path = req.url ?? '';
   // req.headers keeps only the first Host.
   const hostHeaders = req.headersDistinct['host'] ?? [];
+  const headers = req.headersDistinct;
   const signal = abortWhenClientLeaves(res);
+  // Starts the body flowing at the next tick, so refuseRequest and the pipe to the site below each
+  // start reading it before this function first awaits.
+  const describeBody = sampleBody(req);
 
   const refusal = requestRefusal({
     connectHost: host,
@@ -48,9 +53,10 @@ export async function serveRequest(
         host,
         address,
         sni,
-        hostHeaders,
         method,
         path,
+        headers,
+        body: describeBody(),
         status: undefined,
         responseBytes: 0,
         durationMs: millisecondsSince(startedAt),
@@ -64,9 +70,10 @@ export async function serveRequest(
       host,
       address,
       sni,
-      hostHeaders,
       method,
       path,
+      headers,
+      body: describeBody(),
       status: 403,
       responseBytes: 0,
       durationMs: millisecondsSince(startedAt),
@@ -85,7 +92,7 @@ export async function serveRequest(
     // An error before the response reaches once() below, and one after it ends the response,
     // which finished() reports. This only keeps a late error from crashing the process.
     siteRequest.on('error', (err: Error) => {
-      logger.trace({ err, host }, 'site request error');
+      logger.trace({ host, err }, 'site request error');
     });
     // Leaves the client's request open if the site fails, so the client can still get a 502.
     req.pipe(siteRequest);
@@ -102,9 +109,10 @@ export async function serveRequest(
       host,
       address,
       sni,
-      hostHeaders,
       method,
       path,
+      headers,
+      body: describeBody(),
       status: clientLeft ? undefined : 502,
       responseBytes: 0,
       durationMs: millisecondsSince(startedAt),
@@ -135,9 +143,10 @@ export async function serveRequest(
       host,
       address,
       sni,
-      hostHeaders,
       method,
       path,
+      headers,
+      body: describeBody(),
       status,
       responseBytes,
       durationMs: millisecondsSince(startedAt),
@@ -151,9 +160,10 @@ export async function serveRequest(
     host,
     address,
     sni,
-    hostHeaders,
     method,
     path,
+    headers,
+    body: describeBody(),
     status,
     responseBytes,
     durationMs: millisecondsSince(startedAt),
