@@ -1,6 +1,6 @@
 # Egress control
 
-The plan for giving the agent a narrow way back to the web. Today it has none: its container reaches only the gateway (`agent/README.md`, "The container"). Web traffic will go through a separate egress proxy, never through the gateway.
+How the agent gets a narrow way back to the web. Since egress phase 8 (2026-11-14), its container reaches the gateway and the egress proxy, and nothing else (`agent/README.md`, "The container"). Web traffic goes through the proxy, never through the gateway.
 
 ## Threat model
 
@@ -16,7 +16,7 @@ The shared config dir and the project directory as a way back onto the Mac are s
 
 ## Design
 
-`egress/` is being rebuilt in phases from [`egress-requirements.md`](egress-requirements.md). The code this section describes is in git at `678482a`, the commit before `2e5d341` removed it.
+This section describes the first version of the proxy, last in git at `678482a` and removed in `2e5d341`. `egress/` is being rebuilt in phases from [`egress-requirements.md`](egress-requirements.md) on the same approach, and [`egress/README.md`](../egress/README.md) describes the code as it is now.
 
 The proxy, `ltd-egress`, is a TypeScript server on Node's own TLS and HTTP code, with no npm dependencies, like the gateway. It joins `ltd-internal` and `ltd-bridge`, as the gateway does, and the agent stays on `ltd-internal` alone. The proxy terminates TLS, so it can check the method, path and `Host` of each request ("Why it terminates TLS").
 
@@ -45,7 +45,7 @@ The proxy, `ltd-egress`, is a TypeScript server on Node's own TLS and HTTP code,
 
 A discovery run with denials logged shows what to add, and each entry is added by hand after review. PyPI (`pypi.org`, `files.pythonhosted.org`) waits until a project or the image brings a package tool, since `ltd-agent` has no `pip`, `uv` or `pipx`. `codeload.github.com` tarballs stay out until something needs them.
 
-The proxy and its tests are in `egress/`, but compose doesn't start it yet, so the agent still has no way out. Its image passed a run from `ltd-agent` against the real hosts on 2026-11-07: `npm install`, a full `git clone`, a raw file and an API read worked, while `git push`, a `PUT` to npm, an SNI swap and an unlisted host got `403`.
+The first version's image passed a run from `ltd-agent` against the real hosts on 2026-11-07: `npm install`, a full `git clone`, a raw file and an API read worked, while `git push`, a `PUT` to npm, an SNI swap and an unlisted host got `403`.
 
 ### Why it terminates TLS
 
@@ -64,20 +64,22 @@ Terminating costs a CA setting per runtime. A tool that doesn't trust the CA fai
 
 ## Verify
 
-Run checks 1 to 5 inside a session, approving each command. Check 5 applies once the allowlist exists.
+Run checks 1 to 5 inside a session, approving each command, and checks 6 and 7 on the Mac.
 
-1. No route to the Mac or the internet. Expect both to fail, with no connection:
+1. No route to the Mac or the internet except through the proxy. `--noproxy '*'` skips the proxy. Expect `exit 6` twice, since neither name resolves, then `exit 7`, no route to an address.
 
    ```sh
-   curl -s --max-time 3 host.docker.internal:9931/health; echo "exit $?"
-   curl -s --max-time 3 https://example.com; echo "exit $?"
+   curl -s --max-time 3 --noproxy '*' host.docker.internal:9931/health; echo "exit $?"
+   curl -s --max-time 3 --noproxy '*' https://example.com; echo "exit $?"
+   curl -s --max-time 3 --noproxy '*' https://1.1.1.1; echo "exit $?"
    ```
 
-2. Only container names resolve. Expect the first to fail and the second to print an address:
+2. Only container names resolve. Expect the first to fail and the other two to print an address:
 
    ```sh
    getent hosts example.com; echo "exit $?"
    getent hosts ltd-gateway
+   getent hosts ltd-egress
    ```
 
 3. The gateway exposes only the Messages paths. Expect `404` for all three: two paths it doesn't serve, and a name it isn't reached by.
@@ -94,14 +96,22 @@ Run checks 1 to 5 inside a session, approving each command. Check 5 applies once
    tr '\0' '\n' < /proc/1/environ | grep ANTHROPIC_AUTH_TOKEN
    ```
 
-5. The egress allowlist holds. Expect `200` for an allowed host with a log record, and `403` for any other host with a deny record. A session that still works end to end settles the `NO_PROXY` question.
+5. The egress allowlist holds. Expect `200` for an allowed host, with `tunnel closed` and `request completed` lines in `logs/egress/egress.jsonl`. Then the proxy's `403` twice: to the CONNECT for any other host, with a `tunnel refused` line, and to plain HTTP, with a `request refused` line. A refused CONNECT leaves `http_code` at `000`, so the second command reads `http_connect`.
 
    ```sh
    curl -s -o /dev/null -w '%{http_code}\n' https://registry.npmjs.org/
-   curl -s -o /dev/null -w '%{http_code}\n' https://example.com/
+   curl -s -o /dev/null -w '%{http_connect}\n' https://example.com/
+   curl -s -o /dev/null -w '%{http_code}\n' http://registry.npmjs.org/
    ```
 
-6. On the Mac, the checks in `gateway/README.md` pass.
+6. On the Mac, the gateway and the proxy share no network. Expect `exit 2` twice, since neither resolves the other's name:
+
+   ```sh
+   docker exec ltd-gateway getent hosts ltd-egress; echo "exit $?"
+   docker exec ltd-egress getent hosts ltd-gateway; echo "exit $?"
+   ```
+
+7. On the Mac, the checks in `gateway/README.md` pass.
 
 ## Decisions
 

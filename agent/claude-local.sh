@@ -11,10 +11,9 @@ MODEL="${MODEL:-qwen3.6}"
 PROMPT="${PROMPT:-simple}"
 : "${ANTHROPIC_AUTH_TOKEN:?not set; start the container with sandbox.sh}"
 
-# Refuse to start outside the sandbox it was built for. A default route means
-# the container isn't on the closed networks alone, and checking for one sends
-# nothing anywhere. The gateway check only opens a connection, so it adds no
-# log record.
+# Refuse to start outside the sandbox it was built for. A default route means a
+# network with a way out, and looking for one sends nothing anywhere. The
+# gateway check only opens a connection, so it adds no log record.
 if awk '$2 == "00000000" { found = 1 } END { exit !found }' /proc/net/route; then
   echo "claude-local: this container has a route out, so its network isn't closed; not starting" >&2
   exit 1

@@ -37,7 +37,7 @@ The image holds the compiled JavaScript, `package.json` and the runtime dependen
 
 `compose.yaml` runs it as `node` (uid 1000) with no capabilities, `no-new-privileges`, a read-only root filesystem, and limits of 1 CPU, 1 GB and 256 processes. It mounts `logs/gateway/` read-write and sets `GATEWAY_LOG_FILE` inside it, so this repo must be shared with Docker Desktop. The key is in the container's environment, where `docker inspect` and any process in the container can read it: it's there to stop web pages, not local processes. Without it the gateway doesn't start.
 
-`llama-server` runs on the Mac for the Metal GPU, and the gateway reaches it at `host.docker.internal`. The gateway is on `ltd-bridge`, for that route and its published port, and on `ltd-internal`, the agent's only network.
+`llama-server` runs on the Mac for the Metal GPU, and the gateway reaches it at `host.docker.internal`. The gateway is on `ltd-gateway-bridge`, for that route and its published port, and on `ltd-agent-gateway`, which it shares with the agent alone. It shares no network with the egress proxy.
 
 ## Access control
 
@@ -78,7 +78,9 @@ The gateway logs through Fastify's pino logger at `GATEWAY_LOG_LEVEL` and above,
 | `info`           | `request completed`                                  | `res.statusCode` and `responseTime`, in ms                                                 |
 | `info` or `warn` | `upstream request completed`, `aborted` or `errored` | `upstreamStatus`, `upstreamFirstByteTime` and `upstreamResponseTime`, in ms                |
 
-So `info`, the default, keeps each request's method, URL, status and timings, with no headers or bodies. `debug` adds Claude Code's headers, among them its request class (`x-claude-code-request-class`: `main`, `subagent`, `compaction`, `auxiliary` and so on), and `trace` adds whole request bodies, your code and prompts included. Responses aren't logged at any level. An upstream request is a warning when it failed or got an error status. Fastify logs a refused request's error at `info`, naming the fields that failed but never their values, a `5xx` at `error`, and an unknown host or path as `Route POST:<url> not found`. A client that leaves mid-response, as Claude Code does when interrupted, logs Fastify's `stream closed prematurely` and `upstream request aborted`, both at `info`, and `llama-server` stops generating. Outside requests, it logs `Server listening at <address>`, once per network interface when the host is `0.0.0.0`, and `stopping`, with the signal, both at `info`. An invalid configuration stops it before the logger exists, with the error on stderr.
+So `info`, the default, keeps each request's method, URL, status and timings, with no headers or bodies. `debug` adds Claude Code's headers, among them its request class (`x-claude-code-request-class`: `main`, `subagent`, `compaction`, `auxiliary` and so on), and `trace` adds whole request bodies, your code and prompts included. Responses aren't logged at any level. An upstream request is a warning when it failed or got an error status. Fastify logs a refused request's error at `info`, naming the fields that failed but never their values, a `5xx` at `error`, and an unknown host or path as `Route POST:<url> not found`. A client that leaves mid-response, as Claude Code does when interrupted, logs Fastify's `stream closed prematurely` and `upstream request aborted`, both at `info`, and `llama-server` stops generating.
+
+Outside requests, it logs `Server listening at <address>`, once per network interface when the host is `0.0.0.0`, and `stopping`, with the signal, both at `info`. An invalid configuration stops it before the logger exists, with the error on stderr.
 
 Each line of the file is pino's JSON: `level` as a number (`10` trace, `20` debug, `30` info, `40` warn, `50` error, `60` fatal), `time`, `reqId`, the line's fields, then `msg`. Under compose, Docker's own logs keep the console's copy, request bodies included.
 

@@ -2,11 +2,11 @@
 
 ## Priorities
 
-Ranked 2026-11-05 against `principles.md`. Details are in the items below, or in `egress-control.md` for the allowlist.
+Ranked 2026-11-05 against `principles.md`. Details are in the items below, or in `egress-requirements.md` for the egress proxy.
 
-1. **Egress allowlist.** Without it the agent can't install packages, so it can't do real work, and it's how web traffic gets logged. The design is settled in `egress-control.md`.
+1. **Egress allowlist.** Without it the agent can't install packages, so it can't do real work, and it's how web traffic gets logged. Since phase 8 (2026-11-14) the agent installs through it; phases 9 to 11 of `egress-requirements.md` remain, before sessions run unattended.
 2. **48 GB server sizing** ("Server sizing"). A stated principle, and it needs no monitor data. Test it on a real 48 GB Mac.
-3. **Make gitignored writes visible** ("The agent can write files git doesn't show"). This blocks "Make bypass the default". Its `node_modules` volume needs installs in the container, so it follows the allowlist.
+3. **Make gitignored writes visible** ("The agent can write files git doesn't show"). This blocks "Make bypass the default". Its `node_modules` volume needed installs in the container, which work since egress phase 8.
 4. **Log controls** ("Feature flag to turn prompt logging off", "Script to prune old logs"). Opting out is a must in the principles, and following the allowlist lets the switch cover the egress proxy's logs.
 5. **Tests and CI for the gateway** ("Tests and CI for the boundary"). Its hardening half, the body limit, landed 2026-11-08.
 6. **Make bypass the default.** The goal of Security principle 9. It follows priority 5 because nobody watches an unattended session.
@@ -40,7 +40,7 @@ At `GATEWAY_LOG_LEVEL=trace`, each request's body is logged whole, and again as 
 
 ### A rebinding page can pass the gateway's Host check as `ltd-gateway`
 
-Found in review 2026-11-08, untested. The Host check (`gateway/src/guards/rejectUnknownHosts.ts`) allows `ltd-gateway`, the name the agent uses on `ltd-internal`. On the Mac, that name goes to whatever DNS server the network provides, so on a hostile network a page could load from `http://ltd-gateway:9930`, rebind the name to 127.0.0.1, and reach the model through the published port with the public placeholder. It needs control of DNS, browsers' local-network protections may block it, and it gains only use of the model through `/anthropic/v1/messages`. Next step: allow `ltd-gateway` only on connections from `ltd-internal`, or give the agent a name under `.localhost`, which browsers resolve only to loopback; check that either works with Docker's DNS.
+Found in review 2026-11-08, untested. The Host check (`gateway/src/guards/rejectUnknownHosts.ts`) allows `ltd-gateway`, the name the agent uses on `ltd-agent-gateway`. On the Mac, that name goes to whatever DNS server the network provides, so on a hostile network a page could load from `http://ltd-gateway:9930`, rebind the name to 127.0.0.1, and reach the model through the published port with the public placeholder. It needs control of DNS, browsers' local-network protections may block it, and it gains only use of the model through `/anthropic/v1/messages`. Next step: allow `ltd-gateway` only on connections from `ltd-agent-gateway`, or give the agent a name under `.localhost`, which browsers resolve only to loopback; check that either works with Docker's DNS.
 
 ### A late upstream error might crash the gateway
 
@@ -76,7 +76,7 @@ A disposable config dir with per-project history closed more of this and was tes
 
 ### The agent can write files git doesn't show
 
-Security principles 6 and 7 require anything the agent writes to be reviewable in a git diff, and reviewed before it can alter the agent's permissions or run on the host. That includes generated and gitignored files (decided 2026-11-05), but the agent can write gitignored paths such as `node_modules`, `dist` and `.env` (`agent/README.md`, "What the sandbox doesn't cover"). In this repo, that includes a `.env` or `compose.override.yaml` beside `compose.yaml`, which `docker compose up` loads; adding `!/.env` to `.gitignore` would make it visible. It also includes `gateway/.env`, which `pnpm start` and `docker compose up` load on the Mac (chosen 2026-11-09, to fix later). Since 2026-11-13 it also includes `egress/.env`, which egress's `pnpm start` loads: it holds no key, but it sets the listening address and log file of the proxy that becomes the agent's way to the web in phase 8. Verified 2026-11-12 inside a session this repo started: `gateway/.env` sits in the read-write workdir mount, so a session started here can also read the `UPSTREAM_API_KEY` it holds, not just replace it. `sandbox.sh`'s `--env-file /dev/null` covers only a `.env` at the repo root, and a session here can rewrite `compose.yaml` itself, so no way of delivering the key closes the write path while this repo is the workdir ("Keep llama-server's key out of the agent's read reach").
+Security principles 6 and 7 require anything the agent writes to be reviewable in a git diff, and reviewed before it can alter the agent's permissions or run on the host. That includes generated and gitignored files (decided 2026-11-05), but the agent can write gitignored paths such as `node_modules`, `dist` and `.env` (`agent/README.md`, "What the sandbox doesn't cover"). In this repo, that includes a `.env` or `compose.override.yaml` beside `compose.yaml`, which `docker compose up` loads; adding `!/.env` to `.gitignore` would make it visible. It also includes `gateway/.env`, which `pnpm start` and `docker compose up` load on the Mac (chosen 2026-11-09, to fix later). Since 2026-11-13 it also includes `egress/.env`, which egress's `pnpm start` and `docker compose up` load. It holds no key, but it sets the log level of the proxy that is the agent's way to the web, and under `pnpm start` its address and log file too. Verified 2026-11-12 inside a session this repo started: `gateway/.env` sits in the read-write workdir mount, so a session started here can also read the `UPSTREAM_API_KEY` it holds, not just replace it. `sandbox.sh`'s `--env-file /dev/null` covers only a `.env` at the repo root, and a session here can rewrite `compose.yaml` itself, so no way of delivering the key closes the write path while this repo is the workdir ("Keep llama-server's key out of the agent's read reach").
 
 Installs have to write `node_modules` somewhere, so how to meet the rule is open. Untested options:
 
@@ -84,7 +84,7 @@ Installs have to write `node_modules` somewhere, so how to meet the rule is open
 - **A report of changed gitignored files after each session.** It covers everything, but it detects rather than prevents, has to cope with faked timestamps, and means `sandbox.sh` can't end in `exec`.
 - **Working on a copy,** with changes coming back as a patch. It covers everything, but it's the biggest workflow change and loses live edits in your editor.
 
-**Proposed:** a volume for `node_modules` first, then the report for everything else. The volume needs installs in the container, so it can't land before the allowlist, and it ends the workaround of installing on the Mac before a session (reasoning, not a test).
+**Proposed:** a volume for `node_modules` first, then the report for everything else. Installs run in the container since egress phase 8, so the volume can land now. It also keeps the container's Linux builds of native modules out of the Mac's `node_modules` (reasoning, not a test).
 
 ## Improvements
 
@@ -106,13 +106,13 @@ Since the Fastify gateway, `llama-server`'s key lives in `gateway/.env`, which i
 
 **Next step:** switch the `env_file` path in `compose.yaml`, update Setup and `gateway/.env.example`, and check `docker compose config` shows no key in the repo before a launch.
 
-### Split the Docker networks and guard the ways out
+### Guard the gateway's and the proxy's ways out
 
-The gateway and, from egress phase 8, the egress proxy each sit on `ltd-bridge`, which gives them every route Docker Desktop has: the internet, the Mac through `host.docker.internal`, the LAN, and each other. They'll also share `ltd-internal` with the agent. The gateway needs only `llama-server`, yet today a compromised gateway is a way to the internet that skips the egress proxy. A compromised proxy would be a way onto the Mac, since its own address check (D6, `egress-requirements.md` phase 6) holds only while its code does. Docker Desktop's network options can't say "the internet but not the Mac" or "the Mac but not the internet": a bridge reaches everything, `enable_ip_masquerade=false` is ignored, and `internal: true` reaches nothing, not even the Mac (probed 2026-11-11). This is one form of the "second, independent enforcement layer" that `egress-control.md` leaves for later. It checks addresses and ports, not names.
+The gateway and the egress proxy each have a bridge of their own, `ltd-gateway-bridge` and `ltd-egress-bridge`, which gives each every route Docker Desktop has: the internet, the Mac through `host.docker.internal`, the LAN, and the other's published port. The gateway needs only `llama-server`, yet today a compromised gateway is a way to the internet that skips the egress proxy. A compromised proxy would be a way onto the Mac, since its own address check (D6, `egress-requirements.md` phase 6) holds only while its code does. Docker Desktop's network options can't say "the internet but not the Mac" or "the Mac but not the internet": a bridge reaches everything, `enable_ip_masquerade=false` is ignored, and `internal: true` reaches nothing, not even the Mac (probed 2026-11-11). This is one form of the "second, independent enforcement layer" that `egress-control.md` leaves for later. It checks addresses and ports, not names.
 
 **Proposed:**
 
-- **Four networks** in place of `ltd-internal` and `ltd-bridge` (decided 2026-11-14): an internal network between the agent and the gateway, another between the agent and the proxy, and a bridge each for the gateway's and the proxy's ways out, so the two never share a network. The split alone keeps neither off the other, since any bridge reaches the Mac's loopback through `host.docker.internal`, the other's published port included.
+- **Four networks** in place of `ltd-internal` and `ltd-bridge`, built with egress phase 8 (decided and built 2026-11-14): `ltd-agent-gateway` between the agent and the gateway, `ltd-agent-egress` between the agent and the proxy, and `ltd-gateway-bridge` and `ltd-egress-bridge` for their ways out, so the two never share a network. The split alone keeps neither off the other, since any bridge reaches the Mac's loopback through `host.docker.internal`, the other's published port included. With each guard, its bridge is renamed for what the rules leave it reaching: `ltd-gateway-llama` and `ltd-egress-internet` (decided 2026-11-14). Until then those names would claim more than the networks hold.
 - **A guard per service.** A small container owns the network namespace: the service's networks, published port and DNS alias move to it. It sets iptables rules with `NET_ADMIN`, then sleeps to keep the namespace alive. The service joins it with `network_mode: service:<guard>` and `depends_on: { condition: service_healthy, restart: true }`, and keeps no capabilities, so even a compromised service can't change the rules. The image is Alpine plus iptables, with a script per service. Rules refuse with `--reject-with icmp-admin-prohibited`, so a refused connection shows as "Host is unreachable", distinct from a closed port.
 - **The gateway's rules:** loopback except Docker's DNS at `127.0.0.11`, replies (`ESTABLISHED,RELATED`), and new TCP to `host.docker.internal`'s IPv4 address on `llama-server`'s port. Everything else is refused, the internet and DNS included. `extra_hosts: host.docker.internal:host-gateway` on the guard puts the name in `/etc/hosts`, which the gateway shares, so it still resolves.
 - **The proxy's rules:** loopback, replies, and new TCP on port 443 to anything outside the ranges in `egress/src/policy/addressRefusal.ts`. Everything else is refused, and all of IPv6.
@@ -130,7 +130,7 @@ The gateway and, from egress phase 8, the egress proxy each sit on `ltd-bridge`,
 
 **Costs:** two more containers, and one more image to keep current (Security principle 11). Compose reads less directly, since a service's networks and ports sit on its guard. After a restart outside compose, recovery is by hand.
 
-**Next step:** the gateway's half first, since it closes a route that exists today, whatever happens with the egress plan. Then the proxy's half, before or with egress phase 8. Update `compose.yaml` and its comments, the diagram in `README.md`, the checks in `agent/README.md`, and Verify in `egress-control.md`. Add Verify checks that the gateway can't reach the internet or resolve an outside name, and that the proxy can't reach `host.docker.internal`.
+**Next step:** the gateway's half first, since it closes a route that exists today, whatever happens with the egress plan. Then the proxy's half. Rename each bridge with its guard. Update `compose.yaml` and its comments, the diagram in `README.md`, the checks in `agent/README.md`, and Verify in `egress-control.md`. Add Verify checks that the gateway can't reach the internet or resolve an outside name, and that the proxy can't reach `host.docker.internal`.
 
 ### Tests and CI for the boundary
 
@@ -206,7 +206,7 @@ Build `init` through `agent` first, then `pull` with one model list shared with 
 
 ### Follow Claude Code's stable tag
 
-`agent/package.json` pins exact 2.1.316. The aim is to follow the `stable` npm tag once it reaches 2.1.314 or later, the release that fixed settings excluded by `--setting-sources` still applying, which `claude-local.sh` relies on. Check with `npm view @anthropic-ai/claude-code dist-tags.stable`.
+`agent/package.json` pins exact 2.1.319. The aim is to follow the `stable` npm tag once it reaches 2.1.314 or later, the release that fixed settings excluded by `--setting-sources` still applying, which `claude-local.sh` relies on. Check with `npm view @anthropic-ai/claude-code dist-tags.stable`.
 
 ### Advisory checks
 
@@ -224,7 +224,7 @@ Not scoped yet. It includes the TODO in `agent/claude-local.sh` to add back Ente
 
 The gateway's half is done: `GATEWAY_LOG_LEVEL` defaults to `info`, which logs each request's method, URL, status and timings with no headers or bodies. `debug` adds Claude Code's headers and counts, and `trace` whole requests. Responses aren't logged.
 
-**Proposed:** `EGRESS_LOG` with the same values as the gateway's `GATEWAY_LOG_LEVEL` for the egress proxy, where `meta` drops the bodies and keeps the rest of the record, and `LOG_PROMPTS=0 model/serve.sh` to leave out `--log-prompts-dir`. `server.log` stays, since at the default level it holds timings and slot choices rather than text. Today's behavior stays the default, and egress header redaction is the same in every mode. The Verify section in `model/README.md` depends on the prompt logs, so it must say so.
+**Proposed:** for the egress proxy, the log levels of its phase 11 (`egress-requirements.md`, L6): full, metadata only, which drops the bodies and keeps the rest of the record, or off, with a warning at start. For the server, `LOG_PROMPTS=0 model/serve.sh` to leave out `--log-prompts-dir`. `server.log` stays, since at the default level it holds timings and slot choices rather than text. Today's behavior stays the default, and egress header redaction is the same in every mode. The Verify section in `model/README.md` depends on the prompt logs, so it must say so.
 
 ### Log responses at `trace`
 
@@ -270,7 +270,7 @@ Nothing removes old runs, and every run holds code and prompts in plaintext.
 
 ### Validate `GATEWAY_LOG_FILE` path at startup
 
-`pino/file` runs the file transport in a thread-stream worker, so when `GATEWAY_LOG_FILE` points to a path that can't be created (bad directory, a file in the path instead of a directory, no permission), the transport emits an unhandled `'error'` that crashes the process before `app.listen()` is reached. A `mkdir: true` option doesn't help — it tries to create the parent directories and fails with `ENOTDIR` or `EACCES`, with no graceful path. The gateway should check the log file's parent directory exists and is writable during config validation (`resolveConfig.ts`), and emit a clear error message naming the variable and path if it isn't.
+`pino/file` runs the file transport in a worker, so when `GATEWAY_LOG_FILE` names a path that can't be created (a missing or unwritable directory, or a file where a directory should be), the transport emits an unhandled `'error'` that crashes the process before `app.listen()`. `mkdir: true` doesn't help: it fails the same way, with `ENOTDIR` or `EACCES`. The gateway should check at startup that the file can be opened, and stop with an error naming the variable and the path if it can't. The egress proxy does this since its phase 7: `egress/src/main.ts` opens the file before building the logger.
 
 ### Move the gateway and llama-server ports
 

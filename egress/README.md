@@ -1,6 +1,6 @@
 # egress
 
-The agent's way to the web, being rebuilt in phases from [`docs/egress-requirements.md`](../docs/egress-requirements.md). This is phase 7: a proxy that opens a tunnel only to an allowed host on port 443 whose addresses are all public, decrypts it with its own certificate, and sends each request in it to that host as a new HTTPS request, logging each tunnel and request. A request in a tunnel that names any other site, asks for an upgrade, is itself a CONNECT, or has a method and path its host's rules don't allow gets a `403`. Anything that fails closes the connection or stops the proxy, so nothing leaves unchecked or unrecorded. The agent gets a route to it only once every P0 requirement holds, so compose keeps it off `ltd-internal`, the agent's network.
+The agent's way to the web, rebuilt in phases from [`docs/egress-requirements.md`](../docs/egress-requirements.md) and now at phase 8. The proxy opens a tunnel only to an allowed host on port 443 whose addresses are all public, decrypts it with its own certificate, and sends each request in it to that host as a new HTTPS request, logging every tunnel and request. Inside a tunnel, a request gets a `403` if it names any other site, asks for an upgrade, is itself a CONNECT, or has a method and path its host's rules don't allow. Anything that fails closes the connection or stops the proxy, so nothing leaves unchecked or unrecorded. The sandbox reaches it as `ltd-egress:3948` and trusts its CA through a read-only mount ([`agent/README.md`](../agent/README.md), "The container").
 
 ```
 client ──CONNECT host:443──► ltd-egress:3948
@@ -17,6 +17,7 @@ curl --cacert egress/certs/ca.pem -x http://127.0.0.1:3948 https://registry.npmj
 HTTPS_PROXY=http://127.0.0.1:3948 NODE_EXTRA_CA_CERTS=egress/certs/ca.pem npm view lodash version
 curl -x http://127.0.0.1:3948 https://registry.npmjs.org/lodash   # fails: the CA isn't trusted
 curl -x http://127.0.0.1:3948 https://example.com                 # 403: host not allowed
+curl -x http://127.0.0.1:3948 http://registry.npmjs.org/lodash    # 403: only HTTPS is allowed
 ```
 
 Each of these names another site inside an allowed tunnel, and gets a `403` that says why:
@@ -51,7 +52,9 @@ The allowed hosts, each with its rules, are in [`src/policy/allowlist.ts`](src/p
 
 [`.env.example`](.env.example) lists each setting at its default. `pnpm start` reads `egress/.env`, and a variable set in the shell wins over the file.
 
-`docker compose up`, from the repo root, runs it beside the gateway, also on `127.0.0.1:3948`. It reads `egress/.env` too, but `compose.yaml` sets the host, port, log file and CA certificate, which win over the file, and the shell doesn't count. The CA certificate lands in `egress/certs/` through a mount, so the commands above work against the container too. To run `pnpm start` at the same time, move it off the container's port: `EGRESS_PORT=3947 pnpm --filter ltd-egress start`. Both write `egress/certs/ca.pem`, so the one started last is the one curl trusts.
+`docker compose up`, from the repo root, runs it beside the gateway, also on `127.0.0.1:3948`. Its two networks are its own: `ltd-agent-egress`, shared with the agent alone, and `ltd-egress-bridge`, for its way out and its published port. It reads `egress/.env` too, but `compose.yaml` sets the host, port, log file and CA certificate, which win over the file, and the shell doesn't count. A mount puts the CA certificate in `egress/certs/`, so the commands above work against the container too, and the agent mounts that folder read-only.
+
+To run `pnpm start` alongside the container, move it off the container's port: `EGRESS_PORT=3947 pnpm --filter ltd-egress start`. Both write `egress/certs/ca.pem`, and curl and the sandbox trust whichever started last; `docker compose restart egress` makes it the container's again.
 
 The image holds `openssl`, the compiled JavaScript, `package.json` and the runtime dependencies, built in a stage that installs everything from `pnpm-lock.yaml`. `Dockerfile.dockerignore` sends the build only what it copies, so the tests and `egress/.env` stay out.
 
@@ -69,7 +72,7 @@ A request in a tunnel gets one line once its response has ended, or once it has 
 - `responseBytes`: the response body, as the site sent it
 - `durationMs`; `reason` for a refusal; and `error` when something failed: `the client left`, or the error from the site or the connection to it
 
-A request is refused unless its SNI and its one `Host` header are the CONNECT host, exactly, its request line is a plain path, and it has no `Upgrade` header. `Host` may add `:443`. Then one of the CONNECT host's rules must allow its method and path: `GET` and `HEAD` of any path on the registry, raw files and the API, and on `github.com` only the two requests of a `git clone` or `git fetch`. So `npm install`'s audit `POST` is refused, which npm doesn't report. The reasons are `SNI doesn't match the tunnel`, `request line must be a plain path`, `needs exactly one Host header`, `Host doesn't match the tunnel`, `upgrades not allowed` and `method or path not allowed`. A CONNECT inside a tunnel is refused too, as `CONNECT not allowed in a tunnel`. Before answering, a refusal reads the request's body, up to 16 MiB, so the client gets the `403` instead of a reset connection.
+A request is refused unless its SNI and its one `Host` header are the CONNECT host, exactly, its request line is a plain path, and it has no `Upgrade` header. `Host` may add `:443`. Then one of the CONNECT host's rules must allow its method and path: `GET` and `HEAD` of any path on the registry, raw files and the API, and on `github.com` only the two requests of a `git clone` or `git fetch`. So `npm install`'s audit `POST` is refused, which npm doesn't report; the sandbox turns audits off. The reasons are `SNI doesn't match the tunnel`, `request line must be a plain path`, `needs exactly one Host header`, `Host doesn't match the tunnel`, `upgrades not allowed` and `method or path not allowed`. A CONNECT inside a tunnel is refused too, as `CONNECT not allowed in a tunnel`. Before answering, a refusal reads the request's body, up to 16 MiB, so the client gets the `403` instead of a reset connection.
 
 A tunnel gets one line once it has closed:
 
@@ -80,7 +83,7 @@ A tunnel gets one line once it has closed:
 
 Once a CONNECT's host and port are allowed, the proxy looks up the host's IPv4 addresses, once per tunnel. If any address is private, loopback, link-local or otherwise not on the public internet, the tunnel is refused, since the proxy's network reaches the Mac. Otherwise every request in the tunnel goes to the first address, by the host's name, so the site's certificate is still checked against that name.
 
-Outside a tunnel, a request that isn't a CONNECT gets `403` and a `request refused` line with only its method, URL and status.
+Outside a tunnel, any request but a CONNECT, such as a plain-HTTP request sent through the proxy, gets a `403` saying `only HTTPS is allowed`, and a `request refused` line with only its method, URL and status.
 
 ## Failures
 
