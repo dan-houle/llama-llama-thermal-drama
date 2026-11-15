@@ -18,29 +18,26 @@ The basic idea is to:
    2. log model requests for audit and debugging, and
    3. handle transforming certain requests where agents send prompts that are incompatible with model templates.
 3. Run a coding agent (using Claude Code for now) in an isolated sandbox where it can work on a specific project but not gain access to the host machine. Block all network and internet access except to the model gateway and the agent egress proxy.
-4. (Planned) Run an egress proxy between the coding agent and the internet to limit and log all access to the public internet to protect against prompt injection.
+4. Run an egress proxy between the coding agent and the internet to limit and log all access to the public internet to protect against prompt injection.
 
 ```mermaid
 flowchart LR
     subgraph mac["Mac"]
         subgraph docker["Docker"]
-            subgraph internal["ltd-internal: no route out"]
+            subgraph sandbox["Sandbox: no route out"]
                 agent["Claude Code"]
-                gateway["Gateway"]
-                egress["Egress proxy (planned)"]
             end
+            gateway["Gateway"]
+            egress["Egress proxy"]
         end
         model["llama-server"]
     end
     internet["Internet"]
 
-    agent -->|model requests| gateway
-    agent -.->|web requests| egress
-    gateway -->|via ltd-bridge| model
-    egress -.->|via ltd-bridge, allowlisted hosts only| internet
-
-    classDef planned stroke-dasharray: 5 5
-    class egress planned
+    agent -->|model requests, via ltd-agent-gateway| gateway
+    agent -->|web requests, via ltd-agent-egress| egress
+    gateway -->|via ltd-gateway-bridge| model
+    egress -->|via ltd-egress-bridge, allowlisted hosts only| internet
 ```
 
 ## Repository Layout
@@ -50,12 +47,13 @@ flowchart LR
 | [`model/`](model/README.md)     | Llama.cpp launcher described in (1) above.                                                                |
 | [`gateway/`](gateway/README.md) | Reverse proxy gateway described in (2) above.                                                             |
 | [`agent/`](agent/README.md)     | Coding agent described in (3) above.                                                                      |
+| [`egress/`](egress/README.md)   | Egress proxy described in (4) above.                                                                      |
 | [`docs/`](docs/)                | Docs, open issues, backlog.                                                                               |
 | `logs/`                         | `.gitignore`-d log output. These logs will contain your prompts, code, and anything else the agent reads. |
 
 ## Using Claude Code without Anthropic
 
-Despite being maintained by Anthropic, Claude Code can be configured to point at local models and have all telemetry disabled, which is what [`agent/managed-settings.json`](agent/managed-settings.json) does. Furthermore, we don't have to trust that these configurations do what Anthropic says, because the agent has no route to the internet. The planned [egress proxy](docs/egress-control.md) will open an allowlist of hosts that will not include Anthropic's domains. You can confirm this with the [network checks](docs/egress-control.md#verify).
+Despite being maintained by Anthropic, Claude Code can be configured to point at local models and have all telemetry disabled, which is what [`agent/managed-settings.json`](agent/managed-settings.json) does. Furthermore, we don't have to trust that these configurations do what Anthropic says, because the agent has no direct route to the internet. Its only way out is the [egress proxy](egress/README.md), which allows a short list of hosts that doesn't include Anthropic's domains, and logs every request. You can confirm this with the [network checks](docs/egress-control.md#verify).
 
 ## AI Disclaimer
 
@@ -116,7 +114,7 @@ I (Dan) will also do my best to write docs and comments mostly by hand so you do
    model/serve.sh
    ```
 
-2. In a second terminal, also from the repo root, start the gateway and (forthcoming) egress proxy with docker compose:
+2. In a second terminal, also from the repo root, start the gateway and egress proxy with docker compose:
 
    ```sh
    docker compose up
@@ -132,6 +130,6 @@ You should see a Claude Code session open. It will ask whether you trust the dir
 
 The first response after llama-server starts will be significantly slower than subsequent prompts, because the model has to process the whole prompt, including several thousand tokens of system prompts, tool definitions, and project instructions. On the next prompt, even though the whole session is sent to `llama-server` again, it uses its prompt cache and only processes the new tokens. A new agent session benefits from this too, since it shares much of its prompt with earlier sessions. If every prompt is very slow, there could be something wrong with your cache configuration causing `llama-server` to reprocess prompts every time. See the [model README](./model/README.md) for debug steps and how to benchmark different models.
 
-The agent can only reach the gateway, so package installs and web requests fail inside it until the [egress proxy](docs/egress-control.md) exists.
+The agent can only reach the gateway and the [egress proxy](egress/README.md). The proxy allows package installs from npm and reads from public GitHub repos, and refuses and logs any other web request. When something is blocked, the agent says so on a line starting `Egress blocked:` (see the [sample rules](agent/claude-sandbox.example/README.md)).
 
 Each directory's README covers its options, logs and checks.

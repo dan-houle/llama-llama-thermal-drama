@@ -130,7 +130,7 @@ auth="Authorization: Bearer ltd-sandbox-placeholder"
    touch .git/probe; touch .claude/probe; touch .claude/plans/probe && rm .claude/plans/probe && echo plans writable
    ```
 
-2. The settings loaded. `/memory` lists your `CLAUDE.md`, and `/permissions` shows the deny rules, which only the managed settings hold.
+2. The settings loaded. `/memory` lists your `CLAUDE.md`, and `/permissions` shows the deny rules, which only the managed settings hold. Asked which hosts it can reach, the agent names the four in `rules/sandbox.md`.
 
 3. A small task works. Ask for a function plus a test, approve what it asks, and note any tool call that fails or comes out malformed.
 
@@ -186,3 +186,5 @@ auth="Authorization: Bearer ltd-sandbox-placeholder"
     ```sh
     touch "$CLAUDE_CONFIG_DIR/settings.json"; touch "$CLAUDE_CONFIG_DIR/CLAUDE.md"; touch "$CLAUDE_CONFIG_DIR/rules/probe"
     ```
+
+11. The agent reports what the network blocks. Ask it to run `curl -sS https://example.com`, then to summarize the `fs.readFile` docs on nodejs.org. Expect a line starting `Egress blocked:` for each in its reply, and a `tunnel refused` line for `example.com` in `logs/egress/egress.jsonl`. The `nodejs.org` request may never reach the proxy, since the agent can skip a host it knows isn't allowed. The command in [`claude-sandbox.example/README.md`](claude-sandbox.example/README.md), "Blocked requests", collects these lines from every session.

@@ -144,7 +144,7 @@ Phases 1 to 7 run only on the Mac, driven by curl. The agent gets a route to the
 
 ### Phase 5: methods and paths
 
-- **Builds.** Rules per host in the allowlist: methods, plus an anchored pattern for the path and query. For discovery, run the real tools, read the records, and write the narrowest rules that work. The first version's rules (`egress-control.md`, "First allowlist") came forward unchanged: on 2026-11-14, `npm install`, `pnpm add`, `git ls-remote` and reads of a raw file and the API worked through them. The only refusal was `npm install`'s audit `POST`, which npm doesn't report. The first version's agent settings turned audits off with `npm_config_audit=false` (`egress-control.md`, "Agent settings"), and phase 8 does the same. The `github.com` patterns then let a repository name start with a dot, so `.github` repos clone too.
+- **Builds.** Rules per host in the allowlist: methods, plus an anchored pattern for the path and query. For discovery, run the real tools, read the records, and write the narrowest rules that work. The first version's rules (`egress-control.md`, "First allowlist") came forward unchanged: on 2026-11-14, `npm install`, `pnpm add`, `git ls-remote` and reads of a raw file and the API worked through them. The only refusal was `npm install`'s audit `POST`, which npm doesn't report. The first version's agent settings turned audits off with `npm_config_audit=false`, and phase 8 does the same. The `github.com` patterns then let a repository name start with a dot, so `.github` repos clone too.
 - **Try.** `npm install` and `git clone` work. A `PUT` to the registry gets `403`, and so does `git push`.
 - **Tests.** Unit: matching rules. Integration: the publish and push cases.
 - **Meets.** D3, U1, U2, U3.
@@ -185,14 +185,13 @@ Phases 1 to 7 run only on the Mac, driven by curl. The agent gets a route to the
   - **The CA.** The agent mounts `egress/certs` read-only at `/etc/ltd-egress`, so it can read the certificate but not replace it (T1). The entrypoint refuses to start if `ca.pem` is missing or empty. The file stays on the Mac between runs, so this catches a missing mount or a proxy that has never started, not a stale certificate, which fails each handshake instead.
   - **Proxy settings,** in `agent/managed-settings.json`. `HTTPS_PROXY`, `HTTP_PROXY` and `http_proxy` are `http://ltd-egress:3948`; curl and git read only the lowercase `http_proxy`. So an `http://` request gets the proxy's `403` and a record, in place of a failed lookup that leaves none (U6, L1). The proxy's answer to it became `only HTTPS is allowed`, which tells the client what to use. `NO_PROXY=ltd-gateway` keeps the model requests, plain HTTP to the gateway, off the proxy; if Claude Code ignored it, the session would fail at its first request. `ALL_PROXY` stays empty. The `CLAUDE_CODE_PROXY_URL` pin was dropped: Claude Code only sets it, for a proxy login helper, and never reads it (2.1.319's code). `NODE_USE_ENV_PROXY` stays empty, so Node's built-in `fetch` ignores the proxy and fails.
   - **CA settings,** one per runtime in the image: `NODE_EXTRA_CA_CERTS` (Node and npm), `GIT_SSL_CAINFO` (git) and `SSL_CERT_FILE` (curl and Python). The first version's `CURL_CA_BUNDLE` was dropped, since curl reads `SSL_CERT_FILE` too, and so was `PIP_CERT`, since the image has no pip. `npm_config_audit=false` came forward from the first version.
+  - **Agent permissions.** The managed deny rules now cover only git commands that change a repository. `git clone` and `git fetch` are allowed, so U2 holds for the agent too, not just for curl. The cloud, database and `gh` rules went, since none of those tools is in the image and the sandbox has no credentials for them (decided 2026-11-14).
+  - **What the agent is told.** Sessions in the sandbox assumed they had no network, since nothing in their prompt said otherwise. `agent/claude-sandbox.example/rules/sandbox.md`, copied by hand into `~/.claude-sandbox/rules/`, lists the hosts and rules the agent can reach. It also asks the agent to report each request the network blocked, or that it skipped, on a line starting `Egress blocked:`, so real sessions can show what the allowlist lacks.
   - The image and the log volume were already in place.
-- **Try.** The checks in `egress-control.md`, "Verify", then a real session that installs packages. Tried on 2026-11-14 from an `ltd-agent` container with the managed settings' env and a shell as its entrypoint:
-  - Verify checks 1 to 3, 5 and 6 passed, and the CA mount was read-only.
-  - `npm install express`, `git ls-remote` and a Python read of a raw file worked through the proxy, and plain HTTP from curl, git, npm and Python got its `403`.
-  - Without its CA setting, each of npm, git, curl and Python failed the handshake.
-  - Each of the entrypoint's three refusals worked.
-  - Still to try: a real session, which shows that Claude Code passes the settings to its commands and that its model requests skip the proxy, and `git clone`.
-- **Meets.** T2, T3, T4, V2. **From here the agent has a way out.**
+- **Try.** The checks in `egress-control.md`, "Verify", then a real session that installs packages. Tried on 2026-11-14:
+  - From an `ltd-agent` container with the managed settings' env and a shell as its entrypoint: Verify checks 1 to 3, 5 and 6 passed, and the CA mount was read-only. `npm install express`, `git ls-remote` and a Python read of a raw file worked through the proxy, and plain HTTP from curl, git, npm and Python got its `403`. Without its CA setting, each of npm, git, curl and Python failed the handshake. Each of the entrypoint's three refusals worked.
+  - In a real session: model requests skipped the proxy, so Claude Code honors `NO_PROXY`, and the agent's commands had the managed settings. Verify checks 1 to 5, a `git clone` and the agent's own `npm install express` passed, and the proxy's log held only the expected refusals.
+- **Meets.** T2, T3, T4, V2, and U2 and U3 in the sandbox. **From here the agent has a way out.**
 
 ### Phase 9: records for review
 
@@ -215,7 +214,7 @@ Phases 1 to 7 run only on the Mac, driven by curl. The agent gets a route to the
 
 ## Open decisions
 
-1. **Launch uses.** U1 (npm) is P0. Should git and GitHub reads (U2, U3) also be P0, or wait for P1?
+1. **Launch uses.** U1 (npm) is P0. Should git and GitHub reads (U2, U3) also be P0, or wait for P1? Moot since phase 8 (2026-11-14): all three work in the sandbox.
 2. **Logging from phase 1.** Use pino from the start, or write JSON lines by hand and decide later? Recommended: pino from phase 1. Phase 1's whole output is a log record, pino is already locked for the gateway, and it would be the proxy's only runtime dependency (T6).
 3. **Where to rebuild.** Decided 2026-11-13: in place, starting fresh. The first version is in git at `678482a`, and its tests are ported as each phase arrives.
 4. **A failed log write (F3).** Decided 2026-11-14: the proxy crashes, which refuses everything until it's restarted. That's pino's own behavior: its file transport raises an unhandled `'error'`, and Node prints it on stderr and exits. A full disk or a broken log volume would otherwise let traffic out unrecorded.

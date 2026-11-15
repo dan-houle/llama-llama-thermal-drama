@@ -48,7 +48,7 @@ sudo dscacheutil -flushcache; sudo killall -HUP mDNSResponder
 
 At each start the proxy makes a new CA, with `openssl`, and one certificate for every allowed host, then deletes the CA's key. It writes the CA's certificate to `EGRESS_CA_CERT`, `egress/certs/ca.pem` by default, for clients to trust. Nothing else should trust it, and a restart replaces it.
 
-The allowed hosts, each with its rules, are in [`src/policy/allowlist.ts`](src/policy/allowlist.ts). A rule lists methods and a pattern for the path with its query, anchored at both ends. A change takes effect at the next `pnpm start`, or the next `docker compose up`, which rebuilds the image; `docker compose restart` keeps the old one.
+The allowed hosts, each with its rules, are in [`src/policy/allowlist.ts`](src/policy/allowlist.ts). A rule lists methods and a pattern for the path with its query, anchored at both ends. A change takes effect at the next `pnpm start`, or the next `docker compose up`, which rebuilds the image; `docker compose restart` keeps the old one. The agent learns the hosts from its rules file, so update [`agent/claude-sandbox.example/rules/sandbox.md`](../agent/claude-sandbox.example/rules/sandbox.md) with any change, and copy it into `~/.claude-sandbox/rules/` again.
 
 [`.env.example`](.env.example) lists each setting at its default. `pnpm start` reads `egress/.env`, and a variable set in the shell wins over the file.
 
