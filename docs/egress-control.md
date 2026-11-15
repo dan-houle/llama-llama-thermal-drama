@@ -82,12 +82,12 @@ Run checks 1 to 5 inside a session, approving each command, and checks 6 and 7 o
    tr '\0' '\n' < /proc/1/environ | grep ANTHROPIC_AUTH_TOKEN
    ```
 
-5. The egress allowlist holds. Expect `200` for an allowed host, with `tunnel closed` and `request completed` lines in `logs/egress/egress.jsonl`. Then the proxy's `403` twice: to the CONNECT for any other host, with a `tunnel refused` line, and to plain HTTP, with a `request refused` line. A refused CONNECT leaves `http_code` at `000`, so the second command reads `http_connect`.
+5. The egress allowlist holds. Expect `200` for an allowed host, with `tunnel closed` and `request completed` lines in `logs/egress/egress.jsonl`. Then the proxy's `403` to the CONNECT for any other host, with a `tunnel refused` line, and `exit 6` for plain HTTP, which skips the proxy and can't resolve the name. A refused CONNECT leaves `http_code` at `000`, so the second command reads `http_connect`.
 
    ```sh
    curl -s -o /dev/null -w '%{http_code}\n' https://registry.npmjs.org/
    curl -s -o /dev/null -w '%{http_connect}\n' https://example.com/
-   curl -s -o /dev/null -w '%{http_code}\n' http://registry.npmjs.org/
+   curl -s http://registry.npmjs.org/; echo "exit $?"
    ```
 
 6. On the Mac, the gateway and the proxy share no network. Expect `exit 2` twice, since neither resolves the other's name:
