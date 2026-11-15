@@ -102,14 +102,14 @@ Moved from egress phase 11 on 2026-11-15 (`egress-requirements.md`, T7), since t
 - an upgrade
 - a CONNECT inside a tunnel
 - an address that isn't public
-- unparsed bytes
+- unparsed bytes, which would need a `clientError` listener, since the proxy doesn't see them (`egress-requirements.md`, L4)
 - a refused method other than `GET` or `HEAD`, such as a publish or push
 
 A host not on the allowlist, and a `GET` or `HEAD` of a path the rules don't list, stay log only, since an agent looking up docs or PyPI causes them routinely. The `Egress blocked:` lines the agent reports in real sessions (`agent/claude-sandbox.example/rules/sandbox.md`) can show whether normal work ever causes a latching refusal.
 
 **To think through:**
 
-- What a tripped latch does to open tunnels and requests in flight. Closing each with a record needs the same mechanism as recording tunnels open when the proxy stops (`egress-requirements.md`, open decision 5).
+- What a tripped latch does to open tunnels and requests in flight. Closing each with a record needs a way to reach every open tunnel, which the proxy doesn't have: a stop leaves them unrecorded (`egress-requirements.md`, open decision 5, accepted 2026-11-15).
 - How you learn it tripped, and how the agent tells it from a site's own error (U6).
 - How it's reset: a restart, or something lighter.
 - Whether it applies under `pnpm start` and in discovery runs, or only when sessions run unattended.

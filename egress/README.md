@@ -89,11 +89,11 @@ Outside a tunnel, any request but a CONNECT, such as a plain-HTTP request sent t
 
 ## Failures
 
-- **Bytes Node's HTTP parser rejects** get its `400`, or `431` for headers over 16 KiB, outside a tunnel or in one. Nothing is logged for them yet (`docs/egress-requirements.md`, phase 11).
+- **Bytes Node's HTTP parser rejects** get its `400`, or `431` for headers over 16 KiB, outside a tunnel or in one. Nothing is logged for them (decided 2026-11-15, `docs/egress-requirements.md`, L4).
 - **A bug in the proxy's own handling** closes the connection and logs `tunnel handler failed` with the CONNECT target, or `request handler failed` with the request's `method`, `host` and `path`, at error level, in place of the usual line.
 - **A log file that can't be opened at start** stops the proxy before it listens, with `ltd-egress: cannot open EGRESS_LOG_FILE:` and the cause on stderr. So do the certificates failing and the port being taken, logged as `cannot make the certificates` and `cannot listen`.
 - **A record that can't be written later,** such as on a full disk, crashes the proxy with Node's error on stderr, so nothing goes out unrecorded. Restart it once the log can be written.
-- **A tunnel still open when the proxy stops** ends with it and leaves no line.
+- **A tunnel still open when the proxy stops or crashes** ends with it and leaves no line, though a request in flight may have sent part of its body (accepted 2026-11-15, `docs/egress-requirements.md`, open decision 5).
 
 ## Code
 
