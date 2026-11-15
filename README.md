@@ -98,7 +98,15 @@ I (Dan) will also do my best to write docs and comments mostly by hand so you do
    UPSTREAM_API_KEY=KEY_FROM_FILE
    ```
 
-4. In Docker Desktop, under Settings, Resources, File sharing, share: this repo, any project directories that you'd like the agent to work in, and `~/.claude-sandbox`. Docker Desktop adds `/Users` and several other directories by default, choose your own adventure but it's probably a good idea to delete the defaults and only share exactly what you need.
+4. Copy the sample settings and sandbox rules into the agent's config directory. [`agent/claude-sandbox.example/`](agent/claude-sandbox.example/README.md) describes each file; the rules tell the agent what it can reach on the network.
+
+   ```sh
+   mkdir -p ~/.claude-sandbox/rules
+   cp -n agent/claude-sandbox.example/settings.json ~/.claude-sandbox/
+   cp agent/claude-sandbox.example/rules/sandbox.md ~/.claude-sandbox/rules/
+   ```
+
+5. In Docker Desktop, under Settings, Resources, File sharing, share: this repo, any project directories that you'd like the agent to work in, and `~/.claude-sandbox`. Docker Desktop adds `/Users` and several other directories by default, choose your own adventure but it's probably a good idea to delete the defaults and only share exactly what you need.
 
 ### Run
 
