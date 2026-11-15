@@ -4,10 +4,10 @@
 
 Ranked 2026-11-05 against `principles.md`. Details are in the items below, or in `egress-requirements.md` for the egress proxy.
 
-1. **Egress allowlist.** Without it the agent can't install packages, so it can't do real work, and it's how web traffic gets logged. Since phase 8 (2026-11-14) the agent installs through it; phases 11 and 12 of `egress-requirements.md` remain (re-planned 2026-11-15), then "Egress tripwire", before sessions run unattended.
+1. **Egress allowlist.** Without it the agent can't install packages, so it can't do real work, and it's how web traffic gets logged. Since phase 8 (2026-11-14) the agent installs through it, and the build plan in `egress-requirements.md` was done on 2026-11-15. "Egress tripwire" remains before sessions run unattended.
 2. **48 GB server sizing** ("Server sizing"). A stated principle, and it needs no monitor data. Test it on a real 48 GB Mac.
 3. **Make gitignored writes visible** ("The agent can write files git doesn't show"). This blocks "Make bypass the default". Its `node_modules` volume needed installs in the container, which work since egress phase 8.
-4. **Log controls** ("Feature flag to turn prompt logging off", "Script to prune old logs", "Logging cleanup"). Opting out is a must in the principles, and following the allowlist lets the switch cover the egress proxy's logs.
+4. **Log controls** ("Feature flag to turn prompt logging off", "Script to prune old logs", "Logging cleanup"). Opting out is a must in the principles. The egress proxy's logs have theirs, `EGRESS_LOG_LEVEL`.
 5. **Tests and CI for the gateway** ("Tests and CI for the boundary"). Its hardening half, the body limit, landed 2026-11-08.
 6. **Make bypass the default.** The goal of Security principle 9. It follows priority 5 because nobody watches an unattended session.
 7. **`ltd` CLI.** After the egress proxy (decided 2026-11-05). Nothing is blocked on it, but the slot size is set in two places until it lands ("Server sizing").
@@ -252,7 +252,9 @@ Not scoped yet. It includes the TODO in `agent/claude-local.sh` to add back Ente
 
 The gateway's half is done: `GATEWAY_LOG_LEVEL` defaults to `info`, which logs each request's method, URL, status and timings with no headers or bodies. `debug` adds Claude Code's headers and counts, and `trace` whole requests. Responses aren't logged.
 
-**Proposed:** for the egress proxy, the log modes of its phase 12 (`egress-requirements.md`, L6): full, metadata only, which drops the bodies and keeps the rest of the record, or off, with a warning at start. For the server, `LOG_PROMPTS=0 model/serve.sh` to leave out `--log-prompts-dir`. `server.log` stays, since at the default level it holds timings and slot choices rather than text. Today's behavior stays the default, and egress header redaction is the same in every mode. The Verify section in `model/README.md` depends on the prompt logs, so it must say so.
+The egress proxy's half is done too: `EGRESS_LOG_LEVEL=warn` keeps only refusals and failures, and `error` leaves no records (`egress-requirements.md`, L6, decided 2026-11-15).
+
+**Proposed:** for the server, `LOG_PROMPTS=0 model/serve.sh` to leave out `--log-prompts-dir`. `server.log` stays, since at the default level it holds timings and slot choices rather than text. Today's behavior stays the default. The Verify section in `model/README.md` depends on the prompt logs, so it must say so.
 
 ### Log responses at `trace`
 

@@ -1,6 +1,6 @@
 # egress
 
-The agent's way to the web, rebuilt in phases from [`docs/egress-requirements.md`](../docs/egress-requirements.md) and now at phase 11. The proxy opens a tunnel only to an allowed host on port 443 whose addresses are all public, decrypts it with its own certificate, and sends each request in it to that host as a new HTTPS request without its credential headers, logging every tunnel and request. Inside a tunnel, a request gets a `403` if it names any other site, asks for an upgrade, is itself a CONNECT, or has a method and path its host's rules don't allow. Anything that fails closes the connection or stops the proxy, so nothing leaves unchecked or unrecorded. The sandbox reaches it as `ltd-egress:3948` and trusts its CA through a read-only mount ([`agent/README.md`](../agent/README.md), "The container").
+The agent's way to the web, rebuilt in phases from [`docs/egress-requirements.md`](../docs/egress-requirements.md), the last done on 2026-11-15. The proxy opens a tunnel only to an allowed host on port 443 whose addresses are all public, decrypts it with its own certificate, and sends each request in it to that host as a new HTTPS request without its credential headers, logging every tunnel and request. Inside a tunnel, a request gets a `403` if it names any other site, asks for an upgrade, is itself a CONNECT, or has a method and path its host's rules don't allow. Anything that fails closes the connection or stops the proxy, so nothing leaves unchecked or unrecorded. The sandbox reaches it as `ltd-egress:3948` and trusts its CA through a read-only mount ([`agent/README.md`](../agent/README.md), "The container").
 
 ```
 client ──CONNECT host:443──► ltd-egress:3948
@@ -60,7 +60,7 @@ The image holds `openssl`, the compiled JavaScript, `package.json` and the runti
 
 ## Logs
 
-Each line is JSON, to stdout and to `EGRESS_LOG_FILE`. pino writes `level` and `time` first and the message, `msg`, last. The fields between come in the order listed here, so the longest, `headers` and `body`, come at the end.
+Each line is JSON, to stdout and to `EGRESS_LOG_FILE`. pino writes `level` and `time` first and the message, `msg`, last. The fields between come in the order listed here, so the longest, `headers` and `body`, come at the end. `EGRESS_LOG_LEVEL` sets how much is kept: at `warn` only refusals and failures, and at `error` no records at all.
 
 A request in a tunnel gets one line once its response has ended, or once it has been refused:
 

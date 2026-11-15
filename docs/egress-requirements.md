@@ -1,6 +1,6 @@
 # Egress proxy: requirements and build plan
 
-Draft, 2026-11-13. This sets aside the current design in [`egress-control.md`](egress-control.md) and the code in `egress/`, and starts from what the agent needs and what the threat model forbids. The build plan then rebuilds the proxy in phases, each adding one idea to something that already runs. [`egress-proxy-research.md`](egress-proxy-research.md) covers the prior art behind the design choices.
+Written 2026-11-13, when it set aside the first version's design and code, and started from what the agent needs and what the threat model forbids. The build plan then rebuilt the proxy in phases, each adding one idea to something that already ran, and was done on 2026-11-15 ("Status"). [`egress-proxy-research.md`](egress-proxy-research.md) covers the prior art behind the design choices.
 
 ## Context
 
@@ -49,7 +49,7 @@ Draft, 2026-11-13. This sets aside the current design in [`egress-control.md`](e
 - **L3 · P1.** A record includes a sample of the request body, with its size and a hash. _Why:_ after an unattended session, it shows what a request sent, such as the body of a `git-upload-pack` POST.
 - **L4 · P1.** A tunnel that fails its TLS handshake, or carries no request, shows in its record. Bytes Node's parser rejects get its `400` or `431` and no record (decided 2026-11-15). _Why:_ that usually means a tool doesn't trust the CA, which a discovery run needs to show. Reworded 2026-11-15: Node's client checks the certificate after the handshake, so for npm there's no failure to record, only a tunnel with no requests (phase 11).
 - **L5 · P1.** Each record also prints as one console line, with request fields made safe to print. _Why:_ watching live during a discovery run. Moved to the backlog, "Logging cleanup" (2026-11-15).
-- **L6 · P2.** Logging can be reduced, to no bodies or no records at all, with a warning at start. _Why:_ Privacy principle 5 (backlog, "Feature flag to turn prompt logging off").
+- **L6 · P2.** Logging can be reduced, down to no records at all. `EGRESS_LOG_LEVEL=warn` keeps only refusals and failures, and `error` leaves no records. _Why:_ Privacy principle 5 (backlog, "Feature flag to turn prompt logging off"). Reworded 2026-11-15, when phase 12 was dropped: it would have added a mode without body samples and a warning at start.
 - **L7 · P2.** Logs stay on the Mac and can be pruned (backlog, "Script to prune old logs"). Whether each run gets its own directory is decided there, with the gateway's logs (2026-11-15).
 
 ### How it fails
@@ -86,11 +86,14 @@ Draft, 2026-11-13. This sets aside the current design in [`egress-control.md`](e
 
 What's left after all this is in `egress-control.md`, "Known limits": slow leaks through download and clone counts, and public code the agent reads being untrusted input.
 
-## Compared with today's design
+## Status
 
-- **The same:** the current code meets D1 to D8, L1 to L5, F1, F2, T1, T2 and T8. TLS termination, the per-start CA and building a new outgoing request are still how D2, D3 and D8 get met.
-- **Lower priority:** the framing checks (D10), the body cap (D11) and deleting the CA key (T8) were treated as core. With D8 in place they're a second layer, so they move to P2.
-- **New:** failed handshakes are recorded (L4), slow handshakes get a limit (D11), a refusal explains itself (U6, which today's 403 text already does), and what a failed log write should do is open (F3).
+Phases 1 to 11 were built by 2026-11-15, and phase 12 was dropped. Every requirement holds, except these:
+
+- **D11:** open connections are capped, but requests sent back to back in one tunnel all go out at once (backlog, "One request at a time per tunnel").
+- **L1:** a request in flight when the proxy stops or crashes leaves no record ("Open decisions", 5).
+- **L5, L7 and T7** moved to the backlog: "Logging cleanup", "Script to prune old logs" and "Egress tripwire".
+- **V1:** each bypass has an end-to-end test, but some P0 requirements are checked by hand: those the network and the sandbox's settings meet (T1 to T4, U4), through V2's checks, and U5's speed, by timing installs (phase 3).
 
 ## Build plan
 
@@ -195,7 +198,7 @@ Phases 1 to 7 run only on the Mac, driven by curl. The agent gets a route to the
 
 ### Phases 9 to 12
 
-Re-planned on 2026-11-15, in this order: what a request sent, outbound hygiene, pinning tests, and log modes. Three items moved to the backlog: the console line (L5, "Logging cleanup"), one log directory per run (L7, "Script to prune old logs") and the tripwire (T7, "Egress tripwire"). `EGRESS_LOG_LEVEL` stays as it is, though `warn` or above drops records, since what gets logged is the user's choice.
+Re-planned on 2026-11-15, in this order: what a request sent, outbound hygiene, pinning tests, and log modes, which were dropped the same day. Three items moved to the backlog: the console line (L5, "Logging cleanup"), one log directory per run (L7, "Script to prune old logs") and the tripwire (T7, "Egress tripwire"). `EGRESS_LOG_LEVEL` stays as it is, though `warn` or above drops records, since what gets logged is the user's choice.
 
 ### Phase 9: what a request sent
 
@@ -259,12 +262,8 @@ Agreed on 2026-11-15. Tests only, each pinning what's already built.
 
 ### Phase 12: log modes
 
-- **Builds.** Log modes: full; metadata only, which drops the body samples and keeps the rest of the record; or off. A reduced mode warns at start. Credential headers are redacted in every mode.
-- **Meets.** L6.
-
-### After phase 12
-
-- **Docs.** "Compared with today's design", above, compares the plan with the first version, which is gone; rewrite or remove it. In `egress-control.md`, decision 1 says the proxy has no dependencies, but it has pino and TypeBox (agreed 2026-11-15).
+- **Planned.** Log modes: full; metadata only, which drops the body samples and keeps the rest of the record; or off. A reduced mode warns at start. Credential headers are redacted in every mode.
+- **Dropped** on 2026-11-15, since `EGRESS_LOG_LEVEL` already meets L6: `warn` keeps only refusals and failures, and `error` leaves no records. The one mode it can't give, every record without its body sample, would protect little. Under the rules the only bodies that go out are git's fetch negotiation, which holds commit IDs, not project data, and a refused body is the evidence the log is for. Nothing warns at start when records are off.
 
 ## Open decisions
 
