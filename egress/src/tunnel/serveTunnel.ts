@@ -141,10 +141,14 @@ export async function serveTunnel(
   const tunnelServer = createServer({ requireHostHeader: false }, (tunnelReq, tunnelRes) => {
     // The handshake has set the SNI by now, or false if the client sent none.
     const sni = typeof tlsSocket.servername === 'string' ? tlsSocket.servername : undefined;
-    // serveRequest handles the request's own failures, so this only catches a bug in it.
+    // serveRequest handles the request's own failures, so this only catches a bug in it. The line
+    // stands in for the request's record.
     serveRequest(tunnelReq, tunnelRes, target.host, address, sni, logger).catch((err: unknown) => {
       tunnelRes.destroy();
-      logger.error({ err }, 'request handler failed');
+      logger.error(
+        { err, host: target.host, method: tunnelReq.method, path: tunnelReq.url },
+        'request handler failed',
+      );
     });
   });
 
