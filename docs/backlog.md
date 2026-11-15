@@ -4,10 +4,10 @@
 
 Ranked 2026-11-05 against `principles.md`. Details are in the items below, or in `egress-requirements.md` for the egress proxy.
 
-1. **Egress allowlist.** Without it the agent can't install packages, so it can't do real work, and it's how web traffic gets logged. Since phase 8 (2026-11-14) the agent installs through it; phases 9 to 11 of `egress-requirements.md` remain, before sessions run unattended.
+1. **Egress allowlist.** Without it the agent can't install packages, so it can't do real work, and it's how web traffic gets logged. Since phase 8 (2026-11-14) the agent installs through it; phases 9 to 12 of `egress-requirements.md` remain (re-planned 2026-11-15), then "Egress tripwire", before sessions run unattended.
 2. **48 GB server sizing** ("Server sizing"). A stated principle, and it needs no monitor data. Test it on a real 48 GB Mac.
 3. **Make gitignored writes visible** ("The agent can write files git doesn't show"). This blocks "Make bypass the default". Its `node_modules` volume needed installs in the container, which work since egress phase 8.
-4. **Log controls** ("Feature flag to turn prompt logging off", "Script to prune old logs"). Opting out is a must in the principles, and following the allowlist lets the switch cover the egress proxy's logs.
+4. **Log controls** ("Feature flag to turn prompt logging off", "Script to prune old logs", "Logging cleanup"). Opting out is a must in the principles, and following the allowlist lets the switch cover the egress proxy's logs.
 5. **Tests and CI for the gateway** ("Tests and CI for the boundary"). Its hardening half, the body limit, landed 2026-11-08.
 6. **Make bypass the default.** The goal of Security principle 9. It follows priority 5 because nobody watches an unattended session.
 7. **`ltd` CLI.** After the egress proxy (decided 2026-11-05). Nothing is blocked on it, but the slot size is set in two places until it lands ("Server sizing").
@@ -90,7 +90,29 @@ Installs have to write `node_modules` somewhere, so how to meet the rule is open
 
 ### Make bypass the default
 
-The principles say to trust the sandbox rather than approve every tool call. The default is `acceptEdits` and bypass is opt-in (`agent/README.md`, "Run"), because approval prompts are still the human check on commands that run code. Change the default in `claude-local.sh` once priority 3 is done. That comes after the allowlist, so decide the tripwire again first (`egress-control.md`, decision 2), because bypass plus a route out removes the human check on what leaves.
+The principles say to trust the sandbox rather than approve every tool call. The default is `acceptEdits` and bypass is opt-in (`agent/README.md`, "Run"), because approval prompts are still the human check on commands that run code. Change the default in `claude-local.sh` once priority 3 is done. That comes after the allowlist, so decide the tripwire again first ("Egress tripwire"), because bypass plus a route out removes the human check on what leaves.
+
+### Egress tripwire
+
+Moved from egress phase 11 on 2026-11-15 (`egress-requirements.md`, T7), since the operational details need thinking through. Before sessions run unattended, decide whether a refusal stops all traffic until someone looks. `egress-control.md`, decision 2, chose log only while discovery makes refusals routine, and leaned towards a latch in the proxy that refuses everything after the first refusal until a restart.
+
+**Proposed starting point:** latch only on refusals a well-behaved tool doesn't cause:
+
+- a name mismatch (SNI, `Host` or an absolute-form request line)
+- an upgrade
+- a CONNECT inside a tunnel
+- an address that isn't public
+- unparsed bytes, which would need a `clientError` listener, since the proxy doesn't see them (`egress-requirements.md`, L4)
+- a refused method other than `GET` or `HEAD`, such as a publish or push
+
+A host not on the allowlist, and a `GET` or `HEAD` of a path the rules don't list, stay log only, since an agent looking up docs or PyPI causes them routinely. The `Egress blocked:` lines the agent reports in real sessions (`agent/claude-sandbox.example/rules/sandbox.md`) can show whether normal work ever causes a latching refusal.
+
+**To think through:**
+
+- What a tripped latch does to open tunnels and requests in flight. Closing each with a record needs a way to reach every open tunnel, which the proxy doesn't have: a stop leaves them unrecorded (`egress-requirements.md`, open decision 5, accepted 2026-11-15).
+- How you learn it tripped, and how the agent tells it from a site's own error (U6).
+- How it's reset: a restart, or something lighter.
+- Whether it applies under `pnpm start` and in discovery runs, or only when sessions run unattended.
 
 ### Explore a named Docker volume per project for the config dir
 
@@ -224,7 +246,7 @@ Not scoped yet. It includes the TODO in `agent/claude-local.sh` to add back Ente
 
 The gateway's half is done: `GATEWAY_LOG_LEVEL` defaults to `info`, which logs each request's method, URL, status and timings with no headers or bodies. `debug` adds Claude Code's headers and counts, and `trace` whole requests. Responses aren't logged.
 
-**Proposed:** for the egress proxy, the log levels of its phase 11 (`egress-requirements.md`, L6): full, metadata only, which drops the bodies and keeps the rest of the record, or off, with a warning at start. For the server, `LOG_PROMPTS=0 model/serve.sh` to leave out `--log-prompts-dir`. `server.log` stays, since at the default level it holds timings and slot choices rather than text. Today's behavior stays the default, and egress header redaction is the same in every mode. The Verify section in `model/README.md` depends on the prompt logs, so it must say so.
+**Proposed:** for the egress proxy, the log modes of its phase 12 (`egress-requirements.md`, L6): full, metadata only, which drops the bodies and keeps the rest of the record, or off, with a warning at start. For the server, `LOG_PROMPTS=0 model/serve.sh` to leave out `--log-prompts-dir`. `server.log` stays, since at the default level it holds timings and slot choices rather than text. Today's behavior stays the default, and egress header redaction is the same in every mode. The Verify section in `model/README.md` depends on the prompt logs, so it must say so.
 
 ### Log responses at `trace`
 
@@ -266,7 +288,17 @@ Docker's VM holds memory it has used: about 9 GB on the Mac with no containers r
 
 Nothing removes old runs, and every run holds code and prompts in plaintext.
 
-**Proposed:** a bash 3.2 script that deletes either all runs or those started before a given date, in `logs/llama-server/`. It goes by the `YYYYMMDD-HHMMSS` prefix of each run directory rather than file times, and prints what it would delete until it's confirmed. It refuses while `serve.sh` is running, since it writes into its newest run. The gateway's log is one file that's never rotated, so nothing removes its old lines either.
+**Proposed:** a bash 3.2 script that deletes either all runs or those started before a given date, in `logs/llama-server/`. It goes by the `YYYYMMDD-HHMMSS` prefix of each run directory rather than file times, and prints what it would delete until it's confirmed. It refuses while `serve.sh` is running, since it writes into its newest run. The gateway's log is one file that's never rotated, so nothing removes its old lines either, and the same goes for the egress proxy's `logs/egress/egress.jsonl`.
+
+**Run directories:** the egress proxy's L7 (`egress-requirements.md`) asked for one log directory per run, as the server has. It moved here on 2026-11-15, to decide with this script for both the gateway and the proxy.
+
+### Logging cleanup
+
+From the egress proxy's L5 (`egress-requirements.md`), moved here from its phase 9 on 2026-11-15: each record as one console line, with request fields made safe to print, for watching a discovery run. Today the proxy prints the same JSON to stdout as to its file. Once its phase 9 adds headers and body samples, Docker's log of the `ltd-egress` container keeps a copy of them, outside `logs/egress/`, where pruning and the log modes (L6) don't reach. The gateway's container log has the same problem at `trace` ("Feature flag to turn prompt logging off").
+
+pino-pretty solves both: it prints one line per record and can leave fields out. The Fastify gateway's first version used it as a transport target, and it was removed when that gateway was adopted (`9e65629`).
+
+**To decide:** either trust both pino packages and use their features, or write our own logger, a step towards zero runtime dependencies (Security principle 11). The egress proxy also depends on TypeBox, for its config. Either way, a failed write to the log file must still stop the proxy (`egress-requirements.md`, F3).
 
 ### Validate `GATEWAY_LOG_FILE` path at startup
 

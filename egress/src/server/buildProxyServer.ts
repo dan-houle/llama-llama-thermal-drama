@@ -23,7 +23,7 @@ export function buildProxyServer(options: {
     // stands in for the tunnel's record.
     serveTunnel(req, socket, head, secureContext, logger).catch((err: unknown) => {
       socket.destroy();
-      logger.error({ err, connect: req.url }, 'tunnel handler failed');
+      logger.error({ connect: req.url, err }, 'tunnel handler failed');
     });
   });
 

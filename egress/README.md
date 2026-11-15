@@ -1,6 +1,6 @@
 # egress
 
-The agent's way to the web, rebuilt in phases from [`docs/egress-requirements.md`](../docs/egress-requirements.md) and now at phase 8. The proxy opens a tunnel only to an allowed host on port 443 whose addresses are all public, decrypts it with its own certificate, and sends each request in it to that host as a new HTTPS request, logging every tunnel and request. Inside a tunnel, a request gets a `403` if it names any other site, asks for an upgrade, is itself a CONNECT, or has a method and path its host's rules don't allow. Anything that fails closes the connection or stops the proxy, so nothing leaves unchecked or unrecorded. The sandbox reaches it as `ltd-egress:3948` and trusts its CA through a read-only mount ([`agent/README.md`](../agent/README.md), "The container").
+The agent's way to the web, rebuilt in phases from [`docs/egress-requirements.md`](../docs/egress-requirements.md) and now at phase 9. The proxy opens a tunnel only to an allowed host on port 443 whose addresses are all public, decrypts it with its own certificate, and sends each request in it to that host as a new HTTPS request, logging every tunnel and request. Inside a tunnel, a request gets a `403` if it names any other site, asks for an upgrade, is itself a CONNECT, or has a method and path its host's rules don't allow. Anything that fails closes the connection or stops the proxy, so nothing leaves unchecked or unrecorded. The sandbox reaches it as `ltd-egress:3948` and trusts its CA through a read-only mount ([`agent/README.md`](../agent/README.md), "The container").
 
 ```
 client ──CONNECT host:443──► ltd-egress:3948
@@ -60,17 +60,18 @@ The image holds `openssl`, the compiled JavaScript, `package.json` and the runti
 
 ## Logs
 
-Each line is JSON, to stdout and to `EGRESS_LOG_FILE`.
+Each line is JSON, to stdout and to `EGRESS_LOG_FILE`. pino writes `level` and `time` first and the message, `msg`, last. The fields between come in the order listed here, so the longest, `headers` and `body`, come at the end.
 
 A request in a tunnel gets one line once its response has ended, or once it has been refused:
 
 - `request completed` (info), or `request refused` or `request failed` (warn)
-- `host`: the CONNECT host, where an allowed request goes, and `address`: the host's address, which the tunnel checked and sends each request to
-- `sni`: the name in the client's TLS handshake, if it sent one, and `hostHeaders`: every `Host` header it sent
-- `method`, and `path`: the request line's target, with its query
+- `method`; `host`: the CONNECT host, where an allowed request goes; and `path`: the request line's target, with its query
 - `status`: the site's; `403` for a refusal; or `502` when the proxy couldn't reach the site or its certificate wasn't trusted. None if the client left first.
-- `responseBytes`: the response body, as the site sent it
-- `durationMs`; `reason` for a refusal; and `error` when something failed: `the client left`, or the error from the site or the connection to it
+- `reason` for a refusal, and `error` when something failed: `the client left`, or the error from the site or the connection to it
+- `durationMs`, and `responseBytes`: the response body, as the site sent it
+- `sni`: the name in the client's TLS handshake, if it sent one, and `address`: the host's address, which the tunnel checked and sends each request to
+- `headers`: every header the client sent, by lowercase name, each with every value sent. `authorization`, `proxy-authorization`, `cookie` and `x-api-key` show as `[Redacted]`, but a credential in a path, query or body is logged as sent.
+- `body`: for a request with a body, refused or not, its `size` and `sha256`, and its first 64 KiB as `text` when that's UTF-8 or as `base64` otherwise, with `truncated` saying whether the body was longer. None for a request without one.
 
 A request is refused unless its SNI and its one `Host` header are the CONNECT host, exactly, its request line is a plain path, and it has no `Upgrade` header. `Host` may add `:443`. Then one of the CONNECT host's rules must allow its method and path: `GET` and `HEAD` of any path on the registry, raw files and the API, and on `github.com` only the two requests of a `git clone` or `git fetch`. So `npm install`'s audit `POST` is refused, which npm doesn't report; the sandbox turns audits off. The reasons are `SNI doesn't match the tunnel`, `request line must be a plain path`, `needs exactly one Host header`, `Host doesn't match the tunnel`, `upgrades not allowed` and `method or path not allowed`. A CONNECT inside a tunnel is refused too, as `CONNECT not allowed in a tunnel`. Before answering, a refusal reads the request's body, up to 16 MiB, so the client gets the `403` instead of a reset connection.
 
@@ -79,19 +80,20 @@ A tunnel gets one line once it has closed:
 - `tunnel closed` (info), or `tunnel refused` or `tunnel failed` (warn)
 - `connect`: the CONNECT target, as the client sent it
 - `status`: the proxy's answer to the CONNECT: `200`, `400` for a target that isn't `host:port`, `403` for a host, port or address not allowed, or `502` when the host can't be resolved. None if the client left during the lookup.
-- `durationMs`; `reason` for a refusal, `host not allowed`, `port not allowed`, or `host resolves to <address>, which isn't public`; and `error` when something failed, such as a failed lookup, `the client left`, or a client that doesn't trust the CA
+- `reason` for a refusal: `host not allowed`, `port not allowed`, or `host resolves to <address>, which isn't public`; and `error` when something failed, such as a failed lookup, `the client left`, or a client that doesn't trust the CA
+- `durationMs`
 
 Once a CONNECT's host and port are allowed, the proxy looks up the host's IPv4 addresses, once per tunnel. If any address is private, loopback, link-local or otherwise not on the public internet, the tunnel is refused, since the proxy's network reaches the Mac. Otherwise every request in the tunnel goes to the first address, by the host's name, so the site's certificate is still checked against that name.
 
-Outside a tunnel, any request but a CONNECT, such as a plain-HTTP request sent through the proxy, gets a `403` saying `only HTTPS is allowed`, and a `request refused` line with only its method, URL and status.
+Outside a tunnel, any request but a CONNECT, such as a plain-HTTP request sent through the proxy, gets a `403` saying `only HTTPS is allowed`, and a `request refused` line with only its `method`, `url`, `status`, `reason` and `headers`.
 
 ## Failures
 
-- **Bytes Node's HTTP parser rejects** get its `400`, or `431` for headers over 16 KiB, outside a tunnel or in one. Nothing is logged for them yet (phase 9).
-- **A bug in the proxy's own handling** closes the connection and logs `tunnel handler failed` with the CONNECT target, or `request handler failed` with the request's `host`, `method` and `path`, at error level, in place of the usual line.
+- **Bytes Node's HTTP parser rejects** get its `400`, or `431` for headers over 16 KiB, outside a tunnel or in one. Nothing is logged for them (decided 2026-11-15, `docs/egress-requirements.md`, L4).
+- **A bug in the proxy's own handling** closes the connection and logs `tunnel handler failed` with the CONNECT target, or `request handler failed` with the request's `method`, `host` and `path`, at error level, in place of the usual line.
 - **A log file that can't be opened at start** stops the proxy before it listens, with `ltd-egress: cannot open EGRESS_LOG_FILE:` and the cause on stderr. So do the certificates failing and the port being taken, logged as `cannot make the certificates` and `cannot listen`.
 - **A record that can't be written later,** such as on a full disk, crashes the proxy with Node's error on stderr, so nothing goes out unrecorded. Restart it once the log can be written.
-- **A tunnel still open when the proxy stops** ends with it and leaves no line.
+- **A tunnel still open when the proxy stops or crashes** ends with it and leaves no line, though a request in flight may have sent part of its body (accepted 2026-11-15, `docs/egress-requirements.md`, open decision 5).
 
 ## Code
 
