@@ -270,6 +270,31 @@ test('refuses CDN fronting, an SNI that is not the CONNECT host', { timeout: 500
   assert.equal(line['reason'], "SNI doesn't match the tunnel");
 });
 
+test(
+  'refuses a request line naming another site, though Host is the CONNECT host, and logs it',
+  { timeout: 5000 },
+  async (t) => {
+    const { port, lines } = await startProxy(t);
+    const siteRequestsBefore = siteRequests.length;
+
+    // A site that reads the URL over Host would answer as discord.com.
+    const { head, body } = await requestThroughProxy(
+      port,
+      'GET https://discord.com/ HTTP/1.1\r\nHost: registry.npmjs.org\r\n\r\n',
+    );
+
+    assert.match(head, /^HTTP\/1\.1 403 /);
+    assert.equal(body, 'ltd-egress: request line must be a plain path\n');
+    assert.equal(siteRequests.length, siteRequestsBefore);
+    const line = await logLine(lines, 'request refused', t.signal);
+    assert.equal(line['host'], 'registry.npmjs.org');
+    assert.equal(line['path'], 'https://discord.com/');
+    assert.deepEqual(line['headers'], { host: ['registry.npmjs.org'] });
+    assert.equal(line['status'], 403);
+    assert.equal(line['reason'], 'request line must be a plain path');
+  },
+);
+
 test('refuses a request without a Host header, and logs it', { timeout: 5000 }, async (t) => {
   const { port, lines } = await startProxy(t);
   const siteRequestsBefore = siteRequests.length;
