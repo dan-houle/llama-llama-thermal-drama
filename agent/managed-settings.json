@@ -8,7 +8,7 @@
     "CLAUDE_CODE_USE_MANTLE": "",
 
     "HTTP_PROXY": "",
-    "HTTPS_PROXY": "",
+    "HTTPS_PROXY": "http://ltd-egress:3948",
     "ALL_PROXY": "",
     "NO_PROXY": "ltd-gateway",
     "CLAUDE_CODE_PROXY_URL": "",
@@ -20,6 +20,11 @@
     "OTEL_LOGS_EXPORTER": "",
     "OTEL_METRICS_EXPORTER": "",
     "OTEL_TRACES_EXPORTER": "",
+
+    "NODE_EXTRA_CA_CERTS": "/etc/ltd-egress/ca.pem",
+    "GIT_SSL_CAINFO": "/etc/ltd-egress/ca.pem",
+    "SSL_CERT_FILE": "/etc/ltd-egress/ca.pem",
+    "npm_config_audit": "false",
 
     "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
     "DISABLE_TELEMETRY": "1",
