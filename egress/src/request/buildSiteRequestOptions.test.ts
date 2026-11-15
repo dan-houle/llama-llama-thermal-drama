@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildSiteRequestOptions } from './buildSiteRequestOptions.ts';
 
-test("sends to the checked address by the host's name, without hop-by-hop headers", () => {
+test("sends to the checked address by the host's name, without hop-by-hop or credential headers", () => {
   assert.deepEqual(
     buildSiteRequestOptions({
       host: 'registry.npmjs.org',
@@ -12,6 +12,8 @@ test("sends to the checked address by the host's name, without hop-by-hop header
       headers: {
         host: 'discord.com',
         connection: 'keep-alive',
+        authorization: 'Bearer abc',
+        cookie: 'session=abc',
         accept: 'application/json',
       },
     }),

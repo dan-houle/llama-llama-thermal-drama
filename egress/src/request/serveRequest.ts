@@ -22,6 +22,7 @@ export async function serveRequest(
   host: string,
   address: string,
   sni: string | undefined,
+  siteIdleMs: number,
   logger: Logger,
 ): Promise<void> {
   const startedAt = performance.now();
@@ -83,11 +84,22 @@ export async function serveRequest(
     return;
   }
 
+  // Set when the connection to the site goes idle too long, before or partway through the response.
+  // Partway through, Node reports only that the response was aborted, so the record says why.
+  let siteIdle = false;
+  const siteIdleMessage = `the connection to the site was idle for ${siteIdleMs / 1000} s`;
+
   let siteResponse: IncomingMessage;
   try {
     const siteRequest = request({
       ...buildSiteRequestOptions({ host, address, method, path, headers: req.headers }),
       signal,
+      // On inactivity, so a long upload or download keeps the connection open.
+      timeout: siteIdleMs,
+    });
+    siteRequest.on('timeout', () => {
+      siteIdle = true;
+      siteRequest.destroy();
     });
     // An error before the response reaches once() below, and one after it ends the response,
     // which finished() reports. This only keeps a late error from crashing the process.
@@ -117,7 +129,7 @@ export async function serveRequest(
       responseBytes: 0,
       durationMs: millisecondsSince(startedAt),
       reason: undefined,
-      error: clientLeft ? 'the client left' : errorMessage(error),
+      error: clientLeft ? 'the client left' : siteIdle ? siteIdleMessage : errorMessage(error),
     });
     return;
   }
@@ -151,7 +163,7 @@ export async function serveRequest(
       responseBytes,
       durationMs: millisecondsSince(startedAt),
       reason: undefined,
-      error: clientLeft ? 'the client left' : errorMessage(error),
+      error: clientLeft ? 'the client left' : siteIdle ? siteIdleMessage : errorMessage(error),
     });
     return;
   }

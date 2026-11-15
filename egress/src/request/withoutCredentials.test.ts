@@ -1,0 +1,20 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { withoutCredentials } from './withoutCredentials.ts';
+
+test('drops credential headers and keeps the rest', () => {
+  assert.deepEqual(
+    withoutCredentials({
+      authorization: 'Bearer abc',
+      'proxy-authorization': 'Basic abc',
+      cookie: 'session=abc',
+      'x-api-key': 'abc',
+      accept: 'application/json',
+      'user-agent': 'npm/11',
+    }),
+    {
+      accept: 'application/json',
+      'user-agent': 'npm/11',
+    },
+  );
+});

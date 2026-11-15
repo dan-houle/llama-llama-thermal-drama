@@ -1,10 +1,11 @@
 import type { IncomingHttpHeaders } from 'node:http';
 import type { RequestOptions } from 'node:https';
+import { withoutCredentials } from './withoutCredentials.ts';
 import { withoutHopByHop } from './withoutHopByHop.ts';
 
 // A request from a tunnel always goes to the address the tunnel checked, on port 443, with the
 // CONNECT host as its TLS name and Host header, whatever names the client sent. The site's
-// certificate is checked against that name.
+// certificate is checked against that name. Credentials never go out.
 export function buildSiteRequestOptions(request: {
   host: string;
   address: string;
@@ -19,6 +20,6 @@ export function buildSiteRequestOptions(request: {
     servername: host,
     method,
     path,
-    headers: { ...withoutHopByHop(headers), host },
+    headers: { ...withoutCredentials(withoutHopByHop(headers)), host },
   };
 }

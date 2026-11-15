@@ -1,5 +1,5 @@
 import { createServer, type IncomingMessage } from 'node:http';
-import type { Duplex } from 'node:stream';
+import type { Socket } from 'node:net';
 import { TLSSocket, type SecureContext } from 'node:tls';
 import type { Logger } from 'pino';
 import { logTunnelOutcome } from '../log/logTunnelOutcome.ts';
@@ -12,14 +12,16 @@ import { millisecondsSince } from '../util/millisecondsSince.ts';
 import { endWithStatus } from './endWithStatus.ts';
 import { lookupAddresses } from './lookupAddresses.ts';
 import { parseConnectTarget } from './parseConnectTarget.ts';
+import type { Timeouts } from './types/Timeouts.ts';
 
 // Answers a CONNECT once its host and the host's addresses pass, then decrypts the tunnel with the
 // proxy's own certificate and serves each request in it. Logs the tunnel once it has closed.
 export async function serveTunnel(
   req: IncomingMessage,
-  clientSocket: Duplex,
+  clientSocket: Socket,
   head: Buffer,
   secureContext: SecureContext,
+  timeouts: Timeouts,
   logger: Logger,
 ): Promise<void> {
   const startedAt = performance.now();
@@ -135,6 +137,22 @@ export async function serveTunnel(
     tlsSocket.once('close', resolve);
   });
 
+  // A TLS socket made by hand has no handshake limit of its own. Node marks the end of a server's
+  // handshake with 'secure'.
+  const handshakeTimer = setTimeout(() => {
+    tlsSocket.destroy(new Error(`TLS handshake took over ${timeouts.handshakeMs / 1000} s`));
+  }, timeouts.handshakeMs);
+  tlsSocket.once('secure', () => {
+    clearTimeout(handshakeTimer);
+  });
+
+  // Traffic through the TLS socket counts as activity on the client's socket too, so this closes
+  // only a tunnel with nothing moving either way.
+  clientSocket.setTimeout(timeouts.tunnelIdleMs);
+  clientSocket.on('timeout', () => {
+    tlsSocket.destroy(new Error(`tunnel idle for ${timeouts.tunnelIdleMs / 1000} s`));
+  });
+
   // Node's HTTP parser, for the decrypted bytes: a server that never listens reads requests from a
   // socket handed to it. One per tunnel, so each request knows its tunnel's host from here. Host
   // isn't required, so a request without one still gets the refusal and its log line.
@@ -143,7 +161,15 @@ export async function serveTunnel(
     const sni = typeof tlsSocket.servername === 'string' ? tlsSocket.servername : undefined;
     // serveRequest handles the request's own failures, so this only catches a bug in it. The line
     // stands in for the request's record.
-    serveRequest(tunnelReq, tunnelRes, target.host, address, sni, logger).catch((err: unknown) => {
+    serveRequest(
+      tunnelReq,
+      tunnelRes,
+      target.host,
+      address,
+      sni,
+      timeouts.siteIdleMs,
+      logger,
+    ).catch((err: unknown) => {
       tunnelRes.destroy();
       logger.error(
         { method: tunnelReq.method, host: target.host, path: tunnelReq.url, err },
@@ -161,6 +187,8 @@ export async function serveTunnel(
   tunnelServer.emit('connection', tlsSocket);
 
   await closed;
+  // In case the tunnel closed before its handshake ended.
+  clearTimeout(handshakeTimer);
 
   logTunnelOutcome(logger, {
     result: tunnelError === undefined ? 'closed' : 'failed',
