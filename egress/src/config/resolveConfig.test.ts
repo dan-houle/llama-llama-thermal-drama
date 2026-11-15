@@ -12,6 +12,10 @@ test('reads each variable', () => {
     resolveConfig({
       EGRESS_HOST: '0.0.0.0',
       EGRESS_PORT: '65535',
+      EGRESS_MAX_CONNECTIONS: '4096',
+      EGRESS_HANDSHAKE_SECONDS: '1',
+      EGRESS_TUNNEL_IDLE_SECONDS: '3600',
+      EGRESS_SITE_IDLE_SECONDS: '30',
       EGRESS_LOG_LEVEL: 'debug',
       EGRESS_LOG_FILE: '/var/log/egress.jsonl',
       EGRESS_CA_CERT: '/certs/ca.pem',
@@ -19,6 +23,10 @@ test('reads each variable', () => {
     {
       EGRESS_HOST: '0.0.0.0',
       EGRESS_PORT: 65535,
+      EGRESS_MAX_CONNECTIONS: 4096,
+      EGRESS_HANDSHAKE_SECONDS: 1,
+      EGRESS_TUNNEL_IDLE_SECONDS: 3600,
+      EGRESS_SITE_IDLE_SECONDS: 30,
       EGRESS_LOG_LEVEL: 'debug',
       EGRESS_LOG_FILE: '/var/log/egress.jsonl',
       EGRESS_CA_CERT: '/certs/ca.pem',
@@ -43,6 +51,26 @@ test("refuses invalid values, including ports TypeBox's own conversion would acc
       () => resolveConfig({ EGRESS_PORT: port }),
       /^Error: EGRESS_PORT must /,
       JSON.stringify(port),
+    );
+  }
+  for (const name of [
+    'EGRESS_HANDSHAKE_SECONDS',
+    'EGRESS_TUNNEL_IDLE_SECONDS',
+    'EGRESS_SITE_IDLE_SECONDS',
+  ]) {
+    for (const seconds of ['', '0', '3601', '1.5', '1e3', '-1']) {
+      assert.throws(
+        () => resolveConfig({ [name]: seconds }),
+        new RegExp(`^Error: ${name} must `),
+        `${name}=${JSON.stringify(seconds)}`,
+      );
+    }
+  }
+  for (const count of ['', '0', '4097', '1.5', '-1']) {
+    assert.throws(
+      () => resolveConfig({ EGRESS_MAX_CONNECTIONS: count }),
+      /^Error: EGRESS_MAX_CONNECTIONS must /,
+      JSON.stringify(count),
     );
   }
   for (const name of ['EGRESS_HOST', 'EGRESS_LOG_FILE', 'EGRESS_CA_CERT']) {

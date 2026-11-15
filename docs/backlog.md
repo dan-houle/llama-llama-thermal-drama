@@ -4,7 +4,7 @@
 
 Ranked 2026-11-05 against `principles.md`. Details are in the items below, or in `egress-requirements.md` for the egress proxy.
 
-1. **Egress allowlist.** Without it the agent can't install packages, so it can't do real work, and it's how web traffic gets logged. Since phase 8 (2026-11-14) the agent installs through it; phases 9 to 12 of `egress-requirements.md` remain (re-planned 2026-11-15), then "Egress tripwire", before sessions run unattended.
+1. **Egress allowlist.** Without it the agent can't install packages, so it can't do real work, and it's how web traffic gets logged. Since phase 8 (2026-11-14) the agent installs through it; phases 11 and 12 of `egress-requirements.md` remain (re-planned 2026-11-15), then "Egress tripwire", before sessions run unattended.
 2. **48 GB server sizing** ("Server sizing"). A stated principle, and it needs no monitor data. Test it on a real 48 GB Mac.
 3. **Make gitignored writes visible** ("The agent can write files git doesn't show"). This blocks "Make bypass the default". Its `node_modules` volume needed installs in the container, which work since egress phase 8.
 4. **Log controls** ("Feature flag to turn prompt logging off", "Script to prune old logs", "Logging cleanup"). Opting out is a must in the principles, and following the allowlist lets the switch cover the egress proxy's logs.
@@ -113,6 +113,12 @@ A host not on the allowlist, and a `GET` or `HEAD` of a path the rules don't lis
 - How you learn it tripped, and how the agent tells it from a site's own error (U6).
 - How it's reset: a restart, or something lighter.
 - Whether it applies under `pnpm start` and in discovery runs, or only when sessions run unattended.
+
+### One request at a time per tunnel
+
+Found in egress phase 10 (2026-11-15). Node's HTTP server serves requests sent back to back in one connection, without waiting for answers, at once: 50 in one tunnel started 50 requests to the site. So `EGRESS_MAX_CONNECTIONS` bounds open tunnels, not requests in flight or connections to sites. Each request is still checked and recorded, so nothing leaves unchecked. A client doing this on purpose could run the proxy out of memory, which ends requests in flight with no record (`egress-requirements.md`, open decision 5), or get the Mac's address rate-limited by npm or GitHub. npm, git, curl, Node and Python never send requests this way, so it takes code written for it. Left as it is for now (decided 2026-11-15).
+
+**Possible fix:** refuse a request that arrives while another in its tunnel is still in flight, as a new reason in `requestRefusal`, so the cap bounds requests in flight too.
 
 ### Explore a named Docker volume per project for the config dir
 

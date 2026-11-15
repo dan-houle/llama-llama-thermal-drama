@@ -14,6 +14,7 @@ import { issueCertificates } from '../certs/issueCertificates.ts';
 import { addressRefusal } from '../policy/addressRefusal.ts';
 import { connectRefusal } from '../policy/connectRefusal.ts';
 import { requestRefusal } from '../policy/requestRefusal.ts';
+import type { Timeouts } from '../tunnel/types/Timeouts.ts';
 
 // The proxy's certificates and the site's, each from its own CA. The proxy checks the site's names,
 // so the site's certificate names every host a test sends a request to.
@@ -211,6 +212,24 @@ test(
   },
 );
 
+test('sends no credential headers to the site', { timeout: 5000 }, async (t) => {
+  const { port } = await startProxy(t);
+
+  const { body } = await requestThroughProxy(
+    port,
+    'GET / HTTP/1.1\r\nHost: registry.npmjs.org\r\nConnection: close\r\n' +
+      'Authorization: Bearer abc\r\nProxy-Authorization: Basic abc\r\nCookie: session=abc\r\n' +
+      'X-Api-Key: abc\r\nX-Kept: 1\r\n\r\n',
+  );
+
+  const echo = JSON.parse(body) as Record<string, unknown>;
+  const headers = echo['headers'] as Record<string, unknown>;
+  for (const name of ['authorization', 'proxy-authorization', 'cookie', 'x-api-key']) {
+    assert.equal(headers[name], undefined, name);
+  }
+  assert.equal(headers['x-kept'], '1');
+});
+
 test(
   'refuses a Host that is not the CONNECT host once its body has arrived, reaches no site, and logs the names',
   { timeout: 5000 },
@@ -269,6 +288,31 @@ test('refuses CDN fronting, an SNI that is not the CONNECT host', { timeout: 500
   assert.deepEqual(line['headers'], { host: ['discord.com'] });
   assert.equal(line['reason'], "SNI doesn't match the tunnel");
 });
+
+test(
+  'refuses a request line naming another site, though Host is the CONNECT host, and logs it',
+  { timeout: 5000 },
+  async (t) => {
+    const { port, lines } = await startProxy(t);
+    const siteRequestsBefore = siteRequests.length;
+
+    // A site that reads the URL over Host would answer as discord.com.
+    const { head, body } = await requestThroughProxy(
+      port,
+      'GET https://discord.com/ HTTP/1.1\r\nHost: registry.npmjs.org\r\n\r\n',
+    );
+
+    assert.match(head, /^HTTP\/1\.1 403 /);
+    assert.equal(body, 'ltd-egress: request line must be a plain path\n');
+    assert.equal(siteRequests.length, siteRequestsBefore);
+    const line = await logLine(lines, 'request refused', t.signal);
+    assert.equal(line['host'], 'registry.npmjs.org');
+    assert.equal(line['path'], 'https://discord.com/');
+    assert.deepEqual(line['headers'], { host: ['registry.npmjs.org'] });
+    assert.equal(line['status'], 403);
+    assert.equal(line['reason'], 'request line must be a plain path');
+  },
+);
 
 test('refuses a request without a Host header, and logs it', { timeout: 5000 }, async (t) => {
   const { port, lines } = await startProxy(t);
@@ -462,6 +506,121 @@ test(
     tunnel.destroy();
   },
 );
+
+test(
+  'answers 502 when the site sends nothing for too long, and logs why',
+  { timeout: 5000 },
+  async (t) => {
+    const { port, lines } = await startProxy(t, { timeouts: { siteIdleMs: 100 } });
+
+    const { head, body } = await requestThroughProxy(
+      port,
+      'GET /never-answers HTTP/1.1\r\nHost: registry.npmjs.org\r\n\r\n',
+    );
+
+    assert.match(head, /^HTTP\/1\.1 502 /);
+    assert.equal(body, 'ltd-egress: could not reach the site\n');
+    const line = await logLine(lines, 'request failed', t.signal);
+    assert.equal(line['status'], 502);
+    assert.equal(line['error'], 'the connection to the site was idle for 0.1 s');
+  },
+);
+
+test(
+  'cuts off a response the site stops sending for too long, and logs why',
+  { timeout: 5000 },
+  async (t) => {
+    const { port, lines } = await startProxy(t, { timeouts: { siteIdleMs: 100 } });
+    const tunnel = await openTunnel(port);
+
+    tunnel.write('GET /never-finishes HTTP/1.1\r\nHost: registry.npmjs.org\r\n\r\n');
+    await untilClosed(tunnel);
+
+    const line = await logLine(lines, 'request failed', t.signal);
+    assert.equal(line['status'], 200);
+    assert.equal(line['responseBytes'], 'first chunk'.length);
+    assert.equal(line['error'], 'the connection to the site was idle for 0.1 s');
+  },
+);
+
+test(
+  'closes a tunnel whose TLS handshake takes too long, and logs why',
+  { timeout: 5000 },
+  async (t) => {
+    const { port, lines } = await startProxy(t, { timeouts: { handshakeMs: 100 } });
+    const client = connect(port, '127.0.0.1');
+    client.write(connectTo(allowedTarget));
+    assert.match(await readHead(client), /^HTTP\/1\.1 200 /);
+
+    // No handshake follows.
+    await untilClosed(client);
+
+    const line = await logLine(lines, 'tunnel failed', t.signal);
+    assert.equal(line['connect'], allowedTarget);
+    assert.equal(line['status'], 200);
+    assert.equal(line['error'], 'TLS handshake took over 0.1 s');
+  },
+);
+
+test('closes a tunnel idle for too long, and logs why', { timeout: 5000 }, async (t) => {
+  const { port, lines } = await startProxy(t, { timeouts: { tunnelIdleMs: 100 } });
+  const tunnel = await openTunnel(port);
+
+  // No request follows.
+  await untilClosed(tunnel);
+
+  const line = await logLine(lines, 'tunnel failed', t.signal);
+  assert.equal(line['connect'], allowedTarget);
+  assert.equal(line['status'], 200);
+  assert.equal(line['error'], 'tunnel idle for 0.1 s');
+});
+
+test(
+  'keeps a slow request open past every limit while its body keeps arriving',
+  { timeout: 5000 },
+  async (t) => {
+    const { port, lines } = await startProxy(t, {
+      timeouts: { handshakeMs: 300, tunnelIdleMs: 300, siteIdleMs: 300 },
+    });
+    const size = 20;
+    const tunnel = await openTunnel(port, 'github.com');
+
+    // One byte every 50 ms, for a second in all.
+    tunnel.write(
+      'POST /octocat/Hello-World.git/git-upload-pack HTTP/1.1\r\nHost: github.com\r\n' +
+        `Connection: close\r\nContent-Length: ${size}\r\n\r\n`,
+    );
+    for (let i = 0; i < size; i++) {
+      await delay(50, undefined, { signal: t.signal });
+      tunnel.write('x');
+    }
+    let received = '';
+    for await (const chunk of tunnel) {
+      received += String(chunk);
+    }
+
+    assert.match(received, /^HTTP\/1\.1 200 /);
+    const line = await logLine(lines, 'request completed', t.signal);
+    assert.equal((line['body'] as Record<string, unknown>)['size'], size);
+    const tunnelLine = await logLine(lines, 'tunnel closed', t.signal);
+    assert.equal(tunnelLine['error'], undefined);
+  },
+);
+
+test('drops a connection past the cap, and logs it', { timeout: 5000 }, async (t) => {
+  const { port, lines } = await startProxy(t, { maxConnections: 1 });
+  const tunnel = await openTunnel(port);
+
+  await untilClosed(connect(port, '127.0.0.1'));
+
+  const line = await logLine(lines, 'connection dropped', t.signal);
+  assert.equal(line['level'], 40);
+  assert.equal(line['maxConnections'], 1);
+  // Once the open tunnel closes, a new one is served.
+  tunnel.end();
+  await logLine(lines, 'tunnel closed', t.signal);
+  await assertStillServing(port);
+});
 
 test('answers 400 to a CONNECT target without a valid port', { timeout: 5000 }, async (t) => {
   const { port, lines } = await startProxy(t);
@@ -730,9 +889,11 @@ test(
   },
 );
 
-// A proxy with its own log, so each test sees only its own lines.
+// A proxy with its own log, so each test sees only its own lines. Its limits are the defaults
+// unless a test sets its own.
 async function startProxy(
   t: TestContext,
+  limits: { maxConnections?: number; timeouts?: Partial<Timeouts> } = {},
 ): Promise<{ port: number; lines: Record<string, unknown>[] }> {
   const lines: Record<string, unknown>[] = [];
   const logger = pino(
@@ -743,6 +904,13 @@ async function startProxy(
     logger,
     leafCert: proxyCertificates.leafCert,
     leafKey: proxyCertificates.leafKey,
+    maxConnections: limits.maxConnections ?? 256,
+    timeouts: {
+      handshakeMs: 10_000,
+      tunnelIdleMs: 600_000,
+      siteIdleMs: 120_000,
+      ...limits.timeouts,
+    },
   });
   proxy.listen(0, '127.0.0.1');
   await once(proxy, 'listening');
@@ -832,6 +1000,15 @@ async function requestThroughProxy(
   }
   const headEnd = received.indexOf('\r\n\r\n');
   return { head: received.slice(0, headEnd), body: received.slice(headEnd + 4) };
+}
+
+// Waits for the proxy to close the connection, which can reach the client as a reset. events.once
+// would reject on the reset's 'error'. A socket closes only once what it received has been read,
+// so this discards it.
+async function untilClosed(socket: Socket): Promise<void> {
+  socket.on('error', () => {});
+  socket.resume();
+  await new Promise((resolve) => socket.once('close', resolve));
 }
 
 // Reads the proxy's answer to a CONNECT, which ends the plain part of the conversation.

@@ -4,6 +4,7 @@ import {
   type LoggerOptions,
   type TransportTargetOptions,
 } from 'pino';
+import { credentialHeaders } from '../policy/credentialHeaders.ts';
 
 export function buildLoggerOptions(options: { logLevel: Level; logFile: string }): LoggerOptions {
   const { logLevel: level, logFile } = options;
@@ -27,12 +28,7 @@ export function buildLoggerOptions(options: { logLevel: Level; logFile: string }
     base: null,
     // Credential headers in a request's record or a plain-HTTP refusal's line. A credential under
     // another name, or in a path, query or body, is logged as sent (egress-requirements.md, L2).
-    redact: [
-      'headers.authorization',
-      'headers["proxy-authorization"]',
-      'headers.cookie',
-      'headers["x-api-key"]',
-    ],
+    redact: credentialHeaders.map((name) => `headers["${name}"]`),
     transport: {
       targets: [consoleTarget, fileTarget],
     },

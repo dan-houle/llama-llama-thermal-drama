@@ -1,6 +1,6 @@
 # egress
 
-The agent's way to the web, rebuilt in phases from [`docs/egress-requirements.md`](../docs/egress-requirements.md) and now at phase 9. The proxy opens a tunnel only to an allowed host on port 443 whose addresses are all public, decrypts it with its own certificate, and sends each request in it to that host as a new HTTPS request, logging every tunnel and request. Inside a tunnel, a request gets a `403` if it names any other site, asks for an upgrade, is itself a CONNECT, or has a method and path its host's rules don't allow. Anything that fails closes the connection or stops the proxy, so nothing leaves unchecked or unrecorded. The sandbox reaches it as `ltd-egress:3948` and trusts its CA through a read-only mount ([`agent/README.md`](../agent/README.md), "The container").
+The agent's way to the web, rebuilt in phases from [`docs/egress-requirements.md`](../docs/egress-requirements.md) and now at phase 10. The proxy opens a tunnel only to an allowed host on port 443 whose addresses are all public, decrypts it with its own certificate, and sends each request in it to that host as a new HTTPS request without its credential headers, logging every tunnel and request. Inside a tunnel, a request gets a `403` if it names any other site, asks for an upgrade, is itself a CONNECT, or has a method and path its host's rules don't allow. Anything that fails closes the connection or stops the proxy, so nothing leaves unchecked or unrecorded. The sandbox reaches it as `ltd-egress:3948` and trusts its CA through a read-only mount ([`agent/README.md`](../agent/README.md), "The container").
 
 ```
 client ──CONNECT host:443──► ltd-egress:3948
@@ -54,7 +54,7 @@ The allowed hosts, each with its rules, are in [`src/policy/allowlist.ts`](src/p
 
 `docker compose up`, from the repo root, runs it beside the gateway, also on `127.0.0.1:3948`. Its two networks are its own: `ltd-agent-egress`, shared with the agent alone, and `ltd-egress-bridge`, for its way out and its published port. It reads `egress/.env` too, but `compose.yaml` sets the host, port, log file and CA certificate, which win over the file, and the shell doesn't count. A mount puts the CA certificate in `egress/certs/`, so the commands above work against the container too, and the agent mounts that folder read-only.
 
-To run `pnpm start` alongside the container, move it off the container's port: `EGRESS_PORT=3947 pnpm --filter ltd-egress start`. Both write `egress/certs/ca.pem`, and curl and the sandbox trust whichever started last; `docker compose restart egress` makes it the container's again.
+To run `pnpm start` alongside the container, move it off the container's port and give it a log file of its own: `EGRESS_PORT=3947 EGRESS_LOG_FILE=../logs/egress/egress-dev.jsonl pnpm --filter ltd-egress start`. By default both append to `logs/egress/egress.jsonl`, and writes from both sides of Docker Desktop's file sharing can cut each other's lines. Both also write `egress/certs/ca.pem`, and curl and the sandbox trust whichever started last; `docker compose restart egress` makes it the container's again.
 
 The image holds `openssl`, the compiled JavaScript, `package.json` and the runtime dependencies, built in a stage that installs everything from `pnpm-lock.yaml`. `Dockerfile.dockerignore` sends the build only what it copies, so the tests and `egress/.env` stay out.
 
@@ -67,10 +67,10 @@ A request in a tunnel gets one line once its response has ended, or once it has 
 - `request completed` (info), or `request refused` or `request failed` (warn)
 - `method`; `host`: the CONNECT host, where an allowed request goes; and `path`: the request line's target, with its query
 - `status`: the site's; `403` for a refusal; or `502` when the proxy couldn't reach the site or its certificate wasn't trusted. None if the client left first.
-- `reason` for a refusal, and `error` when something failed: `the client left`, or the error from the site or the connection to it
+- `reason` for a refusal, and `error` when something failed: `the client left`, `the connection to the site was idle for 120 s` ("Limits"), or the error from the site or the connection to it
 - `durationMs`, and `responseBytes`: the response body, as the site sent it
 - `sni`: the name in the client's TLS handshake, if it sent one, and `address`: the host's address, which the tunnel checked and sends each request to
-- `headers`: every header the client sent, by lowercase name, each with every value sent. `authorization`, `proxy-authorization`, `cookie` and `x-api-key` show as `[Redacted]`, but a credential in a path, query or body is logged as sent.
+- `headers`: every header the client sent, by lowercase name, each with every value sent. `authorization`, `proxy-authorization`, `cookie` and `x-api-key` show as `[Redacted]` and never reach the site, but a credential in a path, query or body is logged and sent as it came.
 - `body`: for a request with a body, refused or not, its `size` and `sha256`, and its first 64 KiB as `text` when that's UTF-8 or as `base64` otherwise, with `truncated` saying whether the body was longer. None for a request without one.
 
 A request is refused unless its SNI and its one `Host` header are the CONNECT host, exactly, its request line is a plain path, and it has no `Upgrade` header. `Host` may add `:443`. Then one of the CONNECT host's rules must allow its method and path: `GET` and `HEAD` of any path on the registry, raw files and the API, and on `github.com` only the two requests of a `git clone` or `git fetch`. So `npm install`'s audit `POST` is refused, which npm doesn't report; the sandbox turns audits off. The reasons are `SNI doesn't match the tunnel`, `request line must be a plain path`, `needs exactly one Host header`, `Host doesn't match the tunnel`, `upgrades not allowed` and `method or path not allowed`. A CONNECT inside a tunnel is refused too, as `CONNECT not allowed in a tunnel`. Before answering, a refusal reads the request's body, up to 16 MiB, so the client gets the `403` instead of a reset connection.
@@ -80,12 +80,23 @@ A tunnel gets one line once it has closed:
 - `tunnel closed` (info), or `tunnel refused` or `tunnel failed` (warn)
 - `connect`: the CONNECT target, as the client sent it
 - `status`: the proxy's answer to the CONNECT: `200`, `400` for a target that isn't `host:port`, `403` for a host, port or address not allowed, or `502` when the host can't be resolved. None if the client left during the lookup.
-- `reason` for a refusal: `host not allowed`, `port not allowed`, or `host resolves to <address>, which isn't public`; and `error` when something failed, such as a failed lookup, `the client left`, or a client that doesn't trust the CA
+- `reason` for a refusal: `host not allowed`, `port not allowed`, or `host resolves to <address>, which isn't public`; and `error` when something failed, such as a failed lookup, `the client left`, a client that doesn't trust the CA, or one of the limits below
 - `durationMs`
 
 Once a CONNECT's host and port are allowed, the proxy looks up the host's IPv4 addresses, once per tunnel. If any address is private, loopback, link-local or otherwise not on the public internet, the tunnel is refused, since the proxy's network reaches the Mac. Otherwise every request in the tunnel goes to the first address, by the host's name, so the site's certificate is still checked against that name.
 
 Outside a tunnel, any request but a CONNECT, such as a plain-HTTP request sent through the proxy, gets a `403` saying `only HTTPS is allowed`, and a `request refused` line with only its `method`, `url`, `status`, `reason` and `headers`.
+
+## Limits
+
+Each is a setting in [`.env.example`](.env.example), shown here at its default:
+
+- **256 open connections** (`EGRESS_MAX_CONNECTIONS`). Node resets each connection past the cap as it arrives, and the proxy logs `connection dropped` (warn) with `maxConnections`. A tunnel counts until it closes. Requests sent back to back in one tunnel, without waiting for answers, all go to the site at once, so the cap doesn't bound requests in flight ([`docs/backlog.md`](../docs/backlog.md), "One request at a time per tunnel").
+- **10 seconds for the TLS handshake** (`EGRESS_HANDSHAKE_SECONDS`), from the CONNECT's `200`. The tunnel fails with `TLS handshake took over 10 s`.
+- **10 minutes with nothing moving in a tunnel** (`EGRESS_TUNNEL_IDLE_SECONDS`). The tunnel fails with `tunnel idle for 600 s`. Between requests, Node's keep-alive limit closes a tunnel sooner, about 6 seconds after its last response, as `tunnel closed`.
+- **2 minutes with nothing moving on a request's connection to its site** (`EGRESS_SITE_IDLE_SECONDS`). Before the response the client gets a `502`, and partway through its response is cut off. Either way the request fails with `the connection to the site was idle for 120 s`. Keep this below the tunnel's limit, so a stalled request is ended by this one and its line says why.
+
+The idle limits count bytes either way, so a download, upload or clone that keeps moving is never cut off. Outside a tunnel, Node answers `408`, with no line, to a connection that hasn't sent a whole request head within 60 seconds.
 
 ## Failures
 
@@ -97,17 +108,17 @@ Outside a tunnel, any request but a CONNECT, such as a plain-HTTP request sent t
 
 ## Code
 
-| Path           | What's in it                                                                                                                                                |
-| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/main.ts`  | Startup: config, logger, certificates, listener                                                                                                             |
-| `src/config/`  | Defaults, and `resolveConfig` to read the variables over them                                                                                               |
-| `src/certs/`   | `issueCertificates`, the CA and leaf made at each start                                                                                                     |
-| `src/server/`  | `buildProxyServer`, the listener; `refusePlainRequest`; `sendText`                                                                                          |
-| `src/tunnel/`  | `serveTunnel`, one CONNECT from start to its log line; `parseConnectTarget`; `lookupAddresses`; `endWithStatus`                                             |
-| `src/request/` | `serveRequest`, one request in a tunnel from start to its log line; `refuseRequest` and `refuseConnectInTunnel`; the options and headers of the new request |
-| `src/policy/`  | The allowlist and its rules; `connectRefusal` and `addressRefusal`, the checks of each CONNECT; and `requestRefusal`, the check of each request in a tunnel |
-| `src/log/`     | The logger's options, and the tunnel's and request's log lines                                                                                              |
-| `src/util/`    | Small helpers for errors, timing and a client that leaves                                                                                                   |
+| Path           | What's in it                                                                                                                                                                        |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/main.ts`  | Startup: config, logger, certificates, listener                                                                                                                                     |
+| `src/config/`  | Defaults, and `resolveConfig` to read the variables over them                                                                                                                       |
+| `src/certs/`   | `issueCertificates`, the CA and leaf made at each start                                                                                                                             |
+| `src/server/`  | `buildProxyServer`, the listener; `refusePlainRequest`; `sendText`                                                                                                                  |
+| `src/tunnel/`  | `serveTunnel`, one CONNECT from start to its log line; `parseConnectTarget`; `lookupAddresses`; `endWithStatus`                                                                     |
+| `src/request/` | `serveRequest`, one request in a tunnel from start to its log line; `refuseRequest` and `refuseConnectInTunnel`; the options and headers of the new request                         |
+| `src/policy/`  | The allowlist and its rules; the credential headers; `connectRefusal` and `addressRefusal`, the checks of each CONNECT; and `requestRefusal`, the check of each request in a tunnel |
+| `src/log/`     | The logger's options, and the tunnel's and request's log lines                                                                                                                      |
+| `src/util/`    | Small helpers for errors, timing and a client that leaves                                                                                                                           |
 
 Messages follow one rule (decided 2026-11-14):
 

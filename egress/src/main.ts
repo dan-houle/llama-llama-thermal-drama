@@ -44,6 +44,12 @@ const server = buildProxyServer({
   logger,
   leafCert: certificates.leafCert,
   leafKey: certificates.leafKey,
+  maxConnections: config.EGRESS_MAX_CONNECTIONS,
+  timeouts: {
+    handshakeMs: config.EGRESS_HANDSHAKE_SECONDS * 1000,
+    tunnelIdleMs: config.EGRESS_TUNNEL_IDLE_SECONDS * 1000,
+    siteIdleMs: config.EGRESS_SITE_IDLE_SECONDS * 1000,
+  },
 });
 
 process.once('SIGINT', stop);
