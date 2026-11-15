@@ -106,6 +106,32 @@ Since the Fastify gateway, `llama-server`'s key lives in `gateway/.env`, which i
 
 **Next step:** switch the `env_file` path in `compose.yaml`, update Setup and `gateway/.env.example`, and check `docker compose config` shows no key in the repo before a launch.
 
+### Split the Docker networks and guard the ways out
+
+The gateway and, from egress phase 8, the egress proxy each sit on `ltd-bridge`, which gives them every route Docker Desktop has: the internet, the Mac through `host.docker.internal`, the LAN, and each other. They'll also share `ltd-internal` with the agent. The gateway needs only `llama-server`, yet today a compromised gateway is a way to the internet that skips the egress proxy. A compromised proxy would be a way onto the Mac, since its own address check (D6, `egress-requirements.md` phase 6) holds only while its code does. Docker Desktop's network options can't say "the internet but not the Mac" or "the Mac but not the internet": a bridge reaches everything, `enable_ip_masquerade=false` is ignored, and `internal: true` reaches nothing, not even the Mac (probed 2026-11-11). This is one form of the "second, independent enforcement layer" that `egress-control.md` leaves for later. It checks addresses and ports, not names.
+
+**Proposed:**
+
+- **Four networks** in place of `ltd-internal` and `ltd-bridge` (decided 2026-11-14): an internal network between the agent and the gateway, another between the agent and the proxy, and a bridge each for the gateway's and the proxy's ways out, so the two never share a network. The split alone keeps neither off the other, since any bridge reaches the Mac's loopback through `host.docker.internal`, the other's published port included.
+- **A guard per service.** A small container owns the network namespace: the service's networks, published port and DNS alias move to it. It sets iptables rules with `NET_ADMIN`, then sleeps to keep the namespace alive. The service joins it with `network_mode: service:<guard>` and `depends_on: { condition: service_healthy, restart: true }`, and keeps no capabilities, so even a compromised service can't change the rules. The image is Alpine plus iptables, with a script per service. Rules refuse with `--reject-with icmp-admin-prohibited`, so a refused connection shows as "Host is unreachable", distinct from a closed port.
+- **The gateway's rules:** loopback except Docker's DNS at `127.0.0.11`, replies (`ESTABLISHED,RELATED`), and new TCP to `host.docker.internal`'s IPv4 address on `llama-server`'s port. Everything else is refused, the internet and DNS included. `extra_hosts: host.docker.internal:host-gateway` on the guard puts the name in `/etc/hosts`, which the gateway shares, so it still resolves.
+- **The proxy's rules:** loopback, replies, and new TCP on port 443 to anything outside the ranges in `egress/src/policy/addressRefusal.ts`. Everything else is refused, and all of IPv6.
+
+**Probed 2026-11-14** on Docker Desktop 29.9.3 (kernel 7.0.14-linuxkit), with stand-in listeners rather than the real images:
+
+- The guard needs only `NET_ADMIN`. It ran with the rest of `compose.base.yaml`'s hardening, plus a tmpfs on `/run`.
+- Under the proxy's rules, `host.docker.internal`, the Mac's LAN address, the LAN router, another container and port 80 were refused, and the rule counters confirmed each match. Public HTTPS worked.
+- Docker's DNS needs no exception: it forwards from outside the namespace (`ExtServers: [host(192.168.65.7)]` in `resolv.conf`). For the gateway, that makes DNS a channel out unless it's refused. Refusing it worked, with `host.docker.internal` from `/etc/hosts`. That entry includes an IPv6 address, so the guard has to ask for the IPv4 one (`getent ahostsv4`).
+- The joined container, root with no capabilities, couldn't list or change the rules, links or routes.
+- The agent reached each guard's alias over its internal network, the published port reached the joined service, and replies got out.
+- A guard restarted by `docker compose restart` brings its service back into the new namespace, with the rules. A guard restarted or stopped outside compose leaves the service running in a dead namespace with no network, which fails closed. `docker compose up -d` doesn't notice, and `docker compose restart <service>` recovers.
+
+**What it doesn't cover:** a compromised proxy can still reach any public host on port 443, since the rules don't know names, so the allowlist stays in the proxy. `pnpm start` on the Mac gets no guard, so the proxy keeps its own address check.
+
+**Costs:** two more containers, and one more image to keep current (Security principle 11). Compose reads less directly, since a service's networks and ports sit on its guard. After a restart outside compose, recovery is by hand.
+
+**Next step:** the gateway's half first, since it closes a route that exists today, whatever happens with the egress plan. Then the proxy's half, before or with egress phase 8. Update `compose.yaml` and its comments, the diagram in `README.md`, the checks in `agent/README.md`, and Verify in `egress-control.md`. Add Verify checks that the gateway can't reach the internet or resolve an outside name, and that the proxy can't reach `host.docker.internal`.
+
 ### Tests and CI for the boundary
 
 The gateway's unit tests check that a refused request isn't forwarded or read, that a body over the limit gets `413`, and that the key goes to `llama-server` but never into the log. Nothing checked in covers the compose network, and there's no CI, so `pnpm check` and `pnpm test` only run by hand. Next step: CI for those commands. The network checks need Docker, so they stay in Verify for now.

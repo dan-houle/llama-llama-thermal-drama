@@ -1,6 +1,7 @@
 export type RequestOutcome = {
   result: 'completed' | 'refused' | 'failed';
   host: string; // the CONNECT host, where an allowed request is sent
+  address: string; // the host's address, which the tunnel checked and sends each request to
   sni: string | undefined; // the name in the client's TLS handshake, if it sent one
   hostHeaders: string[]; // every Host header the client sent
   method: string;

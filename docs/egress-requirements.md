@@ -152,9 +152,10 @@ Phases 1 to 7 run only on the Mac, driven by curl. The agent gets a route to the
 
 ### Phase 6: outbound address check
 
-- **Builds.** The proxy resolves the name itself, refuses it if any address isn't public, connects only to an address it checked, and records the address.
-- **Node pieces.** `dns.promises.lookup`, `net.BlockList`, and the `lookup` option of `https.request`.
-- **Tests.** Unit, with the resolver replaced by `mock.module`: a private answer, a mix, no answer, and a lookup that throws. These have no command to try, since real names resolve to public addresses.
+- **Builds.** The proxy resolves the name itself, refuses it if any address isn't public, connects only to an address it checked, and records the address. Built on 2026-11-14 as a step of each CONNECT, once per tunnel, after the host check, so a refused name still never reaches a resolver. An address that isn't public refuses the CONNECT with a `403` and its reason (U6), and a failed lookup gets a `502`. Every request in the tunnel goes to the first address, by the host's name, and its record gains `address`. With only IPv4 answers Node connects to the first address anyway, so the request names the address and needs no `lookup` function. A client that leaves during the lookup, by a reset or by ending its side, would leave the tunnel open and unlogged, so the CONNECT checks for that before answering.
+- **Node pieces.** `dns.promises.lookup`, `net.BlockList`, and an address as the host of `https.request`, with the name as its `servername`.
+- **Try.** Under `pnpm start`, with `127.0.0.1 raw.githubusercontent.com` in `/etc/hosts`, a CONNECT to that host gets `403` and `host resolves to 127.0.0.1, which isn't public`. With the network off, a CONNECT gets `502` (both tried 2026-11-14). The container resolves through Docker's DNS, which wasn't tried with `/etc/hosts`.
+- **Tests.** Unit, with the resolver replaced by `mock.module`: a private answer, a mix, no answer, and a lookup that throws. Integration, with the resolver mocked too: a private answer refused at the CONNECT, a failed lookup, and a client that resets or ends its side during the lookup.
 - **Meets.** D6.
 
 ### Phase 7: fail closed
@@ -170,7 +171,7 @@ Phases 1 to 7 run only on the Mac, driven by curl. The agent gets a route to the
 
 - **Builds.**
   - The image: Node plus `openssl` (since phase 3), running the compiled JavaScript.
-  - A compose service on both networks, with the CA certificate in a read-only volume, a tmpfs for the keys (since phase 3) and a volume for the logs.
+  - A compose service on both networks, with the CA certificate in a read-only volume, a tmpfs for the keys (since phase 3) and a volume for the logs. Splitting the networks and guarding the proxy's way out is a backlog item of its own (`backlog.md`, "Split the Docker networks and guard the ways out"). If it lands first, the proxy joins the agent's network through its guard.
   - The agent's settings: `HTTPS_PROXY`, the CA setting for each runtime, and `NO_PROXY=ltd-gateway`. The entrypoint refuses to start without the CA.
 - **Try.** The checks in `egress-control.md`, "Verify", then a real session that installs packages.
 - **Meets.** T2, T3, T4, V2. **From here the agent has a way out.**

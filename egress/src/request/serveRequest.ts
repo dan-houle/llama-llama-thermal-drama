@@ -19,6 +19,7 @@ export async function serveRequest(
   req: IncomingMessage,
   res: ServerResponse,
   host: string,
+  address: string,
   sni: string | undefined,
   logger: Logger,
 ): Promise<void> {
@@ -45,6 +46,7 @@ export async function serveRequest(
       logRequestOutcome(logger, {
         result: 'refused',
         host,
+        address,
         sni,
         hostHeaders,
         method,
@@ -60,6 +62,7 @@ export async function serveRequest(
     logRequestOutcome(logger, {
       result: 'refused',
       host,
+      address,
       sni,
       hostHeaders,
       method,
@@ -76,7 +79,7 @@ export async function serveRequest(
   let siteResponse: IncomingMessage;
   try {
     const siteRequest = request({
-      ...buildSiteRequestOptions({ host, method, path, headers: req.headers }),
+      ...buildSiteRequestOptions({ host, address, method, path, headers: req.headers }),
       signal,
     });
     // An error before the response reaches once() below, and one after it ends the response,
@@ -97,6 +100,7 @@ export async function serveRequest(
     logRequestOutcome(logger, {
       result: 'failed',
       host,
+      address,
       sni,
       hostHeaders,
       method,
@@ -129,6 +133,7 @@ export async function serveRequest(
     logRequestOutcome(logger, {
       result: 'failed',
       host,
+      address,
       sni,
       hostHeaders,
       method,
@@ -144,6 +149,7 @@ export async function serveRequest(
   logRequestOutcome(logger, {
     result: 'completed',
     host,
+    address,
     sni,
     hostHeaders,
     method,

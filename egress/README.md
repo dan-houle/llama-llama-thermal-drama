@@ -1,6 +1,6 @@
 # egress
 
-The agent's way to the web, being rebuilt in phases from [`docs/egress-requirements.md`](../docs/egress-requirements.md). This is phase 5: a proxy that opens a tunnel only to an allowed host on port 443, decrypts it with its own certificate, and sends each request in it to that host as a new HTTPS request, logging each tunnel and request. A request in a tunnel that names any other site, asks for an upgrade, is itself a CONNECT, or has a method and path its host's rules don't allow gets a `403`. It doesn't yet check where a name resolves to, and the agent gets a route to it only once every P0 requirement holds, so compose keeps it off `ltd-internal`, the agent's network.
+The agent's way to the web, being rebuilt in phases from [`docs/egress-requirements.md`](../docs/egress-requirements.md). This is phase 6: a proxy that opens a tunnel only to an allowed host on port 443 whose addresses are all public, decrypts it with its own certificate, and sends each request in it to that host as a new HTTPS request, logging each tunnel and request. A request in a tunnel that names any other site, asks for an upgrade, is itself a CONNECT, or has a method and path its host's rules don't allow gets a `403`. The agent gets a route to it only once every P0 requirement holds, so compose keeps it off `ltd-internal`, the agent's network.
 
 ```
 client ──CONNECT host:443──► ltd-egress:3948
@@ -35,6 +35,16 @@ HTTPS_PROXY=http://127.0.0.1:3948 GIT_SSL_CAINFO=egress/certs/ca.pem git clone h
 curl --cacert egress/certs/ca.pem -x http://127.0.0.1:3948 -X PUT --data '{}' https://registry.npmjs.org/some-package
 ```
 
+An allowed host whose name resolves to an address that isn't public gets a `403` at the CONNECT. Under `pnpm start`, pointing one at loopback in `/etc/hosts` shows it; remove the line afterwards:
+
+```sh
+echo '127.0.0.1 raw.githubusercontent.com' | sudo tee -a /etc/hosts
+sudo dscacheutil -flushcache; sudo killall -HUP mDNSResponder
+curl --cacert egress/certs/ca.pem -x http://127.0.0.1:3948 https://raw.githubusercontent.com/octocat/Hello-World/master/README   # 403
+sudo sed -i '' '/^127\.0\.0\.1 raw\.githubusercontent\.com$/d' /etc/hosts
+sudo dscacheutil -flushcache; sudo killall -HUP mDNSResponder
+```
+
 At each start the proxy makes a new CA, with `openssl`, and one certificate for every allowed host, then deletes the CA's key. It writes the CA's certificate to `EGRESS_CA_CERT`, `egress/certs/ca.pem` by default, for clients to trust. Nothing else should trust it, and a restart replaces it.
 
 The allowed hosts, each with its rules, are in [`src/policy/allowlist.ts`](src/policy/allowlist.ts). A rule lists methods and a pattern for the path with its query, anchored at both ends. A change takes effect at the next `pnpm start`, or the next `docker compose up`, which rebuilds the image; `docker compose restart` keeps the old one.
@@ -52,7 +62,7 @@ Each line is JSON, to stdout and to `EGRESS_LOG_FILE`.
 A request in a tunnel gets one line once its response has ended, or once it has been refused:
 
 - `request completed` (info), or `request refused` or `request failed` (warn)
-- `host`: the CONNECT host, where an allowed request goes
+- `host`: the CONNECT host, where an allowed request goes, and `address`: the host's address, which the tunnel checked and sends each request to
 - `sni`: the name in the client's TLS handshake, if it sent one, and `hostHeaders`: every `Host` header it sent
 - `method`, and `path`: the request line's target, with its query
 - `status`: the site's; `403` for a refusal; or `502` when the proxy couldn't reach the site or its certificate wasn't trusted. None if the client left first.
@@ -65,8 +75,10 @@ A tunnel gets one line once it has closed:
 
 - `tunnel closed` (info), or `tunnel refused` or `tunnel failed` (warn)
 - `connect`: the CONNECT target, as the client sent it
-- `status`: the proxy's answer to the CONNECT: `200`, `400` for a target that isn't `host:port`, or `403` for a host or port not allowed
-- `durationMs`; `reason` for a refusal, `host not allowed` or `port not allowed`; and `error` when something failed, such as a client that doesn't trust the CA
+- `status`: the proxy's answer to the CONNECT: `200`, `400` for a target that isn't `host:port`, `403` for a host, port or address not allowed, or `502` when the host can't be resolved. None if the client left during the lookup.
+- `durationMs`; `reason` for a refusal, `host not allowed`, `port not allowed`, or `host resolves to <address>, which isn't public`; and `error` when something failed, such as a failed lookup, `the client left`, or a client that doesn't trust the CA
+
+Once a CONNECT's host and port are allowed, the proxy looks up the host's IPv4 addresses, once per tunnel. If any address is private, loopback, link-local or otherwise not on the public internet, the tunnel is refused, since the proxy's network reaches the Mac. Otherwise every request in the tunnel goes to the first address, by the host's name, so the site's certificate is still checked against that name.
 
 Outside a tunnel, a request that isn't a CONNECT gets `403` and a `request refused` line with only its method, URL and status.
 
@@ -78,9 +90,9 @@ Outside a tunnel, a request that isn't a CONNECT gets `403` and a `request refus
 | `src/config/`  | Defaults, and `resolveConfig` to read the variables over them                                                                                               |
 | `src/certs/`   | `issueCertificates`, the CA and leaf made at each start                                                                                                     |
 | `src/server/`  | `buildProxyServer`, the listener; `refusePlainRequest`; `sendText`                                                                                          |
-| `src/tunnel/`  | `serveTunnel`, one CONNECT from start to its log line; `parseConnectTarget`; `endWithStatus`                                                                |
+| `src/tunnel/`  | `serveTunnel`, one CONNECT from start to its log line; `parseConnectTarget`; `lookupAddresses`; `endWithStatus`                                             |
 | `src/request/` | `serveRequest`, one request in a tunnel from start to its log line; `refuseRequest` and `refuseConnectInTunnel`; the options and headers of the new request |
-| `src/policy/`  | The allowlist and its rules; `connectRefusal`, the check of each CONNECT; and `requestRefusal`, the check of each request in a tunnel                       |
+| `src/policy/`  | The allowlist and its rules; `connectRefusal` and `addressRefusal`, the checks of each CONNECT; and `requestRefusal`, the check of each request in a tunnel |
 | `src/log/`     | The logger's options, and the tunnel's and request's log lines                                                                                              |
 | `src/util/`    | Small helpers for errors, timing and a client that leaves                                                                                                   |
 
