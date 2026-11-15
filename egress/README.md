@@ -54,7 +54,7 @@ The allowed hosts, each with its rules, are in [`src/policy/allowlist.ts`](src/p
 
 `docker compose up`, from the repo root, runs it beside the gateway, also on `127.0.0.1:3948`. Its two networks are its own: `ltd-agent-egress`, shared with the agent alone, and `ltd-egress-bridge`, for its way out and its published port. It reads `egress/.env` too, but `compose.yaml` sets the host, port, log file and CA certificate, which win over the file, and the shell doesn't count. A mount puts the CA certificate in `egress/certs/`, so the commands above work against the container too, and the agent mounts that folder read-only.
 
-To run `pnpm start` alongside the container, move it off the container's port: `EGRESS_PORT=3947 pnpm --filter ltd-egress start`. Both write `egress/certs/ca.pem`, and curl and the sandbox trust whichever started last; `docker compose restart egress` makes it the container's again.
+To run `pnpm start` alongside the container, move it off the container's port and give it a log file of its own: `EGRESS_PORT=3947 EGRESS_LOG_FILE=../logs/egress/egress-dev.jsonl pnpm --filter ltd-egress start`. By default both append to `logs/egress/egress.jsonl`, and writes from both sides of Docker Desktop's file sharing can cut each other's lines. Both also write `egress/certs/ca.pem`, and curl and the sandbox trust whichever started last; `docker compose restart egress` makes it the container's again.
 
 The image holds `openssl`, the compiled JavaScript, `package.json` and the runtime dependencies, built in a stage that installs everything from `pnpm-lock.yaml`. `Dockerfile.dockerignore` sends the build only what it copies, so the tests and `egress/.env` stay out.
 
