@@ -1,12 +1,13 @@
 // These open real sockets, so they run apart from the unit tests, with `pnpm test:integration`.
 import { after, before, beforeEach, mock, test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import type { LookupAddress } from 'node:dns';
 import { once } from 'node:events';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import * as https from 'node:https';
 import { connect, createServer, type AddressInfo, type Socket } from 'node:net';
 import { connect as connectTls, type TLSSocket } from 'node:tls';
-import { setImmediate } from 'node:timers/promises';
+import { setImmediate, setTimeout as delay } from 'node:timers/promises';
 import { pino } from 'pino';
 import { issueCertificates } from '../certs/issueCertificates.ts';
 
@@ -15,17 +16,25 @@ import { issueCertificates } from '../certs/issueCertificates.ts';
 const proxyCertificates = issueCertificates(['registry.npmjs.org']);
 const siteCertificates = issueCertificates(['registry.npmjs.org', 'github.com']);
 
+// The resolver answers each lookup with lookupAnswer, a public address unless a test says
+// otherwise, so no test depends on real DNS.
+const publicAddress = '104.16.4.34';
+let lookupAnswer: () => Promise<LookupAddress[]>;
+mock.module('node:dns/promises', {
+  exports: { lookup: () => lookupAnswer() },
+});
+
 // A test site can't stand in for an allowed host on port 443, so each request the proxy sends goes
 // to redirectPort on loopback, trusting trustedSiteCa. The TLS name and Host stay as the proxy set
-// them. siteRequests records the hosts the proxy meant to reach.
-const siteRequests: string[] = [];
+// them. siteRequests records the name and address the proxy meant to reach.
+const siteRequests: { name: string; address: string }[] = [];
 let redirectPort = 0;
 let trustedSiteCa: string | undefined;
 mock.module('node:https', {
   exports: {
     ...https,
     request: (options: https.RequestOptions) => {
-      siteRequests.push(String(options.host));
+      siteRequests.push({ name: String(options.servername), address: String(options.host) });
       return https.request({
         ...options,
         host: '127.0.0.1',
@@ -52,6 +61,7 @@ before(async () => {
 });
 
 beforeEach(() => {
+  lookupAnswer = async () => [{ address: publicAddress, family: 4 }];
   redirectPort = sitePort;
   trustedSiteCa = siteCertificates.caCert;
 });
@@ -79,11 +89,14 @@ test(
     assert.equal(echo['url'], '/lodash?x=1');
     assert.equal(echo['servername'], 'registry.npmjs.org');
     assert.equal(echo['host'], 'registry.npmjs.org');
-    assert.deepEqual(siteRequests.slice(siteRequestsBefore), ['registry.npmjs.org']);
+    assert.deepEqual(siteRequests.slice(siteRequestsBefore), [
+      { name: 'registry.npmjs.org', address: publicAddress },
+    ]);
 
     const request = await logLine(lines, 'request completed', t.signal);
     assert.equal(request['level'], 30);
     assert.equal(request['host'], 'registry.npmjs.org');
+    assert.equal(request['address'], publicAddress);
     assert.equal(request['sni'], 'registry.npmjs.org');
     assert.deepEqual(request['hostHeaders'], ['registry.npmjs.org']);
     assert.equal(request['method'], 'GET');
@@ -119,7 +132,9 @@ test('streams a request body to the site', { timeout: 5000 }, async (t) => {
   const echo = JSON.parse(body) as Record<string, unknown>;
   assert.equal(echo['method'], 'POST');
   assert.equal(echo['bodyBytes'], size);
-  assert.deepEqual(siteRequests.slice(siteRequestsBefore), ['github.com']);
+  assert.deepEqual(siteRequests.slice(siteRequestsBefore), [
+    { name: 'github.com', address: publicAddress },
+  ]);
 });
 
 test(
@@ -421,6 +436,101 @@ test(
     assert.equal(siteRequests.length, siteRequestsBefore);
   },
 );
+
+test(
+  "answers 403 to a host with an address that isn't public, reaches no site, and logs why",
+  { timeout: 5000 },
+  async (t) => {
+    const { port, lines } = await startProxy(t);
+    const siteRequestsBefore = siteRequests.length;
+    lookupAnswer = async () => [
+      { address: publicAddress, family: 4 },
+      { address: '192.168.65.254', family: 4 },
+    ];
+
+    const answer = await sendToProxy(port, connectTo(allowedTarget));
+
+    assert.match(answer, /^HTTP\/1\.1 403 /);
+    assert.match(
+      answer,
+      /\r\n\r\nltd-egress: host resolves to 192\.168\.65\.254, which isn't public\n$/,
+    );
+    const line = await logLine(lines, 'tunnel refused', t.signal);
+    assert.equal(line['level'], 40);
+    assert.equal(line['connect'], allowedTarget);
+    assert.equal(line['status'], 403);
+    assert.equal(line['reason'], "host resolves to 192.168.65.254, which isn't public");
+    assert.equal(line['error'], undefined);
+    assert.equal(siteRequests.length, siteRequestsBefore);
+  },
+);
+
+test("answers 502 when the host can't be resolved, and logs why", { timeout: 5000 }, async (t) => {
+  const { port, lines } = await startProxy(t);
+  lookupAnswer = async () => {
+    throw new Error('getaddrinfo ENOTFOUND registry.npmjs.org');
+  };
+
+  const answer = await sendToProxy(port, connectTo(allowedTarget));
+
+  assert.match(answer, /^HTTP\/1\.1 502 /);
+  assert.match(answer, /\r\n\r\nltd-egress: could not resolve the host\n$/);
+  const line = await logLine(lines, 'tunnel failed', t.signal);
+  assert.equal(line['connect'], allowedTarget);
+  assert.equal(line['status'], 502);
+  assert.equal(line['error'], 'getaddrinfo ENOTFOUND registry.npmjs.org');
+});
+
+test(
+  'logs a tunnel the client resets during the lookup as failed',
+  { timeout: 5000 },
+  async (t) => {
+    const { port, lines } = await startProxy(t);
+    const lookupStarted = Promise.withResolvers<void>();
+    const lookup = Promise.withResolvers<LookupAddress[]>();
+    lookupAnswer = () => {
+      lookupStarted.resolve();
+      return lookup.promise;
+    };
+
+    const client = connect(port, '127.0.0.1');
+    client.write(connectTo(allowedTarget));
+    await lookupStarted.promise;
+    client.resetAndDestroy();
+    // The proxy has seen the client leave once it logs the reset.
+    await logLine(lines, 'client socket error', t.signal);
+    lookup.resolve([{ address: publicAddress, family: 4 }]);
+
+    const line = await logLine(lines, 'tunnel failed', t.signal);
+    assert.equal(line['connect'], allowedTarget);
+    assert.equal(line['status'], undefined);
+    assert.equal(line['error'], 'the client left');
+  },
+);
+
+test('closes and logs a tunnel the client ends during the lookup', { timeout: 5000 }, async (t) => {
+  const { port, lines } = await startProxy(t);
+  const lookupStarted = Promise.withResolvers<void>();
+  const lookup = Promise.withResolvers<LookupAddress[]>();
+  lookupAnswer = () => {
+    lookupStarted.resolve();
+    return lookup.promise;
+  };
+
+  const client = connect(port, '127.0.0.1');
+  client.write(connectTo(allowedTarget));
+  await lookupStarted.promise;
+  client.end();
+  // The proxy logs nothing when the client ends its side, so this gives it time to see the end.
+  await delay(50, undefined, { signal: t.signal });
+  lookup.resolve([{ address: publicAddress, family: 4 }]);
+
+  await once(client, 'close', { signal: t.signal });
+  const line = await logLine(lines, 'tunnel failed', t.signal);
+  assert.equal(line['connect'], allowedTarget);
+  assert.equal(line['status'], undefined);
+  assert.equal(line['error'], 'the client left');
+});
 
 test('refuses a request that is not a CONNECT, and logs it', { timeout: 5000 }, async (t) => {
   const { port, lines } = await startProxy(t);

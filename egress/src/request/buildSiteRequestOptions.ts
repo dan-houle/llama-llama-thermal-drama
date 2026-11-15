@@ -2,17 +2,19 @@ import type { IncomingHttpHeaders } from 'node:http';
 import type { RequestOptions } from 'node:https';
 import { withoutHopByHop } from './withoutHopByHop.ts';
 
-// A request from a tunnel always goes to the CONNECT host on port 443, with that host as its TLS
-// name and Host header, whatever names the client sent.
+// A request from a tunnel always goes to the address the tunnel checked, on port 443, with the
+// CONNECT host as its TLS name and Host header, whatever names the client sent. The site's
+// certificate is checked against that name.
 export function buildSiteRequestOptions(request: {
   host: string;
+  address: string;
   method: string;
   path: string;
   headers: IncomingHttpHeaders;
 }): RequestOptions {
-  const { host, method, path, headers } = request;
+  const { host, address, method, path, headers } = request;
   return {
-    host,
+    host: address,
     port: 443,
     servername: host,
     method,

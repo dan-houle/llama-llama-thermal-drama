@@ -12,6 +12,7 @@ export function refuseConnectInTunnel(
   req: IncomingMessage,
   socket: Duplex,
   host: string,
+  address: string,
   sni: string | undefined,
   logger: Logger,
 ): void {
@@ -20,6 +21,7 @@ export function refuseConnectInTunnel(
   logRequestOutcome(logger, {
     result: 'refused',
     host,
+    address,
     sni,
     hostHeaders: req.headersDistinct['host'] ?? [],
     method: req.method ?? '',

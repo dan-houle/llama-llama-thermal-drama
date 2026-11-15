@@ -2,10 +2,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildSiteRequestOptions } from './buildSiteRequestOptions.ts';
 
-test('sends the request to the CONNECT host on 443, by that name, without hop-by-hop headers', () => {
+test("sends to the checked address by the host's name, without hop-by-hop headers", () => {
   assert.deepEqual(
     buildSiteRequestOptions({
       host: 'registry.npmjs.org',
+      address: '104.16.4.34',
       method: 'GET',
       path: '/lodash?write=true',
       headers: {
@@ -15,7 +16,7 @@ test('sends the request to the CONNECT host on 443, by that name, without hop-by
       },
     }),
     {
-      host: 'registry.npmjs.org',
+      host: '104.16.4.34',
       port: 443,
       servername: 'registry.npmjs.org',
       method: 'GET',
@@ -28,6 +29,7 @@ test('sends the request to the CONNECT host on 443, by that name, without hop-by
 test('adds a Host header when the client sent none', () => {
   const options = buildSiteRequestOptions({
     host: 'github.com',
+    address: '140.82.112.3',
     method: 'POST',
     path: '/',
     headers: {},
