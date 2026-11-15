@@ -1,6 +1,6 @@
 # egress
 
-The agent's way to the web, rebuilt in phases from [`docs/egress-requirements.md`](../docs/egress-requirements.md) and now at phase 10. The proxy opens a tunnel only to an allowed host on port 443 whose addresses are all public, decrypts it with its own certificate, and sends each request in it to that host as a new HTTPS request without its credential headers, logging every tunnel and request. Inside a tunnel, a request gets a `403` if it names any other site, asks for an upgrade, is itself a CONNECT, or has a method and path its host's rules don't allow. Anything that fails closes the connection or stops the proxy, so nothing leaves unchecked or unrecorded. The sandbox reaches it as `ltd-egress:3948` and trusts its CA through a read-only mount ([`agent/README.md`](../agent/README.md), "The container").
+The agent's way to the web, rebuilt in phases from [`docs/egress-requirements.md`](../docs/egress-requirements.md) and now at phase 11. The proxy opens a tunnel only to an allowed host on port 443 whose addresses are all public, decrypts it with its own certificate, and sends each request in it to that host as a new HTTPS request without its credential headers, logging every tunnel and request. Inside a tunnel, a request gets a `403` if it names any other site, asks for an upgrade, is itself a CONNECT, or has a method and path its host's rules don't allow. Anything that fails closes the connection or stops the proxy, so nothing leaves unchecked or unrecorded. The sandbox reaches it as `ltd-egress:3948` and trusts its CA through a read-only mount ([`agent/README.md`](../agent/README.md), "The container").
 
 ```
 client ──CONNECT host:443──► ltd-egress:3948
@@ -80,8 +80,10 @@ A tunnel gets one line once it has closed:
 - `tunnel closed` (info), or `tunnel refused` or `tunnel failed` (warn)
 - `connect`: the CONNECT target, as the client sent it
 - `status`: the proxy's answer to the CONNECT: `200`, `400` for a target that isn't `host:port`, `403` for a host, port or address not allowed, or `502` when the host can't be resolved. None if the client left during the lookup.
-- `reason` for a refusal: `host not allowed`, `port not allowed`, or `host resolves to <address>, which isn't public`; and `error` when something failed, such as a failed lookup, `the client left`, a client that doesn't trust the CA, or one of the limits below
-- `durationMs`
+- `reason` for a refusal: `host not allowed`, `port not allowed`, or `host resolves to <address>, which isn't public`; and `error` when something failed, such as a failed lookup, `the client left`, a body Node's parser found bad, or one of the limits below
+- `durationMs`, and `requests`: how many requests the tunnel carried, refused ones included
+
+A tunnel that opened, with a `200`, and carried no requests usually means the client doesn't trust the proxy's CA. Node's client, and so npm, finishes the handshake, then checks the certificate and hangs up, which leaves `tunnel closed` with no error. curl and git on the Mac reset the connection during the handshake, which leaves `tunnel failed` with `read ECONNRESET`.
 
 Once a CONNECT's host and port are allowed, the proxy looks up the host's IPv4 addresses, once per tunnel. If any address is private, loopback, link-local or otherwise not on the public internet, the tunnel is refused, since the proxy's network reaches the Mac. Otherwise every request in the tunnel goes to the first address, by the host's name, so the site's certificate is still checked against that name.
 
@@ -100,7 +102,9 @@ The idle limits count bytes either way, so a download, upload or clone that keep
 
 ## Failures
 
-- **Bytes Node's HTTP parser rejects** get its `400`, or `431` for headers over 16 KiB, outside a tunnel or in one. Nothing is logged for them (decided 2026-11-15, `docs/egress-requirements.md`, L4).
+- **Bytes Node's HTTP parser rejects** get its `400`, or `431` for headers over 16 KiB, outside a tunnel or in one. That includes framing two parsers could read differently, such as `Content-Length` with `Transfer-Encoding`, two lengths, or a folded header. Nothing is logged for them (decided 2026-11-15, `docs/egress-requirements.md`, L4).
+- **A body Node finds bad partway through,** such as a `Transfer-Encoding` that isn't `chunked` or a broken chunk, gets its `400` once the proxy has the request. The site never gets that request whole. Its line is `request failed` with `the client left`, and the tunnel's line names the parse error.
+- **Framing Node accepts** goes out as framing of its own: chunked, without the client's codings or chunk extensions, or the `Content-Length` Node read, so `010` goes out as `10`.
 - **A bug in the proxy's own handling** closes the connection and logs `tunnel handler failed` with the CONNECT target, or `request handler failed` with the request's `method`, `host` and `path`, at error level, in place of the usual line.
 - **A log file that can't be opened at start** stops the proxy before it listens, with `ltd-egress: cannot open EGRESS_LOG_FILE:` and the cause on stderr. So do the certificates failing and the port being taken, logged as `cannot make the certificates` and `cannot listen`.
 - **A record that can't be written later,** such as on a full disk, crashes the proxy with Node's error on stderr, so nothing goes out unrecorded. Restart it once the log can be written.
