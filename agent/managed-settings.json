@@ -7,11 +7,11 @@
     "CLAUDE_CODE_USE_FOUNDRY": "",
     "CLAUDE_CODE_USE_MANTLE": "",
 
-    "HTTP_PROXY": "",
+    "HTTP_PROXY": "http://ltd-egress:3948",
+    "http_proxy": "http://ltd-egress:3948",
     "HTTPS_PROXY": "http://ltd-egress:3948",
     "ALL_PROXY": "",
     "NO_PROXY": "ltd-gateway",
-    "CLAUDE_CODE_PROXY_URL": "",
     "CLAUDE_CODE_HTTP_PROXY": "",
     "CLAUDE_CODE_HTTPS_PROXY": "",
     "NODE_USE_ENV_PROXY": "",
