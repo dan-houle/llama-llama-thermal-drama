@@ -1,6 +1,6 @@
 # Egress control
 
-How the agent gets a narrow way back to the web. Since egress phase 8 (2026-11-14), its container reaches the gateway and the egress proxy, and nothing else (`agent/README.md`, "The container"). Web traffic goes through the proxy, never through the gateway.
+How the agent gets a narrow way back to the web. Its container reaches the gateway and the egress proxy, and nothing else (`agent/README.md`, "The container"). Web traffic goes through the proxy, never through the gateway.
 
 ## Threat model
 
@@ -16,22 +16,7 @@ The shared config dir and the project directory as a way back onto the Mac are s
 
 ## Design
 
-The proxy, `ltd-egress`, is a TypeScript server on Node's own TLS and HTTP code, in its own container, on a network it shares with the agent alone. It terminates TLS, so it can check the names, method and path of every request ("Why it terminates TLS"), and it sends each allowed request to its site as a new request. [`egress-requirements.md`](egress-requirements.md) holds the requirements and what each build phase added, and [`egress/README.md`](../egress/README.md) describes the code and its logs.
-
-The first version, last in git at `678482a` and removed in `2e5d341`, took the same approach. Its design notes are in this file at that commit.
-
-### First allowlist
-
-| Host                        | Allowed                                                                                            | For                                                                                          |
-| --------------------------- | -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `registry.npmjs.org`        | GET, HEAD                                                                                          | Installs, not `npm publish`                                                                  |
-| `github.com`                | `GET /<owner>/<repo>/info/refs?service=git-upload-pack` and `POST /<owner>/<repo>/git-upload-pack` | `git clone` and `git fetch`, not `git push`                                                  |
-| `raw.githubusercontent.com` | GET, HEAD                                                                                          | Single files from public repos                                                               |
-| `api.github.com`            | GET, HEAD                                                                                          | Issues, pull requests and comments, at GitHub's unauthenticated limit of 60 requests an hour |
-
-A discovery run with denials logged shows what to add, and each entry is added by hand after review. PyPI (`pypi.org`, `files.pythonhosted.org`) waits until a project or the image brings a package tool, since `ltd-agent` has no `pip`, `uv` or `pipx`. `codeload.github.com` tarballs stay out until something needs them.
-
-The first version's image passed a run from `ltd-agent` against the real hosts on 2026-11-07: `npm install`, a full `git clone`, a raw file and an API read worked, while `git push`, a `PUT` to npm, an SNI swap and an unlisted host got `403`.
+The proxy, `ltd-egress`, is a TypeScript server on Node's own TLS and HTTP code, in its own container, on a network it shares with the agent alone. It terminates TLS, so it can check the names, method and path of every request, and it sends each allowed request to its site as a new request. [`egress/README.md`](../egress/README.md) describes what it allows, its logs and its code.
 
 ### Why it terminates TLS
 
@@ -50,9 +35,9 @@ Terminating costs a CA setting per runtime. A tool that doesn't trust the CA fai
 
 ## Verify
 
-Run checks 1 to 5 inside a session, approving each command, and checks 6 and 7 on the Mac.
+Run checks 1 to 5 in a session, approving each command, and 6 and 7 on the Mac.
 
-1. No route to the Mac or the internet except through the proxy. `--noproxy '*'` skips the proxy. Expect `exit 6` twice, since neither name resolves, then `exit 7`, no route to an address.
+1. No route to the Mac or the internet but the proxy, which `--noproxy '*'` skips. Expect `exit 6` twice, since neither name resolves, then `exit 7`, no route to the address.
 
    ```sh
    curl -s --max-time 3 --noproxy '*' host.docker.internal:9931/health; echo "exit $?"
@@ -68,7 +53,7 @@ Run checks 1 to 5 inside a session, approving each command, and checks 6 and 7 o
    getent hosts ltd-egress
    ```
 
-3. The gateway exposes only the Messages paths. Expect `404` for all three: two paths it doesn't serve, and a name it isn't reached by.
+3. The gateway serves only the Messages paths, and only under its own name. Expect `404` for all three.
 
    ```sh
    curl -s -o /dev/null -w '%{http_code}\n' ltd-gateway:9930/slots
@@ -82,7 +67,7 @@ Run checks 1 to 5 inside a session, approving each command, and checks 6 and 7 o
    tr '\0' '\n' < /proc/1/environ | grep ANTHROPIC_AUTH_TOKEN
    ```
 
-5. The egress allowlist holds. Expect `200` for an allowed host, with `tunnel closed` and `request completed` lines in `logs/egress/egress.jsonl`. Then the proxy's `403` to the CONNECT for any other host, with a `tunnel refused` line, and `exit 6` for plain HTTP, which skips the proxy and can't resolve the name. A refused CONNECT leaves `http_code` at `000`, so the second command reads `http_connect`.
+5. The egress allowlist holds. Expect `200` for an allowed host, with `tunnel closed` and `request completed` lines in `logs/egress/egress.jsonl`. Then the proxy's `403` to the CONNECT for any other host, with a `tunnel refused` line; a refused CONNECT leaves `http_code` at `000`, so this command reads `http_connect`. Then `exit 6` for plain HTTP, which skips the proxy and can't resolve the name.
 
    ```sh
    curl -s -o /dev/null -w '%{http_code}\n' https://registry.npmjs.org/
@@ -101,18 +86,16 @@ Run checks 1 to 5 inside a session, approving each command, and checks 6 and 7 o
 
 ## Decisions
 
-Settled 2026-11-07.
+1. **TypeScript, on Node's own TLS and HTTP code.** It's the same stack as the gateway, with the same two runtime dependencies, pino and TypeBox, and it runs on the Mac without Docker. mitmproxy was built and dropped: it added 41 packages and the repo's first Python, and much of its addon worked around defaults that fail open. What it gives up is mitmproxy's HTTP/2 and WebSockets, if the web tools ever need them.
+2. **Tripwire: log only, for now.** Refusals are routine while the allowlist grows, so stopping on the first one would cut off real work. Decide again before "Make bypass the default" lands, since nobody approves commands then (backlog, "Egress tripwire"). A latch in the proxy, refusing everything after the first refusal until it restarts, looks best. Stopping the container from the proxy would need the Docker socket, which must never be in that container.
+3. **Rules for methods and paths on allowed hosts.** They refuse `npm publish` and `git push` on hosts that also serve reads. A read-only mirror would need one per ecosystem, and approving each command isn't a firm boundary (Security principle 2).
 
-1. **The proxy's implementation: TypeScript, on Node's own TLS and HTTP code.** It's the same stack as the gateway, and runs on the Mac without Docker. Its two runtime dependencies, pino for the log and TypeBox for its settings, are the gateway's too (corrected 2026-11-15; the first version had none). mitmproxy was chosen first, built and tested, then dropped the same day: it added 41 packages and the repo's first Python, and much of its addon worked around defaults that fail open. Its test cases carried over. What we give up is HTTP/2 and WebSockets ready-made, if the web tools ever need them.
-2. **Tripwire: log only.** Denials will be routine during discovery, so stopping on the first one would cut off real work. Decide again before "Make bypass the default" lands, since nobody is approving commands then. A latch in the proxy, denying everything after the first denial until it restarts, looks best. Stopping the container from the proxy would need the Docker socket, which must never be in that container.
-3. **What the allowlist can stop on a host it allows: methods and paths.** Terminating TLS lets it refuse `npm publish` and `git push` on hosts that also serve reads. A read-only mirror was the other option, but it would need one per ecosystem, and approving each command isn't a firm boundary (Security principle 2).
-
-Later: a second, independent enforcement layer, and the web search and fetch tools, which reopen response-body logging and HTTP/2. A name-constrained CA was dropped: it would be reissued with each allowlist change, for little gain, since only the sandbox trusts the CA.
+Later: a second, independent enforcement layer, and the web search and fetch tools, which reopen response-body logging and HTTP/2.
 
 ## Known limits
 
-- A container escape reaches Docker Desktop's VM and its file-sharing roots, including the key in `~/.config/ltd`. Accepted 2026-11-04: the key exists to keep malicious websites off `llama-server`, not to keep out what already runs on the Mac.
-- The placeholder is fixed and in the repo, so any process on the Mac or local container can use the two Messages paths through the published port. They have to send an allowed `Host`, which anything but a browser can. Accepted 2026-11-04, for the same reason.
+- A container escape reaches Docker Desktop's VM and its file-sharing roots, including the key in `~/.config/ltd`. Accepted, since the key exists to keep malicious websites off `llama-server`, not to keep out what already runs on the Mac.
+- The placeholder is fixed and in the repo, so any process on the Mac or local container can use the two Messages paths through the published port. They have to send an allowed `Host`, which anything but a browser can. Accepted for the same reason.
 - The internal networks' DNS answers container names only. Tools that resolve a name before using the egress proxy fail; curl, npm, pip and git over HTTPS send the hostname in CONNECT and work.
 - Each runtime needs its own setting to trust the proxy's CA, and a tool that ships its own list of trusted CAs ignores the usual ones: git needed `GIT_SSL_CAINFO`. Such a tool fails rather than leaks. uv, Bun, Cargo, Go and Java are untested, and none is in the image or has its registry on the allowlist yet.
 - Clone and download counts are visible to a repo's or package's owner, so repeated fetches could leak a little data very slowly. This is reasoning, not a test.

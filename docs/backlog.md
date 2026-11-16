@@ -2,11 +2,11 @@
 
 ## Priorities
 
-Ranked 2026-11-05 against `principles.md`. Details are in the items below, or in `egress-requirements.md` for the egress proxy.
+Ranked 2026-11-05 against `principles.md`. Details are in the items below.
 
-1. **Egress allowlist.** Without it the agent can't install packages, so it can't do real work, and it's how web traffic gets logged. Since phase 8 (2026-11-14) the agent installs through it, and the build plan in `egress-requirements.md` was done on 2026-11-15. "Egress tripwire" remains before sessions run unattended.
+1. **Egress allowlist.** Without it the agent can't install packages, so it can't do real work, and it's how web traffic gets logged. The agent installs through it, and "Egress tripwire" remains before sessions run unattended.
 2. **48 GB server sizing** ("Server sizing"). A stated principle, and it needs no monitor data. Test it on a real 48 GB Mac.
-3. **Make gitignored writes visible** ("The agent can write files git doesn't show"). This blocks "Make bypass the default". Its `node_modules` volume needed installs in the container, which work since egress phase 8.
+3. **Make gitignored writes visible** ("The agent can write files git doesn't show"). This blocks "Make bypass the default". Its `node_modules` volume needed installs in the container, which now work.
 4. **Log controls** ("Feature flag to turn prompt logging off", "Script to prune old logs", "Logging cleanup"). Opting out is a must in the principles. The egress proxy's logs have theirs, `EGRESS_LOG_LEVEL`.
 5. **Tests and CI for the gateway** ("Tests and CI for the boundary"). Its hardening half, the body limit, landed 2026-11-08.
 6. **Make bypass the default.** The goal of Security principle 9. It follows priority 5 because nobody watches an unattended session.
@@ -84,7 +84,7 @@ Installs have to write `node_modules` somewhere, so how to meet the rule is open
 - **A report of changed gitignored files after each session.** It covers everything, but it detects rather than prevents, has to cope with faked timestamps, and means `sandbox.sh` can't end in `exec`.
 - **Working on a copy,** with changes coming back as a patch. It covers everything, but it's the biggest workflow change and loses live edits in your editor.
 
-**Proposed:** a volume for `node_modules` first, then the report for everything else. Installs run in the container since egress phase 8, so the volume can land now. It also keeps the container's Linux builds of native modules out of the Mac's `node_modules` (reasoning, not a test).
+**Proposed:** a volume for `node_modules` first, then the report for everything else. Installs run in the container, so the volume can land now. It also keeps the container's Linux builds of native modules out of the Mac's `node_modules` (reasoning, not a test).
 
 ## Improvements
 
@@ -94,7 +94,7 @@ The principles say to trust the sandbox rather than approve every tool call. The
 
 ### Egress tripwire
 
-Moved from egress phase 11 on 2026-11-15 (`egress-requirements.md`, T7), since the operational details need thinking through. Before sessions run unattended, decide whether a refusal stops all traffic until someone looks. `egress-control.md`, decision 2, chose log only while discovery makes refusals routine, and leaned towards a latch in the proxy that refuses everything after the first refusal until a restart.
+Before sessions run unattended, decide whether a refusal stops all traffic until someone looks. `egress-control.md`, decision 2, chose log only while discovery makes refusals routine, and leaned towards a latch in the proxy that refuses everything after the first refusal until a restart.
 
 **Proposed starting point:** latch only on refusals a well-behaved tool doesn't cause:
 
@@ -102,21 +102,21 @@ Moved from egress phase 11 on 2026-11-15 (`egress-requirements.md`, T7), since t
 - an upgrade
 - a CONNECT inside a tunnel
 - an address that isn't public
-- unparsed bytes, which would need a `clientError` listener, since the proxy doesn't see them (`egress-requirements.md`, L4)
+- unparsed bytes, which would need a `clientError` listener, since the proxy doesn't see them (`egress/README.md`, "Failures")
 - a refused method other than `GET` or `HEAD`, such as a publish or push
 
 A host not on the allowlist, and a `GET` or `HEAD` of a path the rules don't list, stay log only, since an agent looking up docs or PyPI causes them routinely. The `Egress blocked:` lines the agent reports in real sessions (`agent/claude-sandbox.example/rules/sandbox.md`) can show whether normal work ever causes a latching refusal.
 
 **To think through:**
 
-- What a tripped latch does to open tunnels and requests in flight. Closing each with a record needs a way to reach every open tunnel, which the proxy doesn't have: a stop leaves them unrecorded (`egress-requirements.md`, open decision 5, accepted 2026-11-15).
-- How you learn it tripped, and how the agent tells it from a site's own error (U6).
+- What a tripped latch does to open tunnels and requests in flight. Closing each with a record needs a way to reach every open tunnel, which the proxy doesn't have: a stop leaves them unrecorded (`egress/README.md`, "Failures").
+- How you learn it tripped, and how the agent tells it from a site's own error.
 - How it's reset: a restart, or something lighter.
 - Whether it applies under `pnpm start` and in discovery runs, or only when sessions run unattended.
 
 ### One request at a time per tunnel
 
-Found in egress phase 10 (2026-11-15). Node's HTTP server serves requests sent back to back in one connection, without waiting for answers, at once: 50 in one tunnel started 50 requests to the site. So `EGRESS_MAX_CONNECTIONS` bounds open tunnels, not requests in flight or connections to sites. Each request is still checked and recorded, so nothing leaves unchecked. A client doing this on purpose could run the proxy out of memory, which ends requests in flight with no record (`egress-requirements.md`, open decision 5), or get the Mac's address rate-limited by npm or GitHub. npm, git, curl, Node and Python never send requests this way, so it takes code written for it. Left as it is for now (decided 2026-11-15).
+Node's HTTP server serves requests sent back to back in one connection, without waiting for answers, at once: 50 in one tunnel started 50 requests to the site. So `EGRESS_MAX_CONNECTIONS` bounds open tunnels, not requests in flight or connections to sites. Each request is still checked and recorded, so nothing leaves unchecked. A client doing this on purpose could run the proxy out of memory, which ends requests in flight with no record, or get the Mac's address rate-limited by npm or GitHub. npm, git, curl, Node and Python never send requests this way, so it takes code written for it. Left as it is for now (decided 2026-11-15).
 
 **Possible fix:** refuse a request that arrives while another in its tunnel is still in flight, as a new reason in `requestRefusal`, so the cap bounds requests in flight too.
 
@@ -136,11 +136,11 @@ Since the Fastify gateway, `llama-server`'s key lives in `gateway/.env`, which i
 
 ### Guard the gateway's and the proxy's ways out
 
-The gateway and the egress proxy each have a bridge of their own, `ltd-gateway-bridge` and `ltd-egress-bridge`, which gives each every route Docker Desktop has: the internet, the Mac through `host.docker.internal`, the LAN, and the other's published port. The gateway needs only `llama-server`, yet today a compromised gateway is a way to the internet that skips the egress proxy. A compromised proxy would be a way onto the Mac, since its own address check (D6, `egress-requirements.md` phase 6) holds only while its code does. Docker Desktop's network options can't say "the internet but not the Mac" or "the Mac but not the internet": a bridge reaches everything, `enable_ip_masquerade=false` is ignored, and `internal: true` reaches nothing, not even the Mac (probed 2026-11-11). This is one form of the "second, independent enforcement layer" that `egress-control.md` leaves for later. It checks addresses and ports, not names.
+The gateway and the egress proxy each have a bridge of their own, `ltd-gateway-bridge` and `ltd-egress-bridge`, which gives each every route Docker Desktop has: the internet, the Mac through `host.docker.internal`, the LAN, and the other's published port. The gateway needs only `llama-server`, yet today a compromised gateway is a way to the internet that skips the egress proxy. A compromised proxy would be a way onto the Mac, since its own address check holds only while its code does. Docker Desktop's network options can't say "the internet but not the Mac" or "the Mac but not the internet": a bridge reaches everything, `enable_ip_masquerade=false` is ignored, and `internal: true` reaches nothing, not even the Mac (probed 2026-11-11). This is one form of the "second, independent enforcement layer" that `egress-control.md` leaves for later. It checks addresses and ports, not names.
 
 **Proposed:**
 
-- **Four networks** in place of `ltd-internal` and `ltd-bridge`, built with egress phase 8 (decided and built 2026-11-14): `ltd-agent-gateway` between the agent and the gateway, `ltd-agent-egress` between the agent and the proxy, and `ltd-gateway-bridge` and `ltd-egress-bridge` for their ways out, so the two never share a network. The split alone keeps neither off the other, since any bridge reaches the Mac's loopback through `host.docker.internal`, the other's published port included. With each guard, its bridge is renamed for what the rules leave it reaching: `ltd-gateway-llama` and `ltd-egress-internet` (decided 2026-11-14). Until then those names would claim more than the networks hold.
+- **Four networks** in place of `ltd-internal` and `ltd-bridge`, built 2026-11-14: `ltd-agent-gateway` between the agent and the gateway, `ltd-agent-egress` between the agent and the proxy, and `ltd-gateway-bridge` and `ltd-egress-bridge` for their ways out, so the two never share a network. The split alone keeps neither off the other, since any bridge reaches the Mac's loopback through `host.docker.internal`, the other's published port included. With each guard, its bridge is renamed for what the rules leave it reaching: `ltd-gateway-llama` and `ltd-egress-internet` (decided 2026-11-14). Until then those names would claim more than the networks hold.
 - **A guard per service.** A small container owns the network namespace: the service's networks, published port and DNS alias move to it. It sets iptables rules with `NET_ADMIN`, then sleeps to keep the namespace alive. The service joins it with `network_mode: service:<guard>` and `depends_on: { condition: service_healthy, restart: true }`, and keeps no capabilities, so even a compromised service can't change the rules. The image is Alpine plus iptables, with a script per service. Rules refuse with `--reject-with icmp-admin-prohibited`, so a refused connection shows as "Host is unreachable", distinct from a closed port.
 - **The gateway's rules:** loopback except Docker's DNS at `127.0.0.11`, replies (`ESTABLISHED,RELATED`), and new TCP to `host.docker.internal`'s IPv4 address on `llama-server`'s port. Everything else is refused, the internet and DNS included. `extra_hosts: host.docker.internal:host-gateway` on the guard puts the name in `/etc/hosts`, which the gateway shares, so it still resolves.
 - **The proxy's rules:** loopback, replies, and new TCP on port 443 to anything outside the ranges in `egress/src/policy/addressRefusal.ts`. Everything else is refused, and all of IPv6.
@@ -252,7 +252,7 @@ Not scoped yet. It includes the TODO in `agent/claude-local.sh` to add back Ente
 
 The gateway's half is done: `GATEWAY_LOG_LEVEL` defaults to `info`, which logs each request's method, URL, status and timings with no headers or bodies. `debug` adds Claude Code's headers and counts, and `trace` whole requests. Responses aren't logged.
 
-The egress proxy's half is done too: `EGRESS_LOG_LEVEL=warn` keeps only refusals and failures, and `error` leaves no records (`egress-requirements.md`, L6, decided 2026-11-15).
+The egress proxy's half is done too: `EGRESS_LOG_LEVEL=warn` keeps only refusals and failures, and `error` leaves no records.
 
 **Proposed:** for the server, `LOG_PROMPTS=0 model/serve.sh` to leave out `--log-prompts-dir`. `server.log` stays, since at the default level it holds timings and slot choices rather than text. Today's behavior stays the default. The Verify section in `model/README.md` depends on the prompt logs, so it must say so.
 
@@ -298,19 +298,19 @@ Nothing removes old runs, and every run holds code and prompts in plaintext.
 
 **Proposed:** a bash 3.2 script that deletes either all runs or those started before a given date, in `logs/llama-server/`. It goes by the `YYYYMMDD-HHMMSS` prefix of each run directory rather than file times, and prints what it would delete until it's confirmed. It refuses while `serve.sh` is running, since it writes into its newest run. The gateway's log is one file that's never rotated, so nothing removes its old lines either, and the same goes for the egress proxy's `logs/egress/egress.jsonl`.
 
-**Run directories:** the egress proxy's L7 (`egress-requirements.md`) asked for one log directory per run, as the server has. It moved here on 2026-11-15, to decide with this script for both the gateway and the proxy.
+**Run directories:** one log directory per run for the egress proxy, as the server has, moved here on 2026-11-15, to decide with this script for both the gateway and the proxy.
 
 ### Logging cleanup
 
-From the egress proxy's L5 (`egress-requirements.md`), moved here from its phase 9 on 2026-11-15: each record as one console line, with request fields made safe to print, for watching a discovery run. Today the proxy prints the same JSON to stdout as to its file. Once its phase 9 adds headers and body samples, Docker's log of the `ltd-egress` container keeps a copy of them, outside `logs/egress/`, where pruning and the log modes (L6) don't reach. The gateway's container log has the same problem at `trace` ("Feature flag to turn prompt logging off").
+The egress proxy could print each record as one console line, with request fields made safe to print, for watching a discovery run. Today it prints the same JSON to stdout as to its file, so Docker's log of the `ltd-egress` container keeps a copy of its headers and body samples, outside `logs/egress/`, where pruning doesn't reach. The gateway's container log has the same problem at `trace` ("Feature flag to turn prompt logging off").
 
 pino-pretty solves both: it prints one line per record and can leave fields out. The Fastify gateway's first version used it as a transport target, and it was removed when that gateway was adopted (`9e65629`).
 
-**To decide:** either trust both pino packages and use their features, or write our own logger, a step towards zero runtime dependencies (Security principle 11). The egress proxy also depends on TypeBox, for its config. Either way, a failed write to the log file must still stop the proxy (`egress-requirements.md`, F3).
+**To decide:** either trust both pino packages and use their features, or write our own logger, a step towards zero runtime dependencies (Security principle 11). The egress proxy also depends on TypeBox, for its config. Either way, a failed write to the log file must still stop the proxy (`egress/README.md`, "Failures").
 
 ### Validate `GATEWAY_LOG_FILE` path at startup
 
-`pino/file` runs the file transport in a worker, so when `GATEWAY_LOG_FILE` names a path that can't be created (a missing or unwritable directory, or a file where a directory should be), the transport emits an unhandled `'error'` that crashes the process before `app.listen()`. `mkdir: true` doesn't help: it fails the same way, with `ENOTDIR` or `EACCES`. The gateway should check at startup that the file can be opened, and stop with an error naming the variable and the path if it can't. The egress proxy does this since its phase 7: `egress/src/main.ts` opens the file before building the logger.
+`pino/file` runs the file transport in a worker, so when `GATEWAY_LOG_FILE` names a path that can't be created (a missing or unwritable directory, or a file where a directory should be), the transport emits an unhandled `'error'` that crashes the process before `app.listen()`. `mkdir: true` doesn't help: it fails the same way, with `ENOTDIR` or `EACCES`. The gateway should check at startup that the file can be opened, and stop with an error naming the variable and the path if it can't. The egress proxy does this: `egress/src/main.ts` opens the file before building the logger.
 
 ### Move the gateway and llama-server ports
 
