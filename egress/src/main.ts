@@ -74,8 +74,11 @@ logger.info(
   'listening',
 );
 
-// Open tunnels end with the process, unlogged. pino writes out its log on exit.
+// Open tunnels end with the process, unlogged, so the line says how many connections were open.
+// pino writes out its log on exit.
 function stop(signal: NodeJS.Signals): void {
-  logger.info({ signal }, 'stopping');
-  process.exit(0);
+  server.getConnections((_error, openConnections) => {
+    logger.info({ signal, openConnections }, 'stopping');
+    process.exit(0);
+  });
 }
