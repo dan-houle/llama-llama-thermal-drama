@@ -15,7 +15,7 @@ const HOP_BY_HOP = [
   'expect',
 ];
 
-// A copy of the headers without hop-by-hop ones, including any the Connection header names.
+// Drops any header the Connection header names too.
 export function withoutHopByHop(headers: IncomingHttpHeaders): OutgoingHttpHeaders {
   const dropped = new Set(HOP_BY_HOP);
   for (const name of (headers.connection ?? '').split(',')) {

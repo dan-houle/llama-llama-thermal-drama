@@ -1,79 +1,78 @@
 # egress
 
-The agent's way to the web, rebuilt in phases from [`docs/egress-requirements.md`](../docs/egress-requirements.md) and now at phase 11. The proxy opens a tunnel only to an allowed host on port 443 whose addresses are all public, decrypts it with its own certificate, and sends each request in it to that host as a new HTTPS request without its credential headers, logging every tunnel and request. Inside a tunnel, a request gets a `403` if it names any other site, asks for an upgrade, is itself a CONNECT, or has a method and path its host's rules don't allow. Anything that fails closes the connection or stops the proxy, so nothing leaves unchecked or unrecorded. The sandbox reaches it as `ltd-egress:3948` and trusts its CA through a read-only mount ([`agent/README.md`](../agent/README.md), "The container").
+The agent's only way to the web. The proxy opens a tunnel only to an allowed host, decrypts it with a certificate of its own, checks each request in it against that host's rules, and sends each allowed one to the host as a new HTTPS request. Every tunnel and request leaves a log line, and anything that fails closes the connection or stops the proxy, so nothing leaves unchecked or unrecorded. The sandbox reaches it as `ltd-egress:3948`.
 
 ```
 client ──CONNECT host:443──► ltd-egress:3948
        ◄──TLS, the proxy's certificate──►  ──new HTTPS request──► host:443
 ```
 
+[`docs/egress-control.md`](../docs/egress-control.md) has the threat model and why the proxy terminates TLS.
+
+## Checks
+
+A CONNECT opens a tunnel only to a host on the allowlist, matched exactly, on port 443. That check comes first, so a refused name never reaches a DNS resolver. The proxy then looks up the host's IPv4 addresses, once per tunnel, and refuses the tunnel if any of them is private, loopback, link-local or otherwise not public, since the proxy's network reaches the Mac. Every request in the tunnel goes to the first address.
+
+Inside a tunnel, a request gets a `403` unless:
+
+- its SNI and its one `Host` header are the CONNECT host, exactly, though `Host` may add `:443`. CDNs pick the site from these names, so a mismatch could reach another site on the same CDN.
+- its request line is a plain path, since an absolute URL names its own site.
+- it has no `Upgrade` header and isn't a CONNECT, either of which would carry bytes the proxy doesn't parse.
+- one of the host's rules allows its method and path ("Allowlist").
+
+Before answering, a refusal reads the request's body, up to 16 MiB, so the client gets the `403` before the connection closes.
+
+Any request outside a tunnel, such as plain HTTP sent to the proxy, gets a `403` saying `only HTTPS is allowed`. The proxy's own answers start with `ltd-egress:` and say why, so a client can tell them from a site's.
+
+## What reaches the site
+
+Each allowed request goes out as a new HTTPS request, built from what Node's parser read, so a site never gets bytes that two parsers could read differently. It goes to the address the tunnel checked, with the CONNECT host as its SNI and `Host`, and the site's certificate is checked against the public roots. Hop-by-hop headers are dropped, and so are `Authorization`, `Proxy-Authorization`, `Cookie` and `X-Api-Key`, so a token the agent finds or is fed can't act as anyone. Both bodies stream.
+
+Not supported: HTTP/2, WebSockets and other upgrades, plain-HTTP sites, and private repos and registries, which need credentials. Response bodies aren't logged, and request bodies aren't scanned for secrets.
+
+## Allowlist
+
+| Host                        | Allowed                                                                                            | For                                                                                          |
+| --------------------------- | -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `registry.npmjs.org`        | GET, HEAD                                                                                          | Installs, not `npm publish`                                                                  |
+| `github.com`                | `GET /<owner>/<repo>/info/refs?service=git-upload-pack` and `POST /<owner>/<repo>/git-upload-pack` | `git clone` and `git fetch`, not `git push`                                                  |
+| `raw.githubusercontent.com` | GET, HEAD                                                                                          | Single files from public repos                                                               |
+| `api.github.com`            | GET, HEAD                                                                                          | Issues, pull requests and comments, at GitHub's unauthenticated limit of 60 requests an hour |
+
+The rules are in [`src/policy/allowlist.ts`](src/policy/allowlist.ts): each lists methods and a pattern for the path with its query, anchored at both ends. npm's audit `POST` is refused, which npm doesn't report, so the sandbox turns audits off. Hosts are added by hand after review, from the refusals in the log and the agent's `Egress blocked:` lines. PyPI waits until the image has a Python package tool, and `nodejs.org` and `codeload.github.com` until something needs them.
+
+A change takes effect at the next `pnpm start`, or the next `docker compose up`, which rebuilds the image; `docker compose restart` keeps the old one. The agent learns the hosts from its rules file, so update [`agent/claude-sandbox.example/rules/sandbox.md`](../agent/claude-sandbox.example/rules/sandbox.md) to match, and copy it into `~/.claude-sandbox/rules/` again.
+
 ## Run
 
-From the repo root:
+`pnpm --filter ltd-egress start`, from the repo root, runs it on `127.0.0.1:3948`. [`.env.example`](.env.example) lists each setting at its default. `pnpm start` reads `egress/.env`, and a variable set in the shell wins over the file.
+
+At each start the proxy makes a new CA with `openssl`, and one certificate for every allowed host, then deletes the CA's key. It writes the CA's certificate to `EGRESS_CA_CERT`, `egress/certs/ca.pem` by default. Only the sandbox should trust it, and a restart replaces it. A client needs the proxy's address and its runtime's own setting to trust the certificate, as in the sandbox's [`agent/managed-settings.json`](../agent/managed-settings.json). With curl:
 
 ```sh
-pnpm --filter ltd-egress start
 curl --cacert egress/certs/ca.pem -x http://127.0.0.1:3948 https://registry.npmjs.org/lodash
-HTTPS_PROXY=http://127.0.0.1:3948 NODE_EXTRA_CA_CERTS=egress/certs/ca.pem npm view lodash version
-curl -x http://127.0.0.1:3948 https://registry.npmjs.org/lodash   # fails: the CA isn't trusted
-curl -x http://127.0.0.1:3948 https://example.com                 # 403: host not allowed
-curl -x http://127.0.0.1:3948 http://registry.npmjs.org/lodash    # 403: only HTTPS is allowed
 ```
 
-Each of these names another site inside an allowed tunnel, and gets a `403` that says why:
+`docker compose up`, from the repo root, runs it beside the gateway, also on `127.0.0.1:3948`. Its two networks are its own: `ltd-agent-egress`, shared with the agent alone, and `ltd-egress-bridge`, for its way out and its published port. It reads `egress/.env` too, but `compose.yaml` sets the host, port, log file and CA certificate, which win over the file, and the shell doesn't count. A mount puts the CA certificate in `egress/certs/`, so the command above works against the container too, and the agent mounts that folder read-only ([`agent/README.md`](../agent/README.md), "The container").
 
-```sh
-curl --cacert egress/certs/ca.pem -x http://127.0.0.1:3948 -H 'Host: discord.com' https://registry.npmjs.org/
-curl --cacert egress/certs/ca.pem -x http://127.0.0.1:3948 --request-target https://discord.com/ https://registry.npmjs.org/
-printf 'GET / HTTP/1.1\r\nHost: discord.com\r\nConnection: close\r\n\r\n' | openssl s_client -quiet -proxy 127.0.0.1:3948 -connect registry.npmjs.org:443 -servername discord.com
-```
-
-Reads go through, and writes to the same hosts get a `403`, such as a `PUT` to the registry, which is how `npm publish` starts:
-
-```sh
-HTTPS_PROXY=http://127.0.0.1:3948 NODE_EXTRA_CA_CERTS=egress/certs/ca.pem npm install --prefix "$(mktemp -d)" express
-HTTPS_PROXY=http://127.0.0.1:3948 GIT_SSL_CAINFO=egress/certs/ca.pem git clone https://github.com/octocat/Hello-World "$(mktemp -d)"
-curl --cacert egress/certs/ca.pem -x http://127.0.0.1:3948 -X PUT --data '{}' https://registry.npmjs.org/some-package
-```
-
-An allowed host whose name resolves to an address that isn't public gets a `403` at the CONNECT. Under `pnpm start`, pointing one at loopback in `/etc/hosts` shows it; remove the line afterwards:
-
-```sh
-echo '127.0.0.1 raw.githubusercontent.com' | sudo tee -a /etc/hosts
-sudo dscacheutil -flushcache; sudo killall -HUP mDNSResponder
-curl --cacert egress/certs/ca.pem -x http://127.0.0.1:3948 https://raw.githubusercontent.com/octocat/Hello-World/master/README   # 403
-sudo sed -i '' '/^127\.0\.0\.1 raw\.githubusercontent\.com$/d' /etc/hosts
-sudo dscacheutil -flushcache; sudo killall -HUP mDNSResponder
-```
-
-At each start the proxy makes a new CA, with `openssl`, and one certificate for every allowed host, then deletes the CA's key. It writes the CA's certificate to `EGRESS_CA_CERT`, `egress/certs/ca.pem` by default, for clients to trust. Nothing else should trust it, and a restart replaces it.
-
-The allowed hosts, each with its rules, are in [`src/policy/allowlist.ts`](src/policy/allowlist.ts). A rule lists methods and a pattern for the path with its query, anchored at both ends. A change takes effect at the next `pnpm start`, or the next `docker compose up`, which rebuilds the image; `docker compose restart` keeps the old one. The agent learns the hosts from its rules file, so update [`agent/claude-sandbox.example/rules/sandbox.md`](../agent/claude-sandbox.example/rules/sandbox.md) with any change, and copy it into `~/.claude-sandbox/rules/` again.
-
-[`.env.example`](.env.example) lists each setting at its default. `pnpm start` reads `egress/.env`, and a variable set in the shell wins over the file.
-
-`docker compose up`, from the repo root, runs it beside the gateway, also on `127.0.0.1:3948`. Its two networks are its own: `ltd-agent-egress`, shared with the agent alone, and `ltd-egress-bridge`, for its way out and its published port. It reads `egress/.env` too, but `compose.yaml` sets the host, port, log file and CA certificate, which win over the file, and the shell doesn't count. A mount puts the CA certificate in `egress/certs/`, so the commands above work against the container too, and the agent mounts that folder read-only.
-
-To run `pnpm start` alongside the container, move it off the container's port and give it a log file of its own: `EGRESS_PORT=3947 EGRESS_LOG_FILE=../logs/egress/egress-dev.jsonl pnpm --filter ltd-egress start`. By default both append to `logs/egress/egress.jsonl`, and writes from both sides of Docker Desktop's file sharing can cut each other's lines. Both also write `egress/certs/ca.pem`, and curl and the sandbox trust whichever started last; `docker compose restart egress` makes it the container's again.
-
-The image holds `openssl`, the compiled JavaScript, `package.json` and the runtime dependencies, built in a stage that installs everything from `pnpm-lock.yaml`. `Dockerfile.dockerignore` sends the build only what it copies, so the tests and `egress/.env` stay out.
+To run `pnpm start` alongside the container, give it a port and a log file of its own: `EGRESS_PORT=3947 EGRESS_LOG_FILE=../logs/egress/egress-dev.jsonl pnpm --filter ltd-egress start`. Otherwise both append to `logs/egress/egress.jsonl`, and writes from both sides of Docker Desktop's file sharing can cut each other's lines. Both also write `egress/certs/ca.pem`, and clients trust whichever started last; `docker compose restart egress` makes it the container's again.
 
 ## Logs
 
-Each line is JSON, to stdout and to `EGRESS_LOG_FILE`. pino writes `level` and `time` first and the message, `msg`, last. The fields between come in the order listed here, so the longest, `headers` and `body`, come at the end.
+Each line is JSON, to stdout and to `EGRESS_LOG_FILE`: `level` and `time`, the fields below in the order listed, then `msg`. `EGRESS_LOG_LEVEL` sets how much is kept: at `warn` only refusals and failures, and at `error` no records at all.
 
 A request in a tunnel gets one line once its response has ended, or once it has been refused:
 
 - `request completed` (info), or `request refused` or `request failed` (warn)
-- `method`; `host`: the CONNECT host, where an allowed request goes; and `path`: the request line's target, with its query
-- `status`: the site's; `403` for a refusal; or `502` when the proxy couldn't reach the site or its certificate wasn't trusted. None if the client left first.
+- `method`; `host`, the CONNECT host; and `path`, the request line's target with its query
+- `status`: the site's; `403` for a refusal; or `502` when the proxy couldn't reach the site or didn't trust its certificate. None if the client left first.
 - `reason` for a refusal, and `error` when something failed: `the client left`, `the connection to the site was idle for 120 s` ("Limits"), or the error from the site or the connection to it
 - `durationMs`, and `responseBytes`: the response body, as the site sent it
-- `sni`: the name in the client's TLS handshake, if it sent one, and `address`: the host's address, which the tunnel checked and sends each request to
-- `headers`: every header the client sent, by lowercase name, each with every value sent. `authorization`, `proxy-authorization`, `cookie` and `x-api-key` show as `[Redacted]` and never reach the site, but a credential in a path, query or body is logged and sent as it came.
-- `body`: for a request with a body, refused or not, its `size` and `sha256`, and its first 64 KiB as `text` when that's UTF-8 or as `base64` otherwise, with `truncated` saying whether the body was longer. None for a request without one.
+- `sni`: the name in the client's TLS handshake, if it sent one, and `address`: the address the tunnel checked, where the request went
+- `headers`: every header the client sent, by lowercase name, each with every value sent. The four credential headers show as `[Redacted]`, but a credential in a path, query or body is logged as sent.
+- `body`: for a request with a body, refused or not, its `size` and `sha256`, and its first 64 KiB as `text` when that's UTF-8 or as `base64` otherwise, with `truncated` saying whether the body was longer
 
-A request is refused unless its SNI and its one `Host` header are the CONNECT host, exactly, its request line is a plain path, and it has no `Upgrade` header. `Host` may add `:443`. Then one of the CONNECT host's rules must allow its method and path: `GET` and `HEAD` of any path on the registry, raw files and the API, and on `github.com` only the two requests of a `git clone` or `git fetch`. So `npm install`'s audit `POST` is refused, which npm doesn't report; the sandbox turns audits off. The reasons are `SNI doesn't match the tunnel`, `request line must be a plain path`, `needs exactly one Host header`, `Host doesn't match the tunnel`, `upgrades not allowed` and `method or path not allowed`. A CONNECT inside a tunnel is refused too, as `CONNECT not allowed in a tunnel`. Before answering, a refusal reads the request's body, up to 16 MiB, so the client gets the `403` instead of a reset connection.
+A refusal's `reason` is `SNI doesn't match the tunnel`, `request line must be a plain path`, `needs exactly one Host header`, `Host doesn't match the tunnel`, `upgrades not allowed`, `method or path not allowed` or `CONNECT not allowed in a tunnel`.
 
 A tunnel gets one line once it has closed:
 
@@ -83,11 +82,9 @@ A tunnel gets one line once it has closed:
 - `reason` for a refusal: `host not allowed`, `port not allowed`, or `host resolves to <address>, which isn't public`; and `error` when something failed, such as a failed lookup, `the client left`, a body Node's parser found bad, or one of the limits below
 - `durationMs`, and `requests`: how many requests the tunnel carried, refused ones included
 
-A tunnel that opened, with a `200`, and carried no requests usually means the client doesn't trust the proxy's CA. Node's client, and so npm, finishes the handshake, then checks the certificate and hangs up, which leaves `tunnel closed` with no error. curl and git on the Mac reset the connection during the handshake, which leaves `tunnel failed` with `read ECONNRESET`.
+A tunnel that opened and carried no requests usually means the client doesn't trust the proxy's CA. Node's client, and so npm, finishes the handshake, then checks the certificate and hangs up, which leaves `tunnel closed` with no error. curl and git on the Mac reset the connection during the handshake, which leaves `tunnel failed` with `read ECONNRESET`.
 
-Once a CONNECT's host and port are allowed, the proxy looks up the host's IPv4 addresses, once per tunnel. If any address is private, loopback, link-local or otherwise not on the public internet, the tunnel is refused, since the proxy's network reaches the Mac. Otherwise every request in the tunnel goes to the first address, by the host's name, so the site's certificate is still checked against that name.
-
-Outside a tunnel, any request but a CONNECT, such as a plain-HTTP request sent through the proxy, gets a `403` saying `only HTTPS is allowed`, and a `request refused` line with only its `method`, `url`, `status`, `reason` and `headers`.
+A request outside a tunnel gets a `request refused` line with only its `method`, `url`, `status`, `reason` and `headers`.
 
 ## Limits
 
@@ -98,49 +95,30 @@ Each is a setting in [`.env.example`](.env.example), shown here at its default:
 - **10 minutes with nothing moving in a tunnel** (`EGRESS_TUNNEL_IDLE_SECONDS`). The tunnel fails with `tunnel idle for 600 s`. Between requests, Node's keep-alive limit closes a tunnel sooner, about 6 seconds after its last response, as `tunnel closed`.
 - **2 minutes with nothing moving on a request's connection to its site** (`EGRESS_SITE_IDLE_SECONDS`). Before the response the client gets a `502`, and partway through its response is cut off. Either way the request fails with `the connection to the site was idle for 120 s`. Keep this below the tunnel's limit, so a stalled request is ended by this one and its line says why.
 
-The idle limits count bytes either way, so a download, upload or clone that keeps moving is never cut off. Outside a tunnel, Node answers `408`, with no line, to a connection that hasn't sent a whole request head within 60 seconds.
+The idle limits count bytes either way, so a download, upload or clone that keeps moving is never cut off. Request bodies have no cap: they stream, and only a sample is kept. Outside a tunnel, Node answers `408`, with no line, to a connection that hasn't sent a whole request head within 60 seconds.
 
 ## Failures
 
-- **Bytes Node's HTTP parser rejects** get its `400`, or `431` for headers over 16 KiB, outside a tunnel or in one. That includes framing two parsers could read differently, such as `Content-Length` with `Transfer-Encoding`, two lengths, or a folded header. Nothing is logged for them (decided 2026-11-15, `docs/egress-requirements.md`, L4).
+- **Bytes Node's HTTP parser rejects** get its `400`, or `431` for headers over 16 KiB, with no line, outside a tunnel or in one. That includes framing two parsers could read differently, such as `Content-Length` with `Transfer-Encoding`, two lengths, or a folded header.
 - **A body Node finds bad partway through,** such as a `Transfer-Encoding` that isn't `chunked` or a broken chunk, gets its `400` once the proxy has the request. The site never gets that request whole. Its line is `request failed` with `the client left`, and the tunnel's line names the parse error.
 - **Framing Node accepts** goes out as framing of its own: chunked, without the client's codings or chunk extensions, or the `Content-Length` Node read, so `010` goes out as `10`.
 - **A bug in the proxy's own handling** closes the connection and logs `tunnel handler failed` with the CONNECT target, or `request handler failed` with the request's `method`, `host` and `path`, at error level, in place of the usual line.
 - **A log file that can't be opened at start** stops the proxy before it listens, with `ltd-egress: cannot open EGRESS_LOG_FILE:` and the cause on stderr. So do the certificates failing and the port being taken, logged as `cannot make the certificates` and `cannot listen`.
-- **A record that can't be written later,** such as on a full disk, crashes the proxy with Node's error on stderr, so nothing goes out unrecorded. Restart it once the log can be written.
-- **A tunnel still open when the proxy stops or crashes** ends with it and leaves no line, though a request in flight may have sent part of its body (accepted 2026-11-15, `docs/egress-requirements.md`, open decision 5).
+- **A line that can't be written later,** such as on a full disk, crashes the proxy with Node's error on stderr, so nothing goes out unrecorded. Restart it once the log can be written.
+- **A tunnel still open when the proxy stops or crashes** ends with it and leaves no line, though a request in flight may have sent part of its body. This is accepted: the agent can't stop the proxy, and recording a stop couldn't cover a crash.
 
 ## Code
 
-| Path           | What's in it                                                                                                                                                                        |
-| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/main.ts`  | Startup: config, logger, certificates, listener                                                                                                                                     |
-| `src/config/`  | Defaults, and `resolveConfig` to read the variables over them                                                                                                                       |
-| `src/certs/`   | `issueCertificates`, the CA and leaf made at each start                                                                                                                             |
-| `src/server/`  | `buildProxyServer`, the listener; `refusePlainRequest`; `sendText`                                                                                                                  |
-| `src/tunnel/`  | `serveTunnel`, one CONNECT from start to its log line; `parseConnectTarget`; `lookupAddresses`; `endWithStatus`                                                                     |
-| `src/request/` | `serveRequest`, one request in a tunnel from start to its log line; `refuseRequest` and `refuseConnectInTunnel`; the options and headers of the new request                         |
-| `src/policy/`  | The allowlist and its rules; the credential headers; `connectRefusal` and `addressRefusal`, the checks of each CONNECT; and `requestRefusal`, the check of each request in a tunnel |
-| `src/log/`     | The logger's options, and the tunnel's and request's log lines                                                                                                                      |
-| `src/util/`    | Small helpers for errors, timing and a client that leaves                                                                                                                           |
+| Path           | What's in it                                                                                                                     |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `src/main.ts`  | Startup: config, logger, certificates, listener                                                                                  |
+| `src/config/`  | Defaults, and `resolveConfig` to read the variables over them                                                                    |
+| `src/certs/`   | `issueCertificates`, the CA and leaf made at each start                                                                          |
+| `src/server/`  | `buildProxyServer`, the listener; `refusePlainRequest`; `sendText`                                                               |
+| `src/tunnel/`  | `serveTunnel`, one CONNECT from start to its log line, and its steps                                                             |
+| `src/request/` | `serveRequest`, one request in a tunnel from start to its log line; its refusals; and the options and headers of the new request |
+| `src/policy/`  | The allowlist; the credential headers; and `connectRefusal`, `addressRefusal` and `requestRefusal`, the checks under "Checks"    |
+| `src/log/`     | The logger's options, the tunnel's and request's lines, and the body sample                                                      |
+| `src/util/`    | Small helpers for errors, timing and a client that leaves                                                                        |
 
-Messages follow one rule (decided 2026-11-14):
-
-- The proxy's own answers to clients start with `ltd-egress:`, through `sendText` and `endWithStatus`, so a client can tell them from a site's.
-- Plain-text messages on stderr start with `ltd-egress:` too, the program's name.
-- Log lines are JSON with no prefix, since the stream or file they're in already says where they came from.
-
-## Development
-
-From `egress/`:
-
-```sh
-pnpm check              # type check
-pnpm test               # unit tests, no connections
-pnpm test:integration   # the proxy over loopback, with a local HTTPS site
-pnpm lint
-pnpm format             # or pnpm format:check
-pnpm check-all          # all of the above, checking only
-```
-
-The certificate tests and the integration tests run `openssl`.
+The proxy's own answers to clients, through `sendText` and `endWithStatus`, and its plain-text messages on stderr start with `ltd-egress:`. JSON log lines have no prefix, since the stream or file they're in already says where they came from.

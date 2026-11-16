@@ -10,12 +10,11 @@ export const defaults: Config = {
   // Longer than the site's limit, so a request that stalls is ended by that limit and its record
   // says so.
   EGRESS_TUNNEL_IDLE_SECONDS: 600,
-  // GitHub went quiet for over 5 s while building a shallow clone's pack, and under 30 s for all of
-  // nodejs/node's history (2026-11-15).
+  // GitHub went quiet for over 5 s while building a clone's pack, but under 30 s even for all of
+  // nodejs/node's history.
   EGRESS_SITE_IDLE_SECONDS: 120,
   EGRESS_LOG_LEVEL: 'info',
-  // The repo's logs folder, from src/config/ or dist/config/.
+  // The repo's logs folder and the package's certs folder, from src/config/ or dist/config/.
   EGRESS_LOG_FILE: fileURLToPath(new URL('../../../logs/egress/egress.jsonl', import.meta.url)),
-  // The package's certs folder, from src/config/ or dist/config/.
   EGRESS_CA_CERT: fileURLToPath(new URL('../../certs/ca.pem', import.meta.url)),
 };

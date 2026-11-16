@@ -48,7 +48,7 @@ export async function serveTunnel(
     return;
   }
 
-  // Before connecting, so a refused name never reaches a DNS resolver.
+  // Before the lookup, so a refused name never reaches a DNS resolver.
   const refusal = connectRefusal(target);
   if (refusal !== null) {
     endWithStatus(clientSocket, 403, refusal);
@@ -162,9 +162,9 @@ export async function serveTunnel(
     tlsSocket.destroy(new Error(`tunnel idle for ${timeouts.tunnelIdleMs / 1000} s`));
   });
 
-  // Node's HTTP parser, for the decrypted bytes: a server that never listens reads requests from a
-  // socket handed to it. One per tunnel, so each request knows its tunnel's host from here. Host
-  // isn't required, so a request without one still gets the refusal and its log line.
+  // Node's HTTP parser for the decrypted bytes: a server that never listens reads requests from a
+  // socket handed to it. One per tunnel, so each request knows its tunnel's host. Host isn't
+  // required, so a request without one still gets the refusal and its log line.
   const tunnelServer = createServer({ requireHostHeader: false }, (tunnelReq, tunnelRes) => {
     requests += 1;
     // The handshake has set the SNI by now, or false if the client sent none.

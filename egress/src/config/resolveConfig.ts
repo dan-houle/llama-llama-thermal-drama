@@ -4,8 +4,8 @@ import { defaults } from './defaults.ts';
 
 // Throws on the first invalid variable, naming it but not its value.
 export function resolveConfig(env: Record<string, string | undefined>): Config {
-  // TypeBox changes an object that isn't plain, such as process.env, in place: it deletes the
-  // variables the schema doesn't name, and process.env turns decoded values back into strings.
+  // A copy, since TypeBox changes an object that isn't plain, such as process.env, in place: it
+  // deletes the variables the schema doesn't name, and process.env turns numbers back into strings.
   const variables = { ...env };
   const [error] = Value.Errors(ConfigSchema, variables);
   if (error?.keyword === 'required') {

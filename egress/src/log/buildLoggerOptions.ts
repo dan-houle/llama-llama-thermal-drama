@@ -26,8 +26,7 @@ export function buildLoggerOptions(options: { logLevel: Level; logFile: string }
     timestamp: stdTimeFunctions.isoTime,
     // No pid or hostname on each line.
     base: null,
-    // Credential headers in a request's record or a plain-HTTP refusal's line. A credential under
-    // another name, or in a path, query or body, is logged as sent (egress-requirements.md, L2).
+    // A credential under another header name, or in a path, query or body, is logged as sent.
     redact: credentialHeaders.map((name) => `headers["${name}"]`),
     transport: {
       targets: [consoleTarget, fileTarget],

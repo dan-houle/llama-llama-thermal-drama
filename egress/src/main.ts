@@ -29,7 +29,6 @@ const logger = pino(
   }),
 );
 
-// New at each start. Only the CA's certificate is written out, for clients to trust.
 let certificates: Certificates;
 try {
   certificates = issueCertificates([...allowlist.keys()]);
@@ -67,7 +66,7 @@ logger.info(
   'listening',
 );
 
-// Open tunnels end with the process. pino writes out its log on exit.
+// Open tunnels end with the process, unlogged. pino writes out its log on exit.
 function stop(signal: NodeJS.Signals): void {
   logger.info({ signal }, 'stopping');
   process.exit(0);

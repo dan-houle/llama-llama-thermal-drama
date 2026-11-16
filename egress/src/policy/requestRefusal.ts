@@ -32,7 +32,6 @@ export function requestRefusal(request: {
   if (upgrade) {
     return 'upgrades not allowed';
   }
-  // A host without rules allows nothing.
   const rules = allowlist.get(connectHost) ?? [];
   if (!rules.some((rule) => rule.methods.includes(method) && rule.path.test(target))) {
     return 'method or path not allowed';

@@ -18,9 +18,8 @@ keyUsage = critical, keyCertSign, cRLSign
 subjectKeyIdentifier = hash
 `;
 
-// A new CA and one leaf for the given hosts, made with openssl since Node can't make certificates.
-// The CA's key is deleted with the working directory, so even a compromised proxy can't issue a
-// certificate for another name.
+// Made with openssl, since Node can't make certificates. The CA's key is deleted with the working
+// directory, so even a compromised proxy can't issue a certificate for another name.
 export function issueCertificates(hosts: string[]): Certificates {
   const leafExtensions = `basicConstraints = critical, CA:FALSE
 keyUsage = critical, digitalSignature
