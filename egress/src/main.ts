@@ -17,15 +17,15 @@ const config = resolveConfig(process.env);
 try {
   mkdirSync(dirname(config.EGRESS_LOG_FILE), { recursive: true });
   closeSync(openSync(config.EGRESS_LOG_FILE, 'a'));
-} catch (err) {
-  console.error(`ltd-egress: cannot open EGRESS_LOG_FILE: ${errorMessage(err)}`);
+} catch (error) {
+  console.error(`ltd-egress: cannot open EGRESS_LOG_FILE: ${errorMessage(error)}`);
   process.exit(1);
 }
 
 const logger = pino(
   buildLoggerOptions({
-    logLevel: config.EGRESS_LOG_LEVEL,
-    logFile: config.EGRESS_LOG_FILE,
+    level: config.EGRESS_LOG_LEVEL,
+    file: config.EGRESS_LOG_FILE,
   }),
 );
 

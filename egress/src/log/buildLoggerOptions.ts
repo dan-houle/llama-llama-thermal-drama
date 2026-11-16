@@ -6,13 +6,11 @@ import {
 } from 'pino';
 import { credentialHeaders } from '../policy/credentialHeaders.ts';
 
-export function buildLoggerOptions(options: { logLevel: Level; logFile: string }): LoggerOptions {
-  const { logLevel: level, logFile } = options;
-
+export function buildLoggerOptions({ level, file }: { level: Level; file: string }): LoggerOptions {
   const fileTarget: TransportTargetOptions = {
     target: 'pino/file',
     level,
-    options: { destination: logFile, mkdir: true },
+    options: { destination: file, mkdir: true },
   };
 
   const consoleTarget: TransportTargetOptions = {
