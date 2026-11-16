@@ -100,6 +100,7 @@ Before sessions run unattended, decide whether a refusal stops all traffic until
 
 - a name mismatch (SNI, `Host` or an absolute-form request line)
 - an upgrade
+- a GET or HEAD with a body
 - a CONNECT inside a tunnel
 - an address that isn't public
 - unparsed bytes, which would need a `clientError` listener, since the proxy doesn't see them (`egress/README.md`, "Failures")

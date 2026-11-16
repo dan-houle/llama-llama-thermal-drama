@@ -11,8 +11,9 @@ export function requestRefusal(request: {
   target: string; // the request line's target
   hostHeaders: string[];
   upgrade: boolean; // whether there's an Upgrade header
+  hasBody: boolean; // whether the head says a body follows
 }): string | null {
-  const { connectHost, sni, method, target, hostHeaders, upgrade } = request;
+  const { connectHost, sni, method, target, hostHeaders, upgrade, hasBody } = request;
   if (sni !== connectHost) {
     return "SNI doesn't match the tunnel";
   }
@@ -31,6 +32,11 @@ export function requestRefusal(request: {
   // An upgrade would switch the connection to a protocol the proxy doesn't parse.
   if (upgrade) {
     return 'upgrades not allowed';
+  }
+  // A site may ignore a GET's framing and read its body as another request, and no allowed client
+  // sends one.
+  if (hasBody && (method === 'GET' || method === 'HEAD')) {
+    return "GET and HEAD can't have a body";
   }
   const rules = allowlist.get(connectHost) ?? [];
   if (!rules.some((rule) => rule.methods.includes(method) && rule.path.test(target))) {

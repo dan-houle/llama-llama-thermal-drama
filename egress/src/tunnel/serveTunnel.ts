@@ -1,4 +1,5 @@
 import { createServer, type IncomingMessage } from 'node:http';
+import { Agent } from 'node:https';
 import type { Socket } from 'node:net';
 import { TLSSocket, type SecureContext } from 'node:tls';
 import type { Logger } from 'pino';
@@ -162,6 +163,10 @@ export async function serveTunnel(
     tlsSocket.destroy(new Error(`tunnel idle for ${timeouts.tunnelIdleMs / 1000} s`));
   });
 
+  // The tunnel's own connections to the site, reused between its requests. If a site ever read one
+  // request as two, the extra answer could reach only this tunnel's client.
+  const siteAgent = new Agent({ keepAlive: true });
+
   // Node's HTTP parser for the decrypted bytes: a server that never listens reads requests from a
   // socket handed to it. One per tunnel, so each request knows its tunnel's host. Host isn't
   // required, so a request without one still gets the refusal and its log line.
@@ -177,6 +182,7 @@ export async function serveTunnel(
       target.host,
       address,
       sni,
+      siteAgent,
       timeouts.siteIdleMs,
       logger,
     ).catch((err: unknown) => {
@@ -200,6 +206,8 @@ export async function serveTunnel(
   await closed;
   // In case the tunnel closed before its handshake ended.
   clearTimeout(handshakeTimer);
+  // Closes the connections the tunnel kept open to the site.
+  siteAgent.destroy();
 
   logTunnelOutcome(logger, {
     result: tunnelError === undefined ? 'closed' : 'failed',

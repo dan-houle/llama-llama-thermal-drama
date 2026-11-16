@@ -47,6 +47,23 @@ test('sends the length as the number Node read, without leading zeros', () => {
   }
 });
 
+test("sends a chunked body chunked, whatever the method and the client's codings", () => {
+  for (const method of ['GET', 'DELETE', 'POST']) {
+    const options = buildSiteRequestOptions({
+      host: 'github.com',
+      address: '140.82.112.3',
+      method,
+      path: '/',
+      headers: { 'transfer-encoding': 'gzip, chunked' },
+    });
+    assert.deepEqual(
+      options.headers,
+      { host: 'github.com', 'transfer-encoding': 'chunked' },
+      method,
+    );
+  }
+});
+
 test('adds a Host header when the client sent none', () => {
   const options = buildSiteRequestOptions({
     host: 'github.com',

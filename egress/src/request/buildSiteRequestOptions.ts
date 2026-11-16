@@ -22,6 +22,11 @@ export function buildSiteRequestOptions(request: {
   if (headers['content-length'] !== undefined) {
     siteHeaders['content-length'] = String(BigInt(headers['content-length']));
   }
+  // Node chunks a body on its own only for some methods, such as POST, and a body without framing
+  // would reach the site as another request.
+  if (headers['transfer-encoding'] !== undefined) {
+    siteHeaders['transfer-encoding'] = 'chunked';
+  }
   return {
     host: address,
     port: 443,

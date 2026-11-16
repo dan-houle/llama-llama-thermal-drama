@@ -231,6 +231,44 @@ test('sends no credential headers to the site', { timeout: 5000 }, async (t) => 
 });
 
 test(
+  "keeps a tunnel's connections to the site to itself, reused between its requests and closed with it",
+  { timeout: 5000 },
+  async (t) => {
+    const { port, lines } = await startProxy(t);
+    const siteSockets = new Map<string, Socket>();
+    const recordSocket = (req: IncomingMessage) => {
+      siteSockets.set(String(req.url), req.socket);
+    };
+    site.on('request', recordSocket);
+    t.after(() => site.off('request', recordSocket));
+    const first = await openTunnel(port);
+    first.resume();
+
+    // The first tunnel stays open, with its connection to the site idle.
+    first.write('GET /first HTTP/1.1\r\nHost: registry.npmjs.org\r\n\r\n');
+    while (!lines.some((line) => line['msg'] === 'request completed')) {
+      await setImmediate(undefined, { signal: t.signal });
+    }
+    await requestThroughProxy(
+      port,
+      'GET /other-tunnel HTTP/1.1\r\nHost: registry.npmjs.org\r\nConnection: close\r\n\r\n',
+    );
+    first.write(
+      'GET /first-again HTTP/1.1\r\nHost: registry.npmjs.org\r\nConnection: close\r\n\r\n',
+    );
+    await untilClosed(first);
+
+    const firstSocket = siteSockets.get('/first');
+    assert.ok(firstSocket !== undefined);
+    assert.equal(siteSockets.get('/first-again'), firstSocket);
+    assert.notEqual(siteSockets.get('/other-tunnel'), firstSocket);
+    if (!firstSocket.closed) {
+      await once(firstSocket, 'close', { signal: t.signal });
+    }
+  },
+);
+
+test(
   'refuses a Host that is not the CONNECT host once its body has arrived, reaches no site, and logs the names',
   { timeout: 5000 },
   async (t) => {
@@ -344,6 +382,39 @@ test('refuses an upgrade, and logs it', { timeout: 5000 }, async (t) => {
   const line = await logLine(lines, 'request refused', t.signal);
   assert.equal(line['reason'], 'upgrades not allowed');
 });
+
+test(
+  'refuses a GET or HEAD with a body once it has arrived, reaches no site, and logs it',
+  { timeout: 5000 },
+  async (t) => {
+    const siteRequestsBefore = siteRequests.length;
+    // A request no rule allows, which a site reading the body as the next request would get.
+    const smuggled =
+      'PUT /some-package HTTP/1.1\r\nHost: registry.npmjs.org\r\nContent-Length: 0\r\n\r\n';
+    const chunked = `${Buffer.byteLength(smuggled).toString(16)}\r\n${smuggled}\r\n0\r\n\r\n`;
+    const head = (method: string) =>
+      `${method} /lodash HTTP/1.1\r\nHost: registry.npmjs.org\r\nConnection: close\r\n`;
+
+    for (const [name, request] of [
+      ['a chunked GET', `${head('GET')}Transfer-Encoding: chunked\r\n\r\n${chunked}`],
+      ['a chunked HEAD', `${head('HEAD')}Transfer-Encoding: chunked\r\n\r\n${chunked}`],
+      [
+        'a GET with a length',
+        `${head('GET')}Content-Length: ${Buffer.byteLength(smuggled)}\r\n\r\n${smuggled}`,
+      ],
+    ] as const) {
+      const { port, lines } = await startProxy(t);
+
+      const { head: answer } = await requestThroughProxy(port, request);
+
+      assert.match(answer, /^HTTP\/1\.1 403 /, name);
+      const line = await logLine(lines, 'request refused', t.signal);
+      assert.equal(line['reason'], "GET and HEAD can't have a body", name);
+      assert.equal((line['body'] as Record<string, unknown>)['text'], smuggled, name);
+    }
+    assert.equal(siteRequests.length, siteRequestsBefore);
+  },
+);
 
 test(
   'refuses an npm publish once its body has arrived, reaches no site, and logs it',

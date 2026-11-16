@@ -1,6 +1,6 @@
 import { once } from 'node:events';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { request } from 'node:https';
+import { request, type Agent } from 'node:https';
 import { finished } from 'node:stream/promises';
 import type { Logger } from 'pino';
 import { logRequestOutcome } from '../log/logRequestOutcome.ts';
@@ -10,6 +10,7 @@ import { sendText } from '../server/sendText.ts';
 import { abortWhenClientLeaves } from '../util/abortWhenClientLeaves.ts';
 import { errorMessage } from '../util/errorMessage.ts';
 import { millisecondsSince } from '../util/millisecondsSince.ts';
+import { announcesBody } from './announcesBody.ts';
 import { buildSiteRequestOptions } from './buildSiteRequestOptions.ts';
 import { refuseRequest } from './refuseRequest.ts';
 import { withoutHopByHop } from './withoutHopByHop.ts';
@@ -22,6 +23,7 @@ export async function serveRequest(
   host: string,
   address: string,
   sni: string | undefined,
+  siteAgent: Agent,
   siteIdleMs: number,
   logger: Logger,
 ): Promise<void> {
@@ -44,6 +46,7 @@ export async function serveRequest(
     hostHeaders,
     // Node's server passes an upgrade here, since nothing listens for 'upgrade'.
     upgrade: req.headers.upgrade !== undefined,
+    hasBody: announcesBody(req.headers),
   });
   if (refusal !== null) {
     try {
@@ -93,6 +96,7 @@ export async function serveRequest(
   try {
     const siteRequest = request({
       ...buildSiteRequestOptions({ host, address, method, path, headers: req.headers }),
+      agent: siteAgent,
       signal,
       timeout: siteIdleMs,
     });

@@ -18,6 +18,7 @@ Inside a tunnel, a request gets a `403` unless:
 - its SNI and its one `Host` header are the CONNECT host, exactly, though `Host` may add `:443`. CDNs pick the site from these names, so a mismatch could reach another site on the same CDN.
 - its request line is a plain path, since an absolute URL names its own site.
 - it has no `Upgrade` header and isn't a CONNECT, either of which would carry bytes the proxy doesn't parse.
+- if it's a GET or HEAD, it has no body, since a site may ignore a GET's framing and read the body as another request. `Content-Length: 0` counts as none.
 - one of the host's rules allows its method and path ("Allowlist").
 
 Before answering, a refusal reads the request's body, up to 16 MiB, so the client gets the `403` before the connection closes.
@@ -26,7 +27,7 @@ Any request outside a tunnel, such as plain HTTP sent to the proxy, gets a `403`
 
 ## What reaches the site
 
-Each allowed request goes out as a new HTTPS request, built from what Node's parser read, so a site never gets bytes that two parsers could read differently. It goes to the address the tunnel checked, with the CONNECT host as its SNI and `Host`, and the site's certificate is checked against the public roots. Hop-by-hop headers are dropped, and so are `Authorization`, `Proxy-Authorization`, `Cookie` and `X-Api-Key`, so a token the agent finds or is fed can't act as anyone. Both bodies stream.
+Each allowed request goes out as a new HTTPS request, built from what Node's parser read, so a site never gets bytes that two parsers could read differently. It goes to the address the tunnel checked, with the CONNECT host as its SNI and `Host`, and the site's certificate is checked against the public roots. Hop-by-hop headers are dropped, and so are `Authorization`, `Proxy-Authorization`, `Cookie` and `X-Api-Key`, so a token the agent finds or is fed can't act as anyone. Both bodies stream. Each tunnel has its own connections to the site, reused between its requests and closed with it, so a site that misreads one tunnel's request can't answer another tunnel.
 
 Not supported: HTTP/2, WebSockets and other upgrades, plain-HTTP sites, and private repos and registries, which need credentials. Response bodies aren't logged, and request bodies aren't scanned for secrets.
 
@@ -72,7 +73,7 @@ A request in a tunnel gets one line once its response has ended, or once it has 
 - `headers`: every header the client sent, by lowercase name, each with every value sent. The four credential headers show as `[Redacted]`, but a credential in a path, query or body is logged as sent.
 - `body`: for a request with a body, refused or not, its `size` and `sha256`, and its first 64 KiB as `text` when that's UTF-8 or as `base64` otherwise, with `truncated` saying whether the body was longer
 
-A refusal's `reason` is `SNI doesn't match the tunnel`, `request line must be a plain path`, `needs exactly one Host header`, `Host doesn't match the tunnel`, `upgrades not allowed`, `method or path not allowed` or `CONNECT not allowed in a tunnel`.
+A refusal's `reason` is `SNI doesn't match the tunnel`, `request line must be a plain path`, `needs exactly one Host header`, `Host doesn't match the tunnel`, `upgrades not allowed`, `GET and HEAD can't have a body`, `method or path not allowed` or `CONNECT not allowed in a tunnel`.
 
 A tunnel gets one line once it has closed:
 
