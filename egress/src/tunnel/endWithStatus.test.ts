@@ -1,16 +1,23 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import { PassThrough } from 'node:stream';
-import { text } from 'node:stream/consumers';
 import { endWithStatus } from './endWithStatus.ts';
 
-test('writes a whole HTTP response and ends the socket', async () => {
-  const socket = new PassThrough();
+// The timeout fails the test if the socket never closes, which would otherwise hang the run.
+test('writes a whole HTTP response, then closes the socket', { timeout: 1000 }, async () => {
+  // A stream that stays open once ended, as a socket does until both sides have closed.
+  const socket = new PassThrough({ autoDestroy: false });
+  let received = '';
+  socket.on('data', (chunk: Buffer) => {
+    received += String(chunk);
+  });
 
   endWithStatus(socket, 502, 'could not connect to the site');
+  await once(socket, 'close');
 
   assert.equal(
-    await text(socket),
+    received,
     'HTTP/1.1 502 Bad Gateway\r\n' +
       'content-type: text/plain\r\n' +
       'content-length: 42\r\n' +
@@ -18,4 +25,5 @@ test('writes a whole HTTP response and ends the socket', async () => {
       '\r\n' +
       'ltd-egress: could not connect to the site\n',
   );
+  assert.equal(socket.destroyed, true);
 });
