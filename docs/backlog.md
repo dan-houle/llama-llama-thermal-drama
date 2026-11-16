@@ -44,7 +44,7 @@ Found in review 2026-11-08, untested. The Host check (`gateway/src/guards/reject
 
 ### A late upstream error might crash the gateway
 
-Found in review 2026-11-13, untested. `requestUpstream` (`gateway/src/upstream/requestUpstream.ts`) listens for the upstream request's `'error'` only through `once(outgoing, 'response')`, so no listener is left once the response has started. If llama-server's connection fails mid-stream and Node emits that error on the request, nothing listens for it, and an unheard `'error'` crashes the process. The egress proxy keeps a listener on its site request for its whole life for this reason (`egress/src/request/serveRequest.ts`). Next step: reproduce it with a fake upstream that resets mid-response; if the gateway crashes, keep an `'error'` listener on the request until it closes.
+Found in review 2026-11-13, untested. `requestUpstream` (`gateway/src/upstream/requestUpstream.ts`) listens for the upstream request's `'error'` only through `once(outgoing, 'response')`, so no listener is left once the response has started. If llama-server's connection fails mid-stream and Node emits that error on the request, nothing listens for it, and an unheard `'error'` crashes the process. The egress proxy keeps a listener on its site request for its whole life for this reason (`egress/src/request/sendToSite.ts`). Next step: reproduce it with a fake upstream that resets mid-response; if the gateway crashes, keep an `'error'` listener on the request until it closes.
 
 ### A session can fill the disk through the egress log
 
@@ -61,11 +61,15 @@ Next step: decide this with "Egress tripwire".
 
 ### Node answers an unknown `Expect` with `417`, and the request leaves no record
 
-Found in review 2026-11-15. When a request's `Expect` isn't `100-continue`, Node answers `417` itself unless something listens for `checkExpectation`, and neither the proxy's server nor a tunnel's does (`egress/src/server/buildProxyServer.ts`, `egress/src/tunnel/serveTunnel.ts`). Nothing reaches the site, but the request never reaches `serveRequest`, so it gets no `request refused` line and the tunnel's `requests` count leaves it out. An agent could try a `PUT` publish this way without a record, and a tripwire would miss it ("Egress tripwire"). Reproduced over loopback: a `PUT` with `Expect: x` got `417`, and the only line was for the next request in the tunnel. Next step: listen for `checkExpectation` on both servers and refuse the request through the usual path, with a reason such as `Expect not supported`, added to the README's list.
+Found in review 2026-11-15. When a request's `Expect` isn't `100-continue`, Node answers `417` itself unless something listens for `checkExpectation`, and neither the proxy's server nor a tunnel's does (`egress/src/server/buildProxyServer.ts`, `egress/src/tunnel/runTunnel.ts`). Nothing reaches the site, but the request never reaches `serveRequest`, so it gets no `request refused` line and the tunnel's `requests` count leaves it out. An agent could try a `PUT` publish this way without a record, and a tripwire would miss it ("Egress tripwire"). Reproduced over loopback: a `PUT` with `Expect: x` got `417`, and the only line was for the next request in the tunnel. Next step: listen for `checkExpectation` on both servers and refuse the request through the usual path, with a reason such as `Expect not supported`, added to the README's list.
 
-### A body sent after an early response isn't counted in its line
+### A body sent after an early response isn't counted in its line, and can stall its tunnel
 
-Found in review 2026-11-15. A request's line is written once its response ends, but if the site answered before reading the whole body, `req.pipe(siteRequest)` in `egress/src/request/serveRequest.ts` keeps sending, so the line's `body.size` and `sha256` cover less than went out. Reproduced over loopback: a 4 MiB `POST` to a site that answered at once logged 65,536 bytes while the site received 131,072. Only `git-upload-pack` takes a body, and an attacker can't read what it's sent, so this is a gap in the record, not a way out. Next step: when the response ends before the body has, either write the line once the body has ended too, or stop sending and close the tunnel after the response.
+Found in review 2026-11-15. A request's line is written once its response ends, but if the site answered before reading the whole body, `req.pipe(siteRequest)` in `egress/src/request/sendToSite.ts` keeps sending, so the line's `body.size` and `sha256` cover less than went out. Reproduced over loopback: a 4 MiB `POST` to a site that answered at once logged 65,536 bytes while the site received 131,072. Only `git-upload-pack` takes a body, and an attacker can't read what it's sent, so this is a gap in the record, not a way out.
+
+Found in review 2026-11-16: when that site keeps its connection open, the tunnel stalls too. Node's HTTP client stops listening for the socket's `'drain'` once a response has ended, so a pipe that was waiting for it never resumes. The rest of the body is never read, the next request in the tunnel gets no answer, and the tunnel stays until its idle limit ends it as `tunnel idle for 600 s`. Reproduced over loopback with an 8 MiB `POST`: the site received 196,608 bytes and the client's next request went unanswered. A site that closes its connection after the early answer doesn't stall the tunnel.
+
+Next step: when the response ends before the body has, either write the line once the body has ended too, or stop sending and close the tunnel after the response. Only the second also ends the stall.
 
 ### Slash-command output goes into the model's context with terminal color codes
 
@@ -124,7 +128,7 @@ Before sessions run unattended, decide whether a refusal stops all traffic until
 - a GET or HEAD with a body
 - a CONNECT inside a tunnel
 - an address that isn't public
-- unparsed bytes, which would need a `clientError` listener, since the proxy doesn't see them (`egress/README.md`, "Failures")
+- unparsed bytes: in a tunnel, the `tunnel failed` line with a parse error already records them, and outside one they would need a `clientError` listener, since the proxy doesn't see them (`egress/README.md`, "Failures")
 - a refused method other than `GET` or `HEAD`, such as a publish or push
 
 A host not on the allowlist, and a `GET` or `HEAD` of a path the rules don't list, stay log only, since an agent looking up docs or PyPI causes them routinely. The `Egress blocked:` lines the agent reports in real sessions (`agent/claude-sandbox.example/rules/sandbox.md`) can show whether normal work ever causes a latching refusal.
@@ -148,7 +152,6 @@ Found in review 2026-11-15. None is a way out today:
 
 - **A target starting with `//`,** such as `//evil.example/x`, passes the plain-path check in `requestRefusal`. It still goes to the allowed host's address, SNI and `Host`, so only a site that read it as a URL naming its own host would misroute it. Refusing a target that starts with `//` would close that.
 - **The CA has no name constraints** (`egress/src/certs/issueCertificates.ts`). Its key is deleted once the leaf is made, so this matters only if its certificate were trusted somewhere else. `nameConstraints` listing the allowed hosts would limit it; check that LibreSSL accepts them.
-- **Credential redaction in the log has no test.** The integration test's logger has no `redact` setting, and `buildLoggerOptions` has no test. A unit test that logs the four credential headers with `buildLoggerOptions`' `redact` setting would pin it.
 - **A token in a query string goes to the site,** unverified: `raw.githubusercontent.com` may accept `?token=` for a private repo's file, and its rule allows any path. That would read with a token the agent found, not write. Check how it treats `?token=` before deciding whether to refuse it.
 
 ### Explore a named Docker volume per project for the config dir
@@ -193,7 +196,7 @@ The gateway and the egress proxy each have a bridge of their own, `ltd-gateway-b
 
 ### Tests and CI for the boundary
 
-The gateway's unit tests check that a refused request isn't forwarded or read, that a body over the limit gets `413`, and that the key goes to `llama-server` but never into the log. Nothing checked in covers the compose network, and there's no CI, so `pnpm check` and `pnpm test` only run by hand. Next step: CI for those commands. The network checks need Docker, so they stay in Verify for now.
+The gateway's unit tests check that a refused request isn't forwarded or read, that a body over the limit gets `413`, and that the key goes to `llama-server` but never into the log. Nothing checked in covers the compose network, and there's no CI, so `pnpm check` and `pnpm test` only run by hand. The egress integration tests that pin Node's parser run on the Mac's Node, while the image takes the newest `node:24` at each start, so they don't cover the Node the proxy runs on. Next step: CI for those commands, with the egress tests on the image's Node. The network checks need Docker, so they stay in Verify for now.
 
 ### Don't echo the upstream address when a connection fails
 
