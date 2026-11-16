@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildSiteRequestOptions } from './buildSiteRequestOptions.ts';
 
-test("sends to the checked address by the host's name, without hop-by-hop or credential headers", () => {
+test("sends to the checked address by the host's name, always checking the site's certificate, without hop-by-hop or credential headers", () => {
   assert.deepEqual(
     buildSiteRequestOptions({
       host: 'registry.npmjs.org',
@@ -21,6 +21,7 @@ test("sends to the checked address by the host's name, without hop-by-hop or cre
       host: '104.16.4.34',
       port: 443,
       servername: 'registry.npmjs.org',
+      rejectUnauthorized: true,
       method: 'GET',
       path: '/lodash?write=true',
       headers: { accept: 'application/json', host: 'registry.npmjs.org' },

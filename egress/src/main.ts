@@ -46,6 +46,7 @@ const server = buildProxyServer({
   maxConnections: config.EGRESS_MAX_CONNECTIONS,
   timeouts: {
     handshakeMs: config.EGRESS_HANDSHAKE_SECONDS * 1000,
+    requestHeadMs: config.EGRESS_REQUEST_HEAD_SECONDS * 1000,
     tunnelIdleMs: config.EGRESS_TUNNEL_IDLE_SECONDS * 1000,
     siteIdleMs: config.EGRESS_SITE_IDLE_SECONDS * 1000,
   },

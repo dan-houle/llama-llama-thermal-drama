@@ -31,6 +31,8 @@ export function buildSiteRequestOptions(request: {
     host: address,
     port: 443,
     servername: host,
+    // Set, so NODE_TLS_REJECT_UNAUTHORIZED in the proxy's environment can't turn the check off.
+    rejectUnauthorized: true,
     method,
     path,
     headers: siteHeaders,

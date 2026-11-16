@@ -46,6 +46,19 @@ Found in review 2026-11-08, untested. The Host check (`gateway/src/guards/reject
 
 Found in review 2026-11-13, untested. `requestUpstream` (`gateway/src/upstream/requestUpstream.ts`) listens for the upstream request's `'error'` only through `once(outgoing, 'response')`, so no listener is left once the response has started. If llama-server's connection fails mid-stream and Node emits that error on the request, nothing listens for it, and an unheard `'error'` crashes the process. The egress proxy keeps a listener on its site request for its whole life for this reason (`egress/src/request/serveRequest.ts`). Next step: reproduce it with a fake upstream that resets mid-response; if the gateway crashes, keep an `'error'` listener on the request until it closes.
 
+### A session can fill the disk through the egress log
+
+Found in review 2026-11-15. Each refused request is logged with all its headers and a 64 KiB body sample, both to `logs/egress/egress.jsonl` on the Mac and to Docker's log of the container, and nothing limits the size or rate of either. A session that sends `PUT` after `PUT`, each with a 15 KB header and a 64 KiB binary body, writes about 103 KB per refusal: about 133 MB/s with the client and the proxy in one process on the Mac. The container's rate is unmeasured. Allowed requests are logged with their headers too, up to 16 KiB each, so limiting refusals alone doesn't bound it. Once the disk is full the proxy stops (`egress/README.md`, "Failures"), and `compose.yaml` gives it no restart policy, so both sessions lose the web until someone restarts it. Nothing leaks, but the Mac runs short of disk.
+
+**Options:**
+
+- A latch or rate limit on refusals ("Egress tripwire"), which bounds the largest records.
+- Smaller records: a shorter body sample on refusals, and long header values cut short.
+- A size limit on the log file, past which the proxy stops before the disk is full.
+- Size limits on Docker's log in `compose.yaml` (`logging: { driver: json-file, options: { max-size, max-file } }`), which cap only the container's copy.
+
+Next step: decide this with "Egress tripwire".
+
 ### Slash-command output goes into the model's context with terminal color codes
 
 `/context` and other slash commands are recorded in the next user message with their ANSI escape codes, which wastes tokens. Small; strip the codes only if it turns out to matter.
@@ -76,7 +89,7 @@ A disposable config dir with per-project history closed more of this and was tes
 
 ### The agent can write files git doesn't show
 
-Security principles 6 and 7 require anything the agent writes to be reviewable in a git diff, and reviewed before it can alter the agent's permissions or run on the host. That includes generated and gitignored files (decided 2026-11-05), but the agent can write gitignored paths such as `node_modules`, `dist` and `.env` (`agent/README.md`, "What the sandbox doesn't cover"). In this repo, that includes a `.env` or `compose.override.yaml` beside `compose.yaml`, which `docker compose up` loads; adding `!/.env` to `.gitignore` would make it visible. It also includes `gateway/.env`, which `pnpm start` and `docker compose up` load on the Mac (chosen 2026-11-09, to fix later). Since 2026-11-13 it also includes `egress/.env`, which egress's `pnpm start` and `docker compose up` load. It holds no key, but it sets the log level of the proxy that is the agent's way to the web, and under `pnpm start` its address and log file too. Verified 2026-11-12 inside a session this repo started: `gateway/.env` sits in the read-write workdir mount, so a session started here can also read the `UPSTREAM_API_KEY` it holds, not just replace it. `sandbox.sh`'s `--env-file /dev/null` covers only a `.env` at the repo root, and a session here can rewrite `compose.yaml` itself, so no way of delivering the key closes the write path while this repo is the workdir ("Keep llama-server's key out of the agent's read reach").
+Security principles 6 and 7 require anything the agent writes to be reviewable in a git diff, and reviewed before it can alter the agent's permissions or run on the host. That includes generated and gitignored files (decided 2026-11-05), but the agent can write gitignored paths such as `node_modules`, `dist` and `.env` (`agent/README.md`, "What the sandbox doesn't cover"). In this repo, that includes a `.env` or `compose.override.yaml` beside `compose.yaml`, which `docker compose up` loads; adding `!/.env` to `.gitignore` would make it visible. It also includes `gateway/.env`, which `pnpm start` and `docker compose up` load on the Mac (chosen 2026-11-09, to fix later). Since 2026-11-13 it also includes `egress/.env`, which egress's `pnpm start` and `docker compose up` load. It holds no key, but it configures the proxy that is the agent's way to the web: its log level and limits, and under `pnpm start` its address and log file too. Compose passes every variable in it to the container, Node's own included, so `NODE_OPTIONS` there could load code into the proxy (reasoning, not a test). Verified 2026-11-12 inside a session this repo started: `gateway/.env` sits in the read-write workdir mount, so a session started here can also read the `UPSTREAM_API_KEY` it holds, not just replace it. `sandbox.sh`'s `--env-file /dev/null` covers only a `.env` at the repo root, and a session here can rewrite `compose.yaml` itself, so no way of delivering the key closes the write path while this repo is the workdir ("Keep llama-server's key out of the agent's read reach").
 
 Installs have to write `node_modules` somewhere, so how to meet the rule is open. Untested options:
 

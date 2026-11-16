@@ -647,11 +647,58 @@ test('closes a tunnel idle for too long, and logs why', { timeout: 5000 }, async
 });
 
 test(
+  'closes a tunnel whose request head takes too long, though bytes keep arriving, and logs why',
+  { timeout: 5000 },
+  async (t) => {
+    const { port, lines } = await startProxy(t, { timeouts: { requestHeadMs: 300 } });
+    const tunnel = await openTunnel(port);
+
+    // One byte every 50 ms, which never ends the head.
+    tunnel.write('GET / HTTP/1.1\r\nX-Slow: ');
+    const trickle = setInterval(() => tunnel.write('a'), 50);
+    t.after(() => {
+      clearInterval(trickle);
+      tunnel.destroy();
+    });
+    await untilClosed(tunnel);
+
+    const line = await logLine(lines, 'tunnel failed', t.signal);
+    assert.equal(line['error'], 'no request head within 0.3 s');
+    assert.equal(line['requests'], 0);
+  },
+);
+
+test(
+  'runs the request head limit only while the tunnel waits for a request',
+  { timeout: 5000 },
+  async (t) => {
+    const { port, lines } = await startProxy(t, { timeouts: { requestHeadMs: 200 } });
+    const tunnel = await openTunnel(port);
+
+    // The site answers after the limit, and the request still completes.
+    tunnel.write('GET /answers-late HTTP/1.1\r\nHost: registry.npmjs.org\r\n\r\n');
+    await logLine(lines, 'request completed', t.signal);
+    // The limit starts again once the response has ended.
+    tunnel.write('GET / HTTP/1.1\r\nX-Slow: ');
+    const trickle = setInterval(() => tunnel.write('a'), 50);
+    t.after(() => {
+      clearInterval(trickle);
+      tunnel.destroy();
+    });
+    await untilClosed(tunnel);
+
+    const line = await logLine(lines, 'tunnel failed', t.signal);
+    assert.equal(line['error'], 'no request head within 0.2 s');
+    assert.equal(line['requests'], 1);
+  },
+);
+
+test(
   'keeps a slow request open past every limit while its body keeps arriving',
   { timeout: 5000 },
   async (t) => {
     const { port, lines } = await startProxy(t, {
-      timeouts: { handshakeMs: 300, tunnelIdleMs: 300, siteIdleMs: 300 },
+      timeouts: { handshakeMs: 300, tunnelIdleMs: 300, siteIdleMs: 300, requestHeadMs: 300 },
     });
     const size = 20;
     const tunnel = await openTunnel(port, 'github.com');
@@ -1143,6 +1190,7 @@ async function startProxy(
       handshakeMs: 10_000,
       tunnelIdleMs: 600_000,
       siteIdleMs: 120_000,
+      requestHeadMs: 60_000,
       ...limits.timeouts,
     },
   });
@@ -1255,9 +1303,13 @@ async function readHead(client: Socket): Promise<string> {
   return received;
 }
 
-// The local site. Three paths misbehave on purpose; any other gets an echo.
+// The local site. Four paths are slow or misbehave on purpose; any other gets an echo.
 function answerSiteRequest(req: IncomingMessage, res: ServerResponse): void {
   if (req.url === '/never-answers') {
+    return;
+  }
+  if (req.url === '/answers-late') {
+    setTimeout(() => echoRequest(req, res), 400);
     return;
   }
   if (req.url === '/never-finishes') {
