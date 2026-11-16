@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildSiteRequestOptions } from './buildSiteRequestOptions.ts';
 
-test("sends to the checked address by the host's name, without hop-by-hop or credential headers", () => {
+test("sends to the checked address by the host's name, always checking the site's certificate, without hop-by-hop or credential headers", () => {
   assert.deepEqual(
     buildSiteRequestOptions({
       host: 'registry.npmjs.org',
@@ -21,6 +21,7 @@ test("sends to the checked address by the host's name, without hop-by-hop or cre
       host: '104.16.4.34',
       port: 443,
       servername: 'registry.npmjs.org',
+      rejectUnauthorized: true,
       method: 'GET',
       path: '/lodash?write=true',
       headers: { accept: 'application/json', host: 'registry.npmjs.org' },
@@ -44,6 +45,23 @@ test('sends the length as the number Node read, without leading zeros', () => {
       headers: { 'content-length': sent },
     });
     assert.deepEqual(options.headers, { host: 'github.com', 'content-length': expected }, sent);
+  }
+});
+
+test("sends a chunked body chunked, whatever the method and the client's codings", () => {
+  for (const method of ['GET', 'DELETE', 'POST']) {
+    const options = buildSiteRequestOptions({
+      host: 'github.com',
+      address: '140.82.112.3',
+      method,
+      path: '/',
+      headers: { 'transfer-encoding': 'gzip, chunked' },
+    });
+    assert.deepEqual(
+      options.headers,
+      { host: 'github.com', 'transfer-encoding': 'chunked' },
+      method,
+    );
   }
 });
 

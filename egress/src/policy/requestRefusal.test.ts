@@ -9,11 +9,20 @@ const allowed = {
   target: '/lodash?write=true',
   hostHeaders: ['registry.npmjs.org'],
   upgrade: false,
+  hasBody: false,
 };
 
 // A request whose names all match a tunnel to host.
 function requestTo(host: string, method: string, target: string) {
-  return { connectHost: host, sni: host, method, target, hostHeaders: [host], upgrade: false };
+  return {
+    connectHost: host,
+    sni: host,
+    method,
+    target,
+    hostHeaders: [host],
+    upgrade: false,
+    hasBody: false,
+  };
 }
 
 const readOnlyHosts = ['registry.npmjs.org', 'raw.githubusercontent.com', 'api.github.com'];
@@ -89,6 +98,21 @@ test('refuses a Host other than the CONNECT host', () => {
 
 test('refuses an upgrade', () => {
   assert.equal(requestRefusal({ ...allowed, upgrade: true }), 'upgrades not allowed');
+});
+
+test('refuses a GET or HEAD with a body', () => {
+  for (const method of ['GET', 'HEAD']) {
+    assert.equal(
+      requestRefusal({ ...allowed, method, hasBody: true }),
+      "GET and HEAD can't have a body",
+      method,
+    );
+  }
+});
+
+test("allows a body on git fetch's POST", () => {
+  const request = requestTo('github.com', 'POST', '/octocat/Hello-World/git-upload-pack');
+  assert.equal(requestRefusal({ ...request, hasBody: true }), null);
 });
 
 test('allows reads of any path from the registry, raw files and the API', () => {

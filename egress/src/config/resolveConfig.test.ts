@@ -14,6 +14,7 @@ test('reads each variable', () => {
       EGRESS_PORT: '65535',
       EGRESS_MAX_CONNECTIONS: '4096',
       EGRESS_HANDSHAKE_SECONDS: '1',
+      EGRESS_REQUEST_HEAD_SECONDS: '120',
       EGRESS_TUNNEL_IDLE_SECONDS: '3600',
       EGRESS_SITE_IDLE_SECONDS: '30',
       EGRESS_LOG_LEVEL: 'debug',
@@ -25,6 +26,7 @@ test('reads each variable', () => {
       EGRESS_PORT: 65535,
       EGRESS_MAX_CONNECTIONS: 4096,
       EGRESS_HANDSHAKE_SECONDS: 1,
+      EGRESS_REQUEST_HEAD_SECONDS: 120,
       EGRESS_TUNNEL_IDLE_SECONDS: 3600,
       EGRESS_SITE_IDLE_SECONDS: 30,
       EGRESS_LOG_LEVEL: 'debug',
@@ -55,6 +57,7 @@ test("refuses invalid values, including ports TypeBox's own conversion would acc
   }
   for (const name of [
     'EGRESS_HANDSHAKE_SECONDS',
+    'EGRESS_REQUEST_HEAD_SECONDS',
     'EGRESS_TUNNEL_IDLE_SECONDS',
     'EGRESS_SITE_IDLE_SECONDS',
   ]) {

@@ -1,5 +1,7 @@
 import { createServer, type IncomingMessage } from 'node:http';
+import { Agent } from 'node:https';
 import type { Socket } from 'node:net';
+import { finished } from 'node:stream/promises';
 import { TLSSocket, type SecureContext } from 'node:tls';
 import type { Logger } from 'pino';
 import { logTunnelOutcome } from '../log/logTunnelOutcome.ts';
@@ -162,11 +164,33 @@ export async function serveTunnel(
     tlsSocket.destroy(new Error(`tunnel idle for ${timeouts.tunnelIdleMs / 1000} s`));
   });
 
+  // Node limits a request's head only on a server that listens. This limit runs whenever no request
+  // is in progress, so a client can't hold the tunnel by sending a head a byte at a time.
+  let requestsInProgress = 0;
+  const startRequestHeadTimer = () =>
+    setTimeout(() => {
+      tlsSocket.destroy(new Error(`no request head within ${timeouts.requestHeadMs / 1000} s`));
+    }, timeouts.requestHeadMs);
+  let requestHeadTimer = startRequestHeadTimer();
+
+  // The tunnel's own connections to the site, reused between its requests. If a site ever read one
+  // request as two, the extra answer could reach only this tunnel's client.
+  const siteAgent = new Agent({ keepAlive: true });
+
   // Node's HTTP parser for the decrypted bytes: a server that never listens reads requests from a
   // socket handed to it. One per tunnel, so each request knows its tunnel's host. Host isn't
   // required, so a request without one still gets the refusal and its log line.
   const tunnelServer = createServer({ requireHostHeader: false }, (tunnelReq, tunnelRes) => {
     requests += 1;
+    requestsInProgress += 1;
+    clearTimeout(requestHeadTimer);
+    // In progress until its body has arrived and its response has ended, or either has failed.
+    Promise.allSettled([finished(tunnelReq), finished(tunnelRes)]).then(() => {
+      requestsInProgress -= 1;
+      if (requestsInProgress === 0 && !tlsSocket.destroyed) {
+        requestHeadTimer = startRequestHeadTimer();
+      }
+    });
     // The handshake has set the SNI by now, or false if the client sent none.
     const sni = typeof tlsSocket.servername === 'string' ? tlsSocket.servername : undefined;
     // serveRequest handles the request's own failures, so this only catches a bug in it. The line
@@ -177,6 +201,7 @@ export async function serveTunnel(
       target.host,
       address,
       sni,
+      siteAgent,
       timeouts.siteIdleMs,
       logger,
     ).catch((err: unknown) => {
@@ -191,6 +216,7 @@ export async function serveTunnel(
   // Without a listener, Node would close the tunnel with no answer and no log line.
   tunnelServer.on('connect', (tunnelReq, socket) => {
     requests += 1;
+    clearTimeout(requestHeadTimer);
     const sni = typeof tlsSocket.servername === 'string' ? tlsSocket.servername : undefined;
     refuseConnectInTunnel(tunnelReq, socket, target.host, address, sni, logger);
   });
@@ -198,8 +224,11 @@ export async function serveTunnel(
   tunnelServer.emit('connection', tlsSocket);
 
   await closed;
-  // In case the tunnel closed before its handshake ended.
+  // In case the tunnel closed before its handshake ended, or while it waited for a request.
   clearTimeout(handshakeTimer);
+  clearTimeout(requestHeadTimer);
+  // Closes the connections the tunnel kept open to the site.
+  siteAgent.destroy();
 
   logTunnelOutcome(logger, {
     result: tunnelError === undefined ? 'closed' : 'failed',

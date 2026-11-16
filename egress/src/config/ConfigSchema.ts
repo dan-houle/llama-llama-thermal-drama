@@ -45,6 +45,7 @@ export const ConfigSchema = Type.Object({
   EGRESS_PORT: Type.Optional(Port),
   EGRESS_MAX_CONNECTIONS: Type.Optional(ConnectionCount),
   EGRESS_HANDSHAKE_SECONDS: Type.Optional(Seconds),
+  EGRESS_REQUEST_HEAD_SECONDS: Type.Optional(Seconds),
   EGRESS_TUNNEL_IDLE_SECONDS: Type.Optional(Seconds),
   EGRESS_SITE_IDLE_SECONDS: Type.Optional(Seconds),
   EGRESS_LOG_LEVEL: Type.Optional(LogLevel),

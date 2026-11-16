@@ -18,6 +18,7 @@ Inside a tunnel, a request gets a `403` unless:
 - its SNI and its one `Host` header are the CONNECT host, exactly, though `Host` may add `:443`. CDNs pick the site from these names, so a mismatch could reach another site on the same CDN.
 - its request line is a plain path, since an absolute URL names its own site.
 - it has no `Upgrade` header and isn't a CONNECT, either of which would carry bytes the proxy doesn't parse.
+- if it's a GET or HEAD, it has no body, since a site may ignore a GET's framing and read the body as another request. `Content-Length: 0` counts as none.
 - one of the host's rules allows its method and path ("Allowlist").
 
 Before answering, a refusal reads the request's body, up to 16 MiB, so the client gets the `403` before the connection closes.
@@ -26,7 +27,7 @@ Any request outside a tunnel, such as plain HTTP sent to the proxy, gets a `403`
 
 ## What reaches the site
 
-Each allowed request goes out as a new HTTPS request, built from what Node's parser read, so a site never gets bytes that two parsers could read differently. It goes to the address the tunnel checked, with the CONNECT host as its SNI and `Host`, and the site's certificate is checked against the public roots. Hop-by-hop headers are dropped, and so are `Authorization`, `Proxy-Authorization`, `Cookie` and `X-Api-Key`, so a token the agent finds or is fed can't act as anyone. Both bodies stream.
+Each allowed request goes out as a new HTTPS request, built from what Node's parser read, so a site never gets bytes that two parsers could read differently. It goes to the address the tunnel checked, with the CONNECT host as its SNI and `Host`, and the site's certificate is checked against the public roots. Hop-by-hop headers are dropped, and so are `Authorization`, `Proxy-Authorization`, `Cookie` and `X-Api-Key`, so a token the agent finds or is fed can't act as anyone. Both bodies stream. Each tunnel has its own connections to the site, reused between its requests and closed with it, so a site that misreads one tunnel's request can't answer another tunnel.
 
 Not supported: HTTP/2, WebSockets and other upgrades, plain-HTTP sites, and private repos and registries, which need credentials. Response bodies aren't logged, and request bodies aren't scanned for secrets.
 
@@ -72,7 +73,7 @@ A request in a tunnel gets one line once its response has ended, or once it has 
 - `headers`: every header the client sent, by lowercase name, each with every value sent. The four credential headers show as `[Redacted]`, but a credential in a path, query or body is logged as sent.
 - `body`: for a request with a body, refused or not, its `size` and `sha256`, and its first 64 KiB as `text` when that's UTF-8 or as `base64` otherwise, with `truncated` saying whether the body was longer
 
-A refusal's `reason` is `SNI doesn't match the tunnel`, `request line must be a plain path`, `needs exactly one Host header`, `Host doesn't match the tunnel`, `upgrades not allowed`, `method or path not allowed` or `CONNECT not allowed in a tunnel`.
+A refusal's `reason` is `SNI doesn't match the tunnel`, `request line must be a plain path`, `needs exactly one Host header`, `Host doesn't match the tunnel`, `upgrades not allowed`, `GET and HEAD can't have a body`, `method or path not allowed` or `CONNECT not allowed in a tunnel`.
 
 A tunnel gets one line once it has closed:
 
@@ -92,6 +93,7 @@ Each is a setting in [`.env.example`](.env.example), shown here at its default:
 
 - **256 open connections** (`EGRESS_MAX_CONNECTIONS`). Node resets each connection past the cap as it arrives, and the proxy logs `connection dropped` (warn) with `maxConnections`. A tunnel counts until it closes. Requests sent back to back in one tunnel, without waiting for answers, all go to the site at once, so the cap doesn't bound requests in flight ([`docs/backlog.md`](../docs/backlog.md), "One request at a time per tunnel").
 - **10 seconds for the TLS handshake** (`EGRESS_HANDSHAKE_SECONDS`), from the CONNECT's `200`. The tunnel fails with `TLS handshake took over 10 s`.
+- **1 minute for a request's head in a tunnel** (`EGRESS_REQUEST_HEAD_SECONDS`), from when the tunnel opens or its last request ends, while no request is in progress. The tunnel fails with `no request head within 60 s`.
 - **10 minutes with nothing moving in a tunnel** (`EGRESS_TUNNEL_IDLE_SECONDS`). The tunnel fails with `tunnel idle for 600 s`. Between requests, Node's keep-alive limit closes a tunnel sooner, about 6 seconds after its last response, as `tunnel closed`.
 - **2 minutes with nothing moving on a request's connection to its site** (`EGRESS_SITE_IDLE_SECONDS`). Before the response the client gets a `502`, and partway through its response is cut off. Either way the request fails with `the connection to the site was idle for 120 s`. Keep this below the tunnel's limit, so a stalled request is ended by this one and its line says why.
 

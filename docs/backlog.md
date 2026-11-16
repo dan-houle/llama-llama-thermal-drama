@@ -46,6 +46,27 @@ Found in review 2026-11-08, untested. The Host check (`gateway/src/guards/reject
 
 Found in review 2026-11-13, untested. `requestUpstream` (`gateway/src/upstream/requestUpstream.ts`) listens for the upstream request's `'error'` only through `once(outgoing, 'response')`, so no listener is left once the response has started. If llama-server's connection fails mid-stream and Node emits that error on the request, nothing listens for it, and an unheard `'error'` crashes the process. The egress proxy keeps a listener on its site request for its whole life for this reason (`egress/src/request/serveRequest.ts`). Next step: reproduce it with a fake upstream that resets mid-response; if the gateway crashes, keep an `'error'` listener on the request until it closes.
 
+### A session can fill the disk through the egress log
+
+Found in review 2026-11-15. Each refused request is logged with all its headers and a 64 KiB body sample, both to `logs/egress/egress.jsonl` on the Mac and to Docker's log of the container, and nothing limits the size or rate of either. A session that sends `PUT` after `PUT`, each with a 15 KB header and a 64 KiB binary body, writes about 103 KB per refusal: about 133 MB/s with the client and the proxy in one process on the Mac. The container's rate is unmeasured. Allowed requests are logged with their headers too, up to 16 KiB each, so limiting refusals alone doesn't bound it. Once the disk is full the proxy stops (`egress/README.md`, "Failures"), and `compose.yaml` gives it no restart policy, so both sessions lose the web until someone restarts it. Nothing leaks, but the Mac runs short of disk.
+
+**Options:**
+
+- A latch or rate limit on refusals ("Egress tripwire"), which bounds the largest records.
+- Smaller records: a shorter body sample on refusals, and long header values cut short.
+- A size limit on the log file, past which the proxy stops before the disk is full.
+- Size limits on Docker's log in `compose.yaml` (`logging: { driver: json-file, options: { max-size, max-file } }`), which cap only the container's copy.
+
+Next step: decide this with "Egress tripwire".
+
+### Node answers an unknown `Expect` with `417`, and the request leaves no record
+
+Found in review 2026-11-15. When a request's `Expect` isn't `100-continue`, Node answers `417` itself unless something listens for `checkExpectation`, and neither the proxy's server nor a tunnel's does (`egress/src/server/buildProxyServer.ts`, `egress/src/tunnel/serveTunnel.ts`). Nothing reaches the site, but the request never reaches `serveRequest`, so it gets no `request refused` line and the tunnel's `requests` count leaves it out. An agent could try a `PUT` publish this way without a record, and a tripwire would miss it ("Egress tripwire"). Reproduced over loopback: a `PUT` with `Expect: x` got `417`, and the only line was for the next request in the tunnel. Next step: listen for `checkExpectation` on both servers and refuse the request through the usual path, with a reason such as `Expect not supported`, added to the README's list.
+
+### A body sent after an early response isn't counted in its line
+
+Found in review 2026-11-15. A request's line is written once its response ends, but if the site answered before reading the whole body, `req.pipe(siteRequest)` in `egress/src/request/serveRequest.ts` keeps sending, so the line's `body.size` and `sha256` cover less than went out. Reproduced over loopback: a 4 MiB `POST` to a site that answered at once logged 65,536 bytes while the site received 131,072. Only `git-upload-pack` takes a body, and an attacker can't read what it's sent, so this is a gap in the record, not a way out. Next step: when the response ends before the body has, either write the line once the body has ended too, or stop sending and close the tunnel after the response.
+
 ### Slash-command output goes into the model's context with terminal color codes
 
 `/context` and other slash commands are recorded in the next user message with their ANSI escape codes, which wastes tokens. Small; strip the codes only if it turns out to matter.
@@ -76,7 +97,7 @@ A disposable config dir with per-project history closed more of this and was tes
 
 ### The agent can write files git doesn't show
 
-Security principles 6 and 7 require anything the agent writes to be reviewable in a git diff, and reviewed before it can alter the agent's permissions or run on the host. That includes generated and gitignored files (decided 2026-11-05), but the agent can write gitignored paths such as `node_modules`, `dist` and `.env` (`agent/README.md`, "What the sandbox doesn't cover"). In this repo, that includes a `.env` or `compose.override.yaml` beside `compose.yaml`, which `docker compose up` loads; adding `!/.env` to `.gitignore` would make it visible. It also includes `gateway/.env`, which `pnpm start` and `docker compose up` load on the Mac (chosen 2026-11-09, to fix later). Since 2026-11-13 it also includes `egress/.env`, which egress's `pnpm start` and `docker compose up` load. It holds no key, but it sets the log level of the proxy that is the agent's way to the web, and under `pnpm start` its address and log file too. Verified 2026-11-12 inside a session this repo started: `gateway/.env` sits in the read-write workdir mount, so a session started here can also read the `UPSTREAM_API_KEY` it holds, not just replace it. `sandbox.sh`'s `--env-file /dev/null` covers only a `.env` at the repo root, and a session here can rewrite `compose.yaml` itself, so no way of delivering the key closes the write path while this repo is the workdir ("Keep llama-server's key out of the agent's read reach").
+Security principles 6 and 7 require anything the agent writes to be reviewable in a git diff, and reviewed before it can alter the agent's permissions or run on the host. That includes generated and gitignored files (decided 2026-11-05), but the agent can write gitignored paths such as `node_modules`, `dist` and `.env` (`agent/README.md`, "What the sandbox doesn't cover"). In this repo, that includes a `.env` or `compose.override.yaml` beside `compose.yaml`, which `docker compose up` loads; adding `!/.env` to `.gitignore` would make it visible. It also includes `gateway/.env`, which `pnpm start` and `docker compose up` load on the Mac (chosen 2026-11-09, to fix later). Since 2026-11-13 it also includes `egress/.env`, which egress's `pnpm start` and `docker compose up` load. It holds no key, but it configures the proxy that is the agent's way to the web: its log level and limits, and under `pnpm start` its address and log file too. Compose passes every variable in it to the container, Node's own included, so `NODE_OPTIONS` there could load code into the proxy (reasoning, not a test). Verified 2026-11-12 inside a session this repo started: `gateway/.env` sits in the read-write workdir mount, so a session started here can also read the `UPSTREAM_API_KEY` it holds, not just replace it. `sandbox.sh`'s `--env-file /dev/null` covers only a `.env` at the repo root, and a session here can rewrite `compose.yaml` itself, so no way of delivering the key closes the write path while this repo is the workdir ("Keep llama-server's key out of the agent's read reach").
 
 Installs have to write `node_modules` somewhere, so how to meet the rule is open. Untested options:
 
@@ -100,6 +121,7 @@ Before sessions run unattended, decide whether a refusal stops all traffic until
 
 - a name mismatch (SNI, `Host` or an absolute-form request line)
 - an upgrade
+- a GET or HEAD with a body
 - a CONNECT inside a tunnel
 - an address that isn't public
 - unparsed bytes, which would need a `clientError` listener, since the proxy doesn't see them (`egress/README.md`, "Failures")
@@ -119,6 +141,15 @@ A host not on the allowlist, and a `GET` or `HEAD` of a path the rules don't lis
 Node's HTTP server serves requests sent back to back in one connection, without waiting for answers, at once: 50 in one tunnel started 50 requests to the site. So `EGRESS_MAX_CONNECTIONS` bounds open tunnels, not requests in flight or connections to sites. Each request is still checked and recorded, so nothing leaves unchecked. A client doing this on purpose could run the proxy out of memory, which ends requests in flight with no record, or get the Mac's address rate-limited by npm or GitHub. npm, git, curl, Node and Python never send requests this way, so it takes code written for it. Left as it is for now (decided 2026-11-15).
 
 **Possible fix:** refuse a request that arrives while another in its tunnel is still in flight, as a new reason in `requestRefusal`, so the cap bounds requests in flight too.
+
+### Small egress hardening
+
+Found in review 2026-11-15. None is a way out today:
+
+- **A target starting with `//`,** such as `//evil.example/x`, passes the plain-path check in `requestRefusal`. It still goes to the allowed host's address, SNI and `Host`, so only a site that read it as a URL naming its own host would misroute it. Refusing a target that starts with `//` would close that.
+- **The CA has no name constraints** (`egress/src/certs/issueCertificates.ts`). Its key is deleted once the leaf is made, so this matters only if its certificate were trusted somewhere else. `nameConstraints` listing the allowed hosts would limit it; check that LibreSSL accepts them.
+- **Credential redaction in the log has no test.** The integration test's logger has no `redact` setting, and `buildLoggerOptions` has no test. A unit test that logs the four credential headers with `buildLoggerOptions`' `redact` setting would pin it.
+- **A token in a query string goes to the site,** unverified: `raw.githubusercontent.com` may accept `?token=` for a private repo's file, and its rule allows any path. That would read with a token the agent found, not write. Check how it treats `?token=` before deciding whether to refuse it.
 
 ### Explore a named Docker volume per project for the config dir
 

@@ -7,6 +7,8 @@ export const defaults: Config = {
   // A guess well above npm's 15 connections per host, across two sessions.
   EGRESS_MAX_CONNECTIONS: 256,
   EGRESS_HANDSHAKE_SECONDS: 10,
+  // Node's own limit on a server that listens.
+  EGRESS_REQUEST_HEAD_SECONDS: 60,
   // Longer than the site's limit, so a request that stalls is ended by that limit and its record
   // says so.
   EGRESS_TUNNEL_IDLE_SECONDS: 600,
