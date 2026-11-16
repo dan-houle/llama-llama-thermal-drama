@@ -4,28 +4,35 @@ import { dirname } from 'node:path';
 import { pino } from 'pino';
 import { issueCertificates } from './certs/issueCertificates.ts';
 import type { Certificates } from './certs/types/Certificates.ts';
+import type { Config } from './config/ConfigSchema.ts';
 import { resolveConfig } from './config/resolveConfig.ts';
 import { buildLoggerOptions } from './log/buildLoggerOptions.ts';
 import { allowlist } from './policy/allowlist.ts';
 import { buildProxyServer } from './server/buildProxyServer.ts';
 import { errorMessage } from './util/errorMessage.ts';
 
-const config = resolveConfig(process.env);
+// The logger's level and file come from the config, so this failure goes to stderr.
+let config: Config;
+try {
+  config = resolveConfig(process.env);
+} catch (error) {
+  console.error(`ltd-egress: ${errorMessage(error)}`);
+  process.exit(1);
+}
 
-// pino opens the log file in a worker and crashes the process if it can't, which can come after
-// the proxy is listening. Opening it here first stops the proxy before it serves anything.
+// try to open the log file at startup so the process crashes early instead of after listening
 try {
   mkdirSync(dirname(config.EGRESS_LOG_FILE), { recursive: true });
   closeSync(openSync(config.EGRESS_LOG_FILE, 'a'));
-} catch (err) {
-  console.error(`ltd-egress: cannot open EGRESS_LOG_FILE: ${errorMessage(err)}`);
+} catch (error) {
+  console.error(`ltd-egress: cannot open EGRESS_LOG_FILE: ${errorMessage(error)}`);
   process.exit(1);
 }
 
 const logger = pino(
   buildLoggerOptions({
-    logLevel: config.EGRESS_LOG_LEVEL,
-    logFile: config.EGRESS_LOG_FILE,
+    level: config.EGRESS_LOG_LEVEL,
+    file: config.EGRESS_LOG_FILE,
   }),
 );
 
@@ -67,8 +74,11 @@ logger.info(
   'listening',
 );
 
-// Open tunnels end with the process, unlogged. pino writes out its log on exit.
+// Open tunnels end with the process, unlogged, so the line says how many connections were open.
+// pino writes out its log on exit.
 function stop(signal: NodeJS.Signals): void {
-  logger.info({ signal }, 'stopping');
-  process.exit(0);
+  server.getConnections((_error, openConnections) => {
+    logger.info({ signal, openConnections }, 'stopping');
+    process.exit(0);
+  });
 }

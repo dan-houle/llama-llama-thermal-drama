@@ -6,7 +6,7 @@ import { runOpenssl } from './runOpenssl.ts';
 import type { Certificates } from './types/Certificates.ts';
 
 // Outlasts any run, since each start makes new certificates.
-const VALID_DAYS = '90';
+const VALID_DAYS = '14';
 
 // Plain sections, which LibreSSL accepts as well as OpenSSL.
 const OPENSSL_CONFIG = `[req]
@@ -35,73 +35,22 @@ authorityKeyIdentifier = keyid
   try {
     writeFileSync(join(directory, 'openssl.cnf'), OPENSSL_CONFIG);
     writeFileSync(join(directory, 'leaf.ext'), leafExtensions);
-    runOpenssl(directory, [
-      'ecparam',
-      '-name',
-      'prime256v1',
-      '-genkey',
-      '-noout',
-      '-out',
-      'ca.key',
-    ]);
-    runOpenssl(directory, [
-      'req',
-      '-new',
-      '-x509',
-      '-sha256',
-      '-days',
-      VALID_DAYS,
-      '-config',
-      'openssl.cnf',
-      '-extensions',
-      'ca',
-      '-key',
-      'ca.key',
-      '-subj',
-      '/CN=ltd-egress per-start CA',
-      '-out',
-      'ca.pem',
-    ]);
-    runOpenssl(directory, [
-      'ecparam',
-      '-name',
-      'prime256v1',
-      '-genkey',
-      '-noout',
-      '-out',
-      'leaf.key',
-    ]);
-    runOpenssl(directory, [
-      'req',
-      '-new',
-      '-config',
-      'openssl.cnf',
-      '-key',
-      'leaf.key',
-      '-subj',
-      '/CN=ltd-egress',
-      '-out',
-      'leaf.csr',
-    ]);
-    runOpenssl(directory, [
-      'x509',
-      '-req',
-      '-sha256',
-      '-days',
-      VALID_DAYS,
-      '-set_serial',
-      leafSerial,
-      '-in',
-      'leaf.csr',
-      '-CA',
-      'ca.pem',
-      '-CAkey',
-      'ca.key',
-      '-extfile',
-      'leaf.ext',
-      '-out',
-      'leaf.pem',
-    ]);
+    runOpenssl(directory, 'ecparam -name prime256v1 -genkey -noout -out ca.key');
+    runOpenssl(
+      directory,
+      `req -new -x509 -sha256 -days ${VALID_DAYS} -config openssl.cnf -extensions ca -key ca.key ` +
+        '-subj /CN=ltd-egress-per-start-CA -out ca.pem',
+    );
+    runOpenssl(directory, 'ecparam -name prime256v1 -genkey -noout -out leaf.key');
+    runOpenssl(
+      directory,
+      'req -new -config openssl.cnf -key leaf.key -subj /CN=ltd-egress -out leaf.csr',
+    );
+    runOpenssl(
+      directory,
+      `x509 -req -sha256 -days ${VALID_DAYS} -set_serial ${leafSerial} -in leaf.csr -CA ca.pem ` +
+        '-CAkey ca.key -extfile leaf.ext -out leaf.pem',
+    );
     return {
       caCert: readFileSync(join(directory, 'ca.pem'), 'utf8'),
       leafCert: readFileSync(join(directory, 'leaf.pem'), 'utf8'),

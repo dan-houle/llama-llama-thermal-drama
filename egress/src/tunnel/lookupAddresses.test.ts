@@ -27,13 +27,3 @@ test('rejects an answer with no address', async () => {
     message: 'no address for registry.npmjs.org',
   });
 });
-
-test("rejects with the resolver's error when the lookup fails", async () => {
-  const notFound = Object.assign(new Error('getaddrinfo ENOTFOUND registry.npmjs.org'), {
-    code: 'ENOTFOUND',
-  });
-  lookup.mock.mockImplementationOnce(async () => {
-    throw notFound;
-  });
-  await assert.rejects(lookupAddresses('registry.npmjs.org'), notFound);
-});

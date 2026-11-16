@@ -2,9 +2,43 @@
 
 The agent's only way to the web. The proxy opens a tunnel only to an allowed host, decrypts it with a certificate of its own, checks each request in it against that host's rules, and sends each allowed one to the host as a new HTTPS request. Every tunnel and request leaves a log line, and anything that fails closes the connection or stops the proxy, so nothing leaves unchecked or unrecorded. The sandbox reaches it as `ltd-egress:3948`.
 
-```
-client ──CONNECT host:443──► ltd-egress:3948
-       ◄──TLS, the proxy's certificate──►  ──new HTTPS request──► host:443
+```mermaid
+sequenceDiagram
+    participant C as Client
+    box ltd-egress
+        participant S as Server<br/>src/server/
+        participant T as Tunnel<br/>src/tunnel/
+        participant R as Request<br/>src/request/
+        participant P as Policy<br/>src/policy/
+    end
+    participant X as Site
+
+    C->>S: CONNECT host:443
+    Note over S: any other request gets a 403
+    S->>T: serveTunnel
+    T->>P: connectRefusal: is the host allowed, on port 443?
+    Note over T: looks up the host's addresses
+    T->>P: addressRefusal: is every address public?
+    alt refused
+        T-->>C: 403 with the reason, then the connection closes
+    else allowed
+        T-->>C: 200 Connection Established
+    end
+    C->>T: TLS handshake, with the proxy's certificate
+    loop each request in the tunnel
+        C->>T: request
+        T->>R: serveRequest: the request,<br/>decrypted and parsed
+        R->>P: requestRefusal: are its SNI, Host,<br/>method and path allowed?
+        alt refused
+            R-->>C: 403 with the reason, then the connection closes
+        else allowed
+            R->>X: sendToSite: a new HTTPS request to the address<br/>the tunnel checked, without credential headers
+            X-->>R: response
+            R-->>C: response
+        end
+        Note over R: logs the request
+    end
+    Note over T: logs the tunnel once it has closed
 ```
 
 [`docs/egress-control.md`](../docs/egress-control.md) has the threat model and why the proxy terminates TLS.
@@ -21,9 +55,9 @@ Inside a tunnel, a request gets a `403` unless:
 - if it's a GET or HEAD, it has no body, since a site may ignore a GET's framing and read the body as another request. `Content-Length: 0` counts as none.
 - one of the host's rules allows its method and path ("Allowlist").
 
-Before answering, a refusal reads the request's body, up to 16 MiB, so the client gets the `403` before the connection closes.
+Before answering, a refusal reads the request's whole body, so the client gets the `403` before the connection closes.
 
-Any request outside a tunnel, such as plain HTTP sent to the proxy, gets a `403` saying `only HTTPS is allowed`. The proxy's own answers start with `ltd-egress:` and say why, so a client can tell them from a site's.
+Any request outside a tunnel, such as plain HTTP sent to the proxy, gets a `403` saying `only HTTPS is allowed`. The proxy's own answers start with `ltd-egress:` and say why, so a client can tell them from a site's, and the proxy closes the connection after each.
 
 ## What reaches the site
 
@@ -48,7 +82,7 @@ A change takes effect at the next `pnpm start`, or the next `docker compose up`,
 
 `pnpm --filter ltd-egress start`, from the repo root, runs it on `127.0.0.1:3948`. [`.env.example`](.env.example) lists each setting at its default. `pnpm start` reads `egress/.env`, and a variable set in the shell wins over the file.
 
-At each start the proxy makes a new CA with `openssl`, and one certificate for every allowed host, then deletes the CA's key. It writes the CA's certificate to `EGRESS_CA_CERT`, `egress/certs/ca.pem` by default. Only the sandbox should trust it, and a restart replaces it. A client needs the proxy's address and its runtime's own setting to trust the certificate, as in the sandbox's [`agent/managed-settings.json`](../agent/managed-settings.json). With curl:
+At each start the proxy makes a new CA with `openssl`, and one certificate that names every allowed host, then deletes the CA's key. It writes the CA's certificate to `EGRESS_CA_CERT`, `egress/certs/ca.pem` by default. Only the sandbox should trust it, and a restart replaces it. A client needs the proxy's address and its runtime's own setting to trust the certificate, as in the sandbox's [`agent/managed-settings.json`](../agent/managed-settings.json). With curl:
 
 ```sh
 curl --cacert egress/certs/ca.pem -x http://127.0.0.1:3948 https://registry.npmjs.org/lodash
@@ -101,26 +135,27 @@ The idle limits count bytes either way, so a download, upload or clone that keep
 
 ## Failures
 
-- **Bytes Node's HTTP parser rejects** get its `400`, or `431` for headers over 16 KiB, with no line, outside a tunnel or in one. That includes framing two parsers could read differently, such as `Content-Length` with `Transfer-Encoding`, two lengths, or a folded header.
+- **Bytes Node's HTTP parser rejects** get its `400`, or `431` for headers over 16 KiB, and no request line. In a tunnel, the tunnel's line is `tunnel failed` with the parse error; outside one, nothing is logged. That includes framing two parsers could read differently, such as `Content-Length` with `Transfer-Encoding`, two lengths, or a folded header.
 - **A body Node finds bad partway through,** such as a `Transfer-Encoding` that isn't `chunked` or a broken chunk, gets its `400` once the proxy has the request. The site never gets that request whole. Its line is `request failed` with `the client left`, and the tunnel's line names the parse error.
 - **Framing Node accepts** goes out as framing of its own: chunked, without the client's codings or chunk extensions, or the `Content-Length` Node read, so `010` goes out as `10`.
 - **A bug in the proxy's own handling** closes the connection and logs `tunnel handler failed` with the CONNECT target, or `request handler failed` with the request's `method`, `host` and `path`, at error level, in place of the usual line.
+- **A setting that isn't valid** stops the proxy at start, before it opens anything, with a line on stderr that names the variable but not its value, such as `ltd-egress: EGRESS_PORT must be a port from 1 to 65535`.
 - **A log file that can't be opened at start** stops the proxy before it listens, with `ltd-egress: cannot open EGRESS_LOG_FILE:` and the cause on stderr. So do the certificates failing and the port being taken, logged as `cannot make the certificates` and `cannot listen`.
 - **A line that can't be written later,** such as on a full disk, crashes the proxy with Node's error on stderr, so nothing goes out unrecorded. Restart it once the log can be written.
-- **A tunnel still open when the proxy stops or crashes** ends with it and leaves no line, though a request in flight may have sent part of its body. This is accepted: the agent can't stop the proxy, and recording a stop couldn't cover a crash.
+- **A tunnel still open when the proxy stops or crashes** ends with it and leaves no line, though a request in flight may have sent part of its body. A stop logs `stopping` with `openConnections`, how many connections it cut off. This is accepted: the agent can't stop the proxy, and recording a stop couldn't cover a crash.
 
 ## Code
 
-| Path           | What's in it                                                                                                                     |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `src/main.ts`  | Startup: config, logger, certificates, listener                                                                                  |
-| `src/config/`  | Defaults, and `resolveConfig` to read the variables over them                                                                    |
-| `src/certs/`   | `issueCertificates`, the CA and leaf made at each start                                                                          |
-| `src/server/`  | `buildProxyServer`, the listener; `refusePlainRequest`; `sendText`                                                               |
-| `src/tunnel/`  | `serveTunnel`, one CONNECT from start to its log line, and its steps                                                             |
-| `src/request/` | `serveRequest`, one request in a tunnel from start to its log line; its refusals; and the options and headers of the new request |
-| `src/policy/`  | The allowlist; the credential headers; and `connectRefusal`, `addressRefusal` and `requestRefusal`, the checks under "Checks"    |
-| `src/log/`     | The logger's options, the tunnel's and request's lines, and the body sample                                                      |
-| `src/util/`    | Small helpers for errors, timing and a client that leaves                                                                        |
+| Path           | What's in it                                                                                                                                      |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/main.ts`  | Startup: config, logger, certificates, listener                                                                                                   |
+| `src/config/`  | Defaults, and `resolveConfig` to read the variables over them                                                                                     |
+| `src/certs/`   | `issueCertificates`, the CA and leaf made at each start                                                                                           |
+| `src/server/`  | `buildProxyServer`, the listener; `refusePlainRequest`; `sendText`                                                                                |
+| `src/tunnel/`  | `serveTunnel`, one CONNECT from start to its log line; `checkConnect`, its checks; and `runTunnel`, the tunnel it opens                           |
+| `src/request/` | `serveRequest`, one request in a tunnel from start to its log line; its refusals; and `sendToSite`, the new request, with its options and headers |
+| `src/policy/`  | The allowlist; the credential headers; and `connectRefusal`, `addressRefusal` and `requestRefusal`, the checks under "Checks"                     |
+| `src/log/`     | The logger's options, the tunnel's and request's lines, and the body sample                                                                       |
+| `src/util/`    | Small helpers for errors, timing and a client that leaves                                                                                         |
 
 The proxy's own answers to clients, through `sendText` and `endWithStatus`, and its plain-text messages on stderr start with `ltd-egress:`. JSON log lines have no prefix, since the stream or file they're in already says where they came from.

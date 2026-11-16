@@ -65,6 +65,17 @@ test("sends a chunked body chunked, whatever the method and the client's codings
   }
 });
 
+test('sends a chunked body without a length the client sent beside it', () => {
+  const options = buildSiteRequestOptions({
+    host: 'github.com',
+    address: '140.82.112.3',
+    method: 'POST',
+    path: '/',
+    headers: { 'content-length': '4', 'transfer-encoding': 'chunked' },
+  });
+  assert.deepEqual(options.headers, { host: 'github.com', 'transfer-encoding': 'chunked' });
+});
+
 test('adds a Host header when the client sent none', () => {
   const options = buildSiteRequestOptions({
     host: 'github.com',

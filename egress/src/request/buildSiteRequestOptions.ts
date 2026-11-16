@@ -5,28 +5,38 @@ import { withoutHopByHop } from './withoutHopByHop.ts';
 
 // The CONNECT host is the TLS name and Host header, whatever names the client sent, so the site's
 // certificate is checked against it.
-export function buildSiteRequestOptions(request: {
+export function buildSiteRequestOptions({
+  host,
+  address,
+  method,
+  path,
+  headers,
+}: {
   host: string;
   address: string;
   method: string;
   path: string;
   headers: IncomingHttpHeaders;
 }): RequestOptions {
-  const { host, address, method, path, headers } = request;
+  // The length is held back from the copy, and Transfer-Encoding is dropped from it as hop-by-hop,
+  // so the request carries just the one framing set below. Two would give the site a choice.
+  const { 'content-length': contentLength, ...otherHeaders } = headers;
+
   const siteHeaders: OutgoingHttpHeaders = {
-    ...withoutCredentials(withoutHopByHop(headers)),
+    ...withoutCredentials(withoutHopByHop(otherHeaders)),
     host,
   };
-  // Node accepts a length with leading zeros, such as 010, so it goes out as the number Node read.
-  // Node has already refused one that isn't plain digits. BigInt keeps any length exact.
-  if (headers['content-length'] !== undefined) {
-    siteHeaders['content-length'] = String(BigInt(headers['content-length']));
-  }
-  // Node chunks a body on its own only for some methods, such as POST, and a body without framing
-  // would reach the site as another request.
+
   if (headers['transfer-encoding'] !== undefined) {
+    // Node chunks a body on its own only for some methods, such as POST, and a body without
+    // framing would reach the site as another request.
     siteHeaders['transfer-encoding'] = 'chunked';
+  } else if (contentLength !== undefined) {
+    // Node accepts a length with leading zeros, such as 010, so it goes out as the number Node
+    // read. Node has already refused one that isn't plain digits. BigInt keeps any length exact.
+    siteHeaders['content-length'] = String(BigInt(contentLength));
   }
+
   return {
     host: address,
     port: 443,
