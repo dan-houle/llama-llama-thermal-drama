@@ -3,21 +3,21 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { PassThrough } from 'node:stream';
 import { finished } from 'node:stream/promises';
-import { sampleBody } from './sampleBody.ts';
+import { startBodySample } from './startBodySample.ts';
 import type { BodySample } from './types/BodySample.ts';
 
 const sampleBytes = 64 * 1024;
 
-// Streams the chunks through sampleBody and describes the body once it has ended.
+// Streams the chunks through startBodySample and describes the body once it has ended.
 async function sampleOf(chunks: Buffer[]): Promise<BodySample | undefined> {
   const body = new PassThrough();
-  const describeBody = sampleBody(body);
+  const getBodySample = startBodySample(body);
   for (const chunk of chunks) {
     body.write(chunk);
   }
   body.end();
   await finished(body);
-  return describeBody();
+  return getBodySample();
 }
 
 function sha256(data: Buffer): string {
@@ -80,13 +80,13 @@ test('describes no body as undefined', async () => {
 
 test('describes what has arrived so far, as often as asked', async () => {
   const body = new PassThrough();
-  const describeBody = sampleBody(body);
+  const getBodySample = startBodySample(body);
   body.write('abc');
   await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(describeBody()?.size, 3);
+  assert.equal(getBodySample()?.size, 3);
   body.end('def');
   await finished(body);
-  assert.deepEqual(describeBody(), {
+  assert.deepEqual(getBodySample(), {
     size: 6,
     sha256: sha256(Buffer.from('abcdef')),
     truncated: false,

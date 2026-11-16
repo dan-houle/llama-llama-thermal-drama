@@ -11,8 +11,8 @@ import { connect as connectTls, type TLSSocket } from 'node:tls';
 import { setImmediate, setTimeout as delay } from 'node:timers/promises';
 import { pino } from 'pino';
 import { issueCertificates } from '../certs/issueCertificates.ts';
-import { connectRefusal } from '../policy/connectRefusal.ts';
-import { requestRefusal } from '../policy/requestRefusal.ts';
+import { connectRefusalReason } from '../policy/connectRefusalReason.ts';
+import { requestRefusalReason } from '../policy/requestRefusalReason.ts';
 import type { Timeouts } from '../tunnel/types/Timeouts.ts';
 
 // The proxy's certificates and the site's, each from its own CA. The proxy checks the site's names,
@@ -50,24 +50,24 @@ mock.module('node:https', {
 });
 // Each check the proxy imports is the real one, imported above, unless a test sets throwingCheck to
 // make it throw.
-let throwingCheck: 'connectRefusal' | 'requestRefusal' | undefined;
-mock.module('../policy/connectRefusal.ts', {
+let throwingCheck: 'connectRefusalReason' | 'requestRefusalReason' | undefined;
+mock.module('../policy/connectRefusalReason.ts', {
   exports: {
-    connectRefusal: (target: Parameters<typeof connectRefusal>[0]) => {
-      if (throwingCheck === 'connectRefusal') {
-        throw new Error('connectRefusal threw');
+    connectRefusalReason: (target: Parameters<typeof connectRefusalReason>[0]) => {
+      if (throwingCheck === 'connectRefusalReason') {
+        throw new Error('connectRefusalReason threw');
       }
-      return connectRefusal(target);
+      return connectRefusalReason(target);
     },
   },
 });
-mock.module('../policy/requestRefusal.ts', {
+mock.module('../policy/requestRefusalReason.ts', {
   exports: {
-    requestRefusal: (request: Parameters<typeof requestRefusal>[0]) => {
-      if (throwingCheck === 'requestRefusal') {
-        throw new Error('requestRefusal threw');
+    requestRefusalReason: (request: Parameters<typeof requestRefusalReason>[0]) => {
+      if (throwingCheck === 'requestRefusalReason') {
+        throw new Error('requestRefusalReason threw');
       }
-      return requestRefusal(request);
+      return requestRefusalReason(request);
     },
   },
 });
@@ -570,7 +570,7 @@ test(
   'answers 502 when the site sends nothing for too long, and logs why',
   { timeout: 5000 },
   async (t) => {
-    const { port, lines } = await startProxy(t, { timeouts: { siteIdleMs: 100 } });
+    const { port, lines } = await startProxy(t, { timeouts: { siteIdleTimeoutMs: 100 } });
 
     const { head, body } = await requestThroughProxy(
       port,
@@ -589,7 +589,7 @@ test(
   'cuts off a response the site stops sending for too long, and logs why',
   { timeout: 5000 },
   async (t) => {
-    const { port, lines } = await startProxy(t, { timeouts: { siteIdleMs: 100 } });
+    const { port, lines } = await startProxy(t, { timeouts: { siteIdleTimeoutMs: 100 } });
     const tunnel = await openTunnel(port);
 
     tunnel.write('GET /never-finishes HTTP/1.1\r\nHost: registry.npmjs.org\r\n\r\n');
@@ -606,7 +606,7 @@ test(
   'closes a tunnel whose TLS handshake takes too long, and logs why',
   { timeout: 5000 },
   async (t) => {
-    const { port, lines } = await startProxy(t, { timeouts: { handshakeMs: 100 } });
+    const { port, lines } = await startProxy(t, { timeouts: { handshakeTimeoutMs: 100 } });
     const client = connect(port, '127.0.0.1');
     client.write(connectTo(allowedTarget));
     assert.match(await readHead(client), /^HTTP\/1\.1 200 /);
@@ -622,7 +622,7 @@ test(
 );
 
 test('closes a tunnel idle for too long, and logs why', { timeout: 5000 }, async (t) => {
-  const { port, lines } = await startProxy(t, { timeouts: { tunnelIdleMs: 100 } });
+  const { port, lines } = await startProxy(t, { timeouts: { tunnelIdleTimeoutMs: 100 } });
   const tunnel = await openTunnel(port);
 
   // No request follows.
@@ -638,7 +638,7 @@ test(
   'closes a tunnel whose request head takes too long, though bytes keep arriving, and logs why',
   { timeout: 5000 },
   async (t) => {
-    const { port, lines } = await startProxy(t, { timeouts: { requestHeadMs: 300 } });
+    const { port, lines } = await startProxy(t, { timeouts: { requestHeadTimeoutMs: 300 } });
     const tunnel = await openTunnel(port);
 
     // One byte every 50 ms, which never ends the head.
@@ -660,7 +660,7 @@ test(
   'runs the request head limit only while the tunnel waits for a request',
   { timeout: 5000 },
   async (t) => {
-    const { port, lines } = await startProxy(t, { timeouts: { requestHeadMs: 200 } });
+    const { port, lines } = await startProxy(t, { timeouts: { requestHeadTimeoutMs: 200 } });
     const tunnel = await openTunnel(port);
 
     // The site answers after the limit, and the request still completes.
@@ -685,7 +685,7 @@ test(
   'holds the request head limit while either of two requests sent back to back is in progress',
   { timeout: 5000 },
   async (t) => {
-    const { port, lines } = await startProxy(t, { timeouts: { requestHeadMs: 200 } });
+    const { port, lines } = await startProxy(t, { timeouts: { requestHeadTimeoutMs: 200 } });
     const tunnel = await openTunnel(port);
 
     // The first is answered at once. The second is answered after the limit, and still completes.
@@ -710,7 +710,12 @@ test(
   { timeout: 5000 },
   async (t) => {
     const { port, lines } = await startProxy(t, {
-      timeouts: { handshakeMs: 300, tunnelIdleMs: 300, siteIdleMs: 300, requestHeadMs: 300 },
+      timeouts: {
+        handshakeTimeoutMs: 300,
+        tunnelIdleTimeoutMs: 300,
+        siteIdleTimeoutMs: 300,
+        requestHeadTimeoutMs: 300,
+      },
     });
     const size = 20;
     const tunnel = await openTunnel(port, 'github.com');
@@ -961,7 +966,7 @@ test(
   async (t) => {
     const { port, lines } = await startProxy(t);
     const siteRequestsBefore = siteRequests.length;
-    throwingCheck = 'connectRefusal';
+    throwingCheck = 'connectRefusalReason';
 
     const answer = await sendToProxy(port, connectTo(allowedTarget));
 
@@ -970,7 +975,7 @@ test(
     const line = await logLine(lines, 'tunnel handler failed', t.signal);
     assert.equal(line['level'], 50);
     assert.equal(line['connect'], allowedTarget);
-    assert.equal((line['err'] as Record<string, unknown>)['message'], 'connectRefusal threw');
+    assert.equal((line['err'] as Record<string, unknown>)['message'], 'connectRefusalReason threw');
     await assertStillServing(port);
   },
 );
@@ -981,7 +986,7 @@ test(
   async (t) => {
     const { port, lines } = await startProxy(t);
     const siteRequestsBefore = siteRequests.length;
-    throwingCheck = 'requestRefusal';
+    throwingCheck = 'requestRefusalReason';
     const tunnel = await openTunnel(port);
     // The proxy destroys the tunnel, which can reach the client as a reset.
     tunnel.on('error', () => {});
@@ -1000,7 +1005,7 @@ test(
     assert.equal(line['host'], 'registry.npmjs.org');
     assert.equal(line['method'], 'GET');
     assert.equal(line['path'], '/lodash?x=1');
-    assert.equal((line['err'] as Record<string, unknown>)['message'], 'requestRefusal threw');
+    assert.equal((line['err'] as Record<string, unknown>)['message'], 'requestRefusalReason threw');
     await assertStillServing(port);
   },
 );
@@ -1160,10 +1165,10 @@ async function startProxy(
     leafKey: proxyCertificates.leafKey,
     maxConnections: limits.maxConnections ?? 256,
     timeouts: {
-      handshakeMs: 10_000,
-      tunnelIdleMs: 600_000,
-      siteIdleMs: 120_000,
-      requestHeadMs: 60_000,
+      handshakeTimeoutMs: 10_000,
+      tunnelIdleTimeoutMs: 600_000,
+      siteIdleTimeoutMs: 120_000,
+      requestHeadTimeoutMs: 60_000,
       ...limits.timeouts,
     },
   });

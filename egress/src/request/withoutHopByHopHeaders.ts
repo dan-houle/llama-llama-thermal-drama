@@ -2,7 +2,7 @@ import type { IncomingHttpHeaders, OutgoingHttpHeaders } from 'node:http';
 
 // Headers about one connection, which never cross the proxy in either direction. Expect too, since
 // Node's server answers it itself.
-const HOP_BY_HOP = [
+const HOP_BY_HOP_HEADERS = [
   'connection',
   'keep-alive',
   'proxy-authenticate',
@@ -16,8 +16,8 @@ const HOP_BY_HOP = [
 ];
 
 // Drops any header the Connection header names too.
-export function withoutHopByHop(headers: IncomingHttpHeaders): OutgoingHttpHeaders {
-  const dropped = new Set(HOP_BY_HOP);
+export function withoutHopByHopHeaders(headers: IncomingHttpHeaders): OutgoingHttpHeaders {
+  const dropped = new Set(HOP_BY_HOP_HEADERS);
   for (const name of (headers.connection ?? '').split(',')) {
     dropped.add(name.trim().toLowerCase());
   }

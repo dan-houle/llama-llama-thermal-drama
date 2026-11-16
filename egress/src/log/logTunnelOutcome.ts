@@ -5,12 +5,12 @@ export function logTunnelOutcome(logger: Logger, outcome: TunnelOutcome): void {
   const message = `tunnel ${outcome.result}`;
   // The line's order: the tunnel, how it ended, then how long it was open and what it carried.
   const fields = {
-    connect: outcome.connect,
+    connect: outcome.connectTarget,
     status: outcome.status,
     reason: outcome.reason,
     error: outcome.error,
     durationMs: outcome.durationMs,
-    requests: outcome.requests,
+    requests: outcome.requestCount,
   };
   if (outcome.result === 'closed') {
     logger.info(fields, message);

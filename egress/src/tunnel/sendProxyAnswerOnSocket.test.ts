@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { PassThrough } from 'node:stream';
-import { endWithStatus } from './endWithStatus.ts';
+import { sendProxyAnswerOnSocket } from './sendProxyAnswerOnSocket.ts';
 
 // The timeout fails the test if the socket never closes, which would otherwise hang the run.
 test('writes a whole HTTP response, then closes the socket', { timeout: 1000 }, async () => {
@@ -13,7 +13,7 @@ test('writes a whole HTTP response, then closes the socket', { timeout: 1000 }, 
     received += String(chunk);
   });
 
-  endWithStatus(socket, 502, 'could not connect to the site');
+  sendProxyAnswerOnSocket(socket, 502, 'could not connect to the site');
   await once(socket, 'close');
 
   assert.equal(

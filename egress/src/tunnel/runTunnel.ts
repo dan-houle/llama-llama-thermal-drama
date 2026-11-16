@@ -14,16 +14,16 @@ import type { TunnelEnding } from './types/TunnelEnding.ts';
 export async function runTunnel({
   clientSocket,
   head,
-  host,
-  address,
+  connectHost,
+  siteIpAddress,
   secureContext,
   timeouts,
   logger,
 }: {
   clientSocket: Socket;
   head: Buffer;
-  host: string;
-  address: string;
+  connectHost: string;
+  siteIpAddress: string;
   secureContext: SecureContext;
   timeouts: Timeouts;
   logger: Logger;
@@ -44,7 +44,7 @@ export async function runTunnel({
   });
 
   let tunnelError: Error | undefined;
-  let requests = 0;
+  let requestCount = 0;
 
   // The first error is the cause; any later one is fallout from it.
   tlsSocket.on('error', (error: Error) => {
@@ -53,24 +53,24 @@ export async function runTunnel({
     }
   });
 
-  const closed = new Promise((resolve) => {
+  const tunnelClosed = new Promise((resolve) => {
     tlsSocket.once('close', resolve);
   });
 
   // A TLS socket made by hand has no handshake limit of its own. Node marks the end of a server's
   // handshake with 'secure'.
   const handshakeTimer = setTimeout(() => {
-    tlsSocket.destroy(new Error(`TLS handshake took over ${timeouts.handshakeMs / 1000} s`));
-  }, timeouts.handshakeMs);
+    tlsSocket.destroy(new Error(`TLS handshake took over ${timeouts.handshakeTimeoutMs / 1000} s`));
+  }, timeouts.handshakeTimeoutMs);
   tlsSocket.once('secure', () => {
     clearTimeout(handshakeTimer);
   });
 
   // Traffic through the TLS socket counts as activity on the client's socket too, so this closes
   // only a tunnel with nothing moving either way.
-  clientSocket.setTimeout(timeouts.tunnelIdleMs);
+  clientSocket.setTimeout(timeouts.tunnelIdleTimeoutMs);
   clientSocket.on('timeout', () => {
-    tlsSocket.destroy(new Error(`tunnel idle for ${timeouts.tunnelIdleMs / 1000} s`));
+    tlsSocket.destroy(new Error(`tunnel idle for ${timeouts.tunnelIdleTimeoutMs / 1000} s`));
   });
 
   // Node limits a request's head only on a server that listens. This limit runs whenever no request
@@ -78,8 +78,10 @@ export async function runTunnel({
   let requestsInProgress = 0;
   const startRequestHeadTimer = () =>
     setTimeout(() => {
-      tlsSocket.destroy(new Error(`no request head within ${timeouts.requestHeadMs / 1000} s`));
-    }, timeouts.requestHeadMs);
+      tlsSocket.destroy(
+        new Error(`no request head within ${timeouts.requestHeadTimeoutMs / 1000} s`),
+      );
+    }, timeouts.requestHeadTimeoutMs);
   let requestHeadTimer = startRequestHeadTimer();
 
   // The tunnel's own connections to the site, reused between its requests. If a site ever read one
@@ -90,7 +92,7 @@ export async function runTunnel({
   // socket handed to it. One per tunnel, so each request knows its tunnel's host. Host isn't
   // required, so a request without one still gets the refusal and its log line.
   const tunnelServer = createServer({ requireHostHeader: false }, (tunnelReq, tunnelRes) => {
-    requests += 1;
+    requestCount += 1;
     requestsInProgress += 1;
     clearTimeout(requestHeadTimer);
 
@@ -110,16 +112,16 @@ export async function runTunnel({
     serveRequest({
       req: tunnelReq,
       res: tunnelRes,
-      host,
-      address,
+      connectHost,
+      siteIpAddress,
       sni,
       siteAgent,
-      siteIdleMs: timeouts.siteIdleMs,
+      siteIdleTimeoutMs: timeouts.siteIdleTimeoutMs,
       logger,
     }).catch((err: unknown) => {
       tunnelRes.destroy();
       logger.error(
-        { method: tunnelReq.method, host, path: tunnelReq.url, err },
+        { method: tunnelReq.method, host: connectHost, path: tunnelReq.url, err },
         'request handler failed',
       );
     });
@@ -127,15 +129,15 @@ export async function runTunnel({
 
   // Without a listener, Node would close the tunnel with no answer and no log line.
   tunnelServer.on('connect', (tunnelReq, socket) => {
-    requests += 1;
+    requestCount += 1;
     clearTimeout(requestHeadTimer);
     const sni = typeof tlsSocket.servername === 'string' ? tlsSocket.servername : undefined;
-    refuseConnectInTunnel({ req: tunnelReq, socket, host, address, sni, logger });
+    refuseConnectInTunnel({ req: tunnelReq, socket, connectHost, siteIpAddress, sni, logger });
   });
 
   tunnelServer.emit('connection', tlsSocket);
 
-  await closed;
+  await tunnelClosed;
 
   // In case the tunnel closed before its handshake ended, or while it waited for a request.
   clearTimeout(handshakeTimer);
@@ -149,6 +151,6 @@ export async function runTunnel({
     status: 200,
     reason: undefined,
     error: tunnelError?.message,
-    requests,
+    requestCount,
   };
 }

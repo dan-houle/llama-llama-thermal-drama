@@ -144,13 +144,13 @@ A host not on the allowlist, and a `GET` or `HEAD` of a path the rules don't lis
 
 Node's HTTP server serves requests sent back to back in one connection, without waiting for answers, at once: 50 in one tunnel started 50 requests to the site. So `EGRESS_MAX_CONNECTIONS` bounds open tunnels, not requests in flight or connections to sites. Each request is still checked and recorded, so nothing leaves unchecked. A client doing this on purpose could run the proxy out of memory, which ends requests in flight with no record, or get the Mac's address rate-limited by npm or GitHub. npm, git, curl, Node and Python never send requests this way, so it takes code written for it. Left as it is for now (decided 2026-11-15).
 
-**Possible fix:** refuse a request that arrives while another in its tunnel is still in flight, as a new reason in `requestRefusal`, so the cap bounds requests in flight too.
+**Possible fix:** refuse a request that arrives while another in its tunnel is still in flight, as a new reason in `requestRefusalReason`, so the cap bounds requests in flight too.
 
 ### Small egress hardening
 
 Found in review 2026-11-15. None is a way out today:
 
-- **A target starting with `//`,** such as `//evil.example/x`, passes the plain-path check in `requestRefusal`. It still goes to the allowed host's address, SNI and `Host`, so only a site that read it as a URL naming its own host would misroute it. Refusing a target that starts with `//` would close that.
+- **A target starting with `//`,** such as `//evil.example/x`, passes the plain-path check in `requestRefusalReason`. It still goes to the allowed host's address, SNI and `Host`, so only a site that read it as a URL naming its own host would misroute it. Refusing a target that starts with `//` would close that.
 - **The CA has no name constraints** (`egress/src/certs/issueCertificates.ts`). Its key is deleted once the leaf is made, so this matters only if its certificate were trusted somewhere else. `nameConstraints` listing the allowed hosts would limit it; check that LibreSSL accepts them.
 - **A token in a query string goes to the site,** unverified: `raw.githubusercontent.com` may accept `?token=` for a private repo's file, and its rule allows any path. That would read with a token the agent found, not write. Check how it treats `?token=` before deciding whether to refuse it.
 
@@ -177,7 +177,7 @@ The gateway and the egress proxy each have a bridge of their own, `ltd-gateway-b
 - **Four networks** in place of `ltd-internal` and `ltd-bridge`, built 2026-11-14: `ltd-agent-gateway` between the agent and the gateway, `ltd-agent-egress` between the agent and the proxy, and `ltd-gateway-bridge` and `ltd-egress-bridge` for their ways out, so the two never share a network. The split alone keeps neither off the other, since any bridge reaches the Mac's loopback through `host.docker.internal`, the other's published port included. With each guard, its bridge is renamed for what the rules leave it reaching: `ltd-gateway-llama` and `ltd-egress-internet` (decided 2026-11-14). Until then those names would claim more than the networks hold.
 - **A guard per service.** A small container owns the network namespace: the service's networks, published port and DNS alias move to it. It sets iptables rules with `NET_ADMIN`, then sleeps to keep the namespace alive. The service joins it with `network_mode: service:<guard>` and `depends_on: { condition: service_healthy, restart: true }`, and keeps no capabilities, so even a compromised service can't change the rules. The image is Alpine plus iptables, with a script per service. Rules refuse with `--reject-with icmp-admin-prohibited`, so a refused connection shows as "Host is unreachable", distinct from a closed port.
 - **The gateway's rules:** loopback except Docker's DNS at `127.0.0.11`, replies (`ESTABLISHED,RELATED`), and new TCP to `host.docker.internal`'s IPv4 address on `llama-server`'s port. Everything else is refused, the internet and DNS included. `extra_hosts: host.docker.internal:host-gateway` on the guard puts the name in `/etc/hosts`, which the gateway shares, so it still resolves.
-- **The proxy's rules:** loopback, replies, and new TCP on port 443 to anything outside the ranges in `egress/src/policy/addressRefusal.ts`. Everything else is refused, and all of IPv6.
+- **The proxy's rules:** loopback, replies, and new TCP on port 443 to anything outside the ranges in `egress/src/policy/addressRefusalReason.ts`. Everything else is refused, and all of IPv6.
 
 **Probed 2026-11-14** on Docker Desktop 29.9.3 (kernel 7.0.14-linuxkit), with stand-in listeners rather than the real images:
 

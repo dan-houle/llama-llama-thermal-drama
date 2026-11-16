@@ -11,10 +11,10 @@ const lookup = mock.fn<(host: string, options: LookupAllOptions) => Promise<Look
 );
 mock.module('node:dns/promises', { exports: { lookup } });
 // Imported after the mock, so it gets it.
-const { lookupAddresses } = await import('./lookupAddresses.ts');
+const { lookupIpv4Addresses } = await import('./lookupIpv4Addresses.ts');
 
 test("asks the resolver for every IPv4 address, and answers with the resolver's", async () => {
-  assert.deepEqual(await lookupAddresses('registry.npmjs.org'), ['104.16.4.34', '104.16.5.34']);
+  assert.deepEqual(await lookupIpv4Addresses('registry.npmjs.org'), ['104.16.4.34', '104.16.5.34']);
   assert.deepEqual(lookup.mock.calls.at(-1)?.arguments, [
     'registry.npmjs.org',
     { all: true, family: 4 },
@@ -23,7 +23,7 @@ test("asks the resolver for every IPv4 address, and answers with the resolver's"
 
 test('rejects an answer with no address', async () => {
   lookup.mock.mockImplementationOnce(async () => []);
-  await assert.rejects(lookupAddresses('registry.npmjs.org'), {
+  await assert.rejects(lookupIpv4Addresses('registry.npmjs.org'), {
     message: 'no address for registry.npmjs.org',
   });
 });

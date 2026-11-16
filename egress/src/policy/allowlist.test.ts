@@ -4,10 +4,13 @@ import { allowlist } from './allowlist.ts';
 
 test('every path pattern must match the whole target', () => {
   for (const [host, rules] of allowlist) {
-    for (const { path } of rules) {
-      assert.ok(path.source.startsWith('^') && path.source.endsWith('$'), `${host} ${path}`);
+    for (const { pathPattern } of rules) {
+      assert.ok(
+        pathPattern.source.startsWith('^') && pathPattern.source.endsWith('$'),
+        `${host} ${pathPattern}`,
+      );
       // The g and y flags make test() start where the last match ended, and i loosens the match.
-      assert.equal(path.flags, '', `${host} ${path}`);
+      assert.equal(pathPattern.flags, '', `${host} ${pathPattern}`);
     }
   }
 });

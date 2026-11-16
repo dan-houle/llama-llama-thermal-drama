@@ -2,10 +2,10 @@ import type { ServerResponse } from 'node:http';
 
 // Aborts if the client leaves before its response has finished, so the request to the site stops
 // too.
-export function abortWhenClientLeaves(response: ServerResponse): AbortSignal {
+export function abortWhenClientLeaves(res: ServerResponse): AbortSignal {
   const abortController = new AbortController();
-  response.once('close', () => {
-    if (!response.writableFinished) {
+  res.once('close', () => {
+    if (!res.writableFinished) {
       abortController.abort();
     }
   });

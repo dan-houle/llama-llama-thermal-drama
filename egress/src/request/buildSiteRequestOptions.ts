@@ -1,21 +1,21 @@
 import type { IncomingHttpHeaders, OutgoingHttpHeaders } from 'node:http';
 import type { RequestOptions } from 'node:https';
-import { withoutCredentials } from './withoutCredentials.ts';
-import { withoutHopByHop } from './withoutHopByHop.ts';
+import { withoutCredentialHeaders } from './withoutCredentialHeaders.ts';
+import { withoutHopByHopHeaders } from './withoutHopByHopHeaders.ts';
 
 // The CONNECT host is the TLS name and Host header, whatever names the client sent, so the site's
 // certificate is checked against it.
 export function buildSiteRequestOptions({
-  host,
-  address,
+  connectHost,
+  siteIpAddress,
   method,
-  path,
+  requestTarget,
   headers,
 }: {
-  host: string;
-  address: string;
+  connectHost: string;
+  siteIpAddress: string;
   method: string;
-  path: string;
+  requestTarget: string;
   headers: IncomingHttpHeaders;
 }): RequestOptions {
   // The length is held back from the copy, and Transfer-Encoding is dropped from it as hop-by-hop,
@@ -23,8 +23,8 @@ export function buildSiteRequestOptions({
   const { 'content-length': contentLength, ...otherHeaders } = headers;
 
   const siteHeaders: OutgoingHttpHeaders = {
-    ...withoutCredentials(withoutHopByHop(otherHeaders)),
-    host,
+    ...withoutCredentialHeaders(withoutHopByHopHeaders(otherHeaders)),
+    host: connectHost,
   };
 
   if (headers['transfer-encoding'] !== undefined) {
@@ -38,13 +38,13 @@ export function buildSiteRequestOptions({
   }
 
   return {
-    host: address,
+    host: siteIpAddress,
     port: 443,
-    servername: host,
+    servername: connectHost,
     // Set, so NODE_TLS_REJECT_UNAUTHORIZED in the proxy's environment can't turn the check off.
     rejectUnauthorized: true,
     method,
-    path,
+    path: requestTarget,
     headers: siteHeaders,
   };
 }

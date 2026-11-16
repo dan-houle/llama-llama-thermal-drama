@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { finished } from 'node:stream/promises';
-import { sendText } from '../server/sendText.ts';
+import { sendProxyAnswer } from '../server/sendProxyAnswer.ts';
 import { errorMessage } from '../util/errorMessage.ts';
 import type { RequestEnding } from './types/RequestEnding.ts';
 
@@ -9,12 +9,12 @@ export async function refuseRequest({
   req,
   res,
   reason,
-  signal,
+  clientLeftSignal,
 }: {
   req: IncomingMessage;
   res: ServerResponse;
   reason: string;
-  signal: AbortSignal;
+  clientLeftSignal: AbortSignal;
 }): Promise<RequestEnding> {
   try {
     // Answering while the client is still sending, then closing, can reset the connection before
@@ -22,14 +22,14 @@ export async function refuseRequest({
     req.resume();
     await finished(req);
 
-    sendText(res, 403, reason);
+    sendProxyAnswer(res, 403, reason);
     await finished(res);
   } catch (error) {
     return {
       result: 'refused',
       status: undefined,
       reason,
-      error: signal.aborted ? 'the client left' : errorMessage(error),
+      error: clientLeftSignal.aborted ? 'the client left' : errorMessage(error),
       responseBytes: 0,
     };
   }

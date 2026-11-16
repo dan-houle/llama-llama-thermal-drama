@@ -2,12 +2,12 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Agent } from 'node:https';
 import type { Logger } from 'pino';
 import { logRequestOutcome } from '../log/logRequestOutcome.ts';
-import { sampleBody } from '../log/sampleBody.ts';
-import { requestRefusal } from '../policy/requestRefusal.ts';
+import { startBodySample } from '../log/startBodySample.ts';
+import { requestRefusalReason } from '../policy/requestRefusalReason.ts';
 import { abortWhenClientLeaves } from '../util/abortWhenClientLeaves.ts';
 import { millisecondsSince } from '../util/millisecondsSince.ts';
-import { bodyFollows } from './bodyFollows.ts';
 import { refuseRequest } from './refuseRequest.ts';
+import { requestHasBody } from './requestHasBody.ts';
 import { sendToSite } from './sendToSite.ts';
 
 // Checks one request from a tunnel, then refuses it or sends it to the site. Logs it once it has
@@ -15,57 +15,66 @@ import { sendToSite } from './sendToSite.ts';
 export async function serveRequest({
   req,
   res,
-  host,
-  address,
+  connectHost,
+  siteIpAddress,
   sni,
   siteAgent,
-  siteIdleMs,
+  siteIdleTimeoutMs,
   logger,
 }: {
   req: IncomingMessage;
   res: ServerResponse;
-  host: string;
-  address: string;
+  connectHost: string;
+  siteIpAddress: string;
   sni: string | undefined;
   siteAgent: Agent;
-  siteIdleMs: number;
+  siteIdleTimeoutMs: number;
   logger: Logger;
 }): Promise<void> {
   const startedAt = performance.now();
   const method = req.method ?? '';
-  const path = req.url ?? '';
-  const signal = abortWhenClientLeaves(res);
+  const requestTarget = req.url ?? '';
+  const clientLeftSignal = abortWhenClientLeaves(res);
 
   // Starts the body flowing at the next tick, so sendToSite must start reading it before it first
   // awaits.
-  const describeBody = sampleBody(req);
+  const getBodySample = startBodySample(req);
 
-  const refusal = requestRefusal({
-    connectHost: host,
+  const refusalReason = requestRefusalReason({
+    connectHost,
     sni,
     method,
-    target: path,
+    requestTarget,
     // req.headers keeps only the first Host.
     hostHeaders: req.headersDistinct['host'] ?? [],
     // Node's server passes an upgrade here, since nothing listens for 'upgrade'.
-    upgrade: req.headers.upgrade !== undefined,
-    hasBody: bodyFollows(req.headers),
+    hasUpgradeHeader: req.headers.upgrade !== undefined,
+    hasBody: requestHasBody(req.headers),
   });
 
   const ending =
-    refusal === null
-      ? await sendToSite({ req, res, host, address, siteAgent, siteIdleMs, signal, logger })
-      : await refuseRequest({ req, res, reason: refusal, signal });
+    refusalReason === null
+      ? await sendToSite({
+          req,
+          res,
+          connectHost,
+          siteIpAddress,
+          siteAgent,
+          siteIdleTimeoutMs,
+          clientLeftSignal,
+          logger,
+        })
+      : await refuseRequest({ req, res, reason: refusalReason, clientLeftSignal });
 
   logRequestOutcome(logger, {
     ...ending,
     method,
-    host,
-    path,
+    connectHost,
+    requestTarget,
     durationMs: millisecondsSince(startedAt),
     sni,
-    address,
+    siteIpAddress,
     headers: req.headersDistinct,
-    body: describeBody(),
+    body: getBodySample(),
   });
 }
