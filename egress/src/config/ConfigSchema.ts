@@ -1,34 +1,21 @@
 import { Type, type StaticDecode } from 'typebox';
 
-const Port = Type.Codec(
-  Type.Refine(
-    Type.String({ pattern: '^[0-9]{1,5}$' }),
-    (value) => Number(value) >= 1 && Number(value) <= 65535,
-    () => 'must be a port from 1 to 65535',
-  ),
-)
-  .Decode((value) => Number(value))
-  .Encode((value) => String(value));
+// A whole number from min to max, written in plain digits. The description names it in the error.
+function integerBetween(min: number, max: number, description: string) {
+  return Type.Codec(
+    Type.Refine(
+      Type.String({ pattern: '^[0-9]+$' }),
+      (value) => Number(value) >= min && Number(value) <= max,
+      () => `must be ${description} from ${min} to ${max}`,
+    ),
+  )
+    .Decode((value) => Number(value))
+    .Encode((value) => String(value));
+}
 
-const Seconds = Type.Codec(
-  Type.Refine(
-    Type.String({ pattern: '^[0-9]{1,4}$' }),
-    (value) => Number(value) >= 1 && Number(value) <= 3600,
-    () => 'must be a number of seconds from 1 to 3600',
-  ),
-)
-  .Decode((value) => Number(value))
-  .Encode((value) => String(value));
-
-const ConnectionCount = Type.Codec(
-  Type.Refine(
-    Type.String({ pattern: '^[0-9]{1,4}$' }),
-    (value) => Number(value) >= 1 && Number(value) <= 4096,
-    () => 'must be a number from 1 to 4096',
-  ),
-)
-  .Decode((value) => Number(value))
-  .Encode((value) => String(value));
+const Port = integerBetween(1, 65535, 'a port');
+const Seconds = integerBetween(1, 3600, 'a number of seconds');
+const ConnectionCount = integerBetween(1, 4096, 'a number');
 
 // pino's levels.
 const LogLevel = Type.Union([

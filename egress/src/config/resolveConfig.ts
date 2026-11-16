@@ -8,9 +8,6 @@ export function resolveConfig(env: Record<string, string | undefined>): Config {
   // deletes the variables the schema doesn't name, and process.env turns numbers back into strings.
   const variables = { ...env };
   const [error] = Value.Errors(ConfigSchema, variables);
-  if (error?.keyword === 'required') {
-    throw new Error(`${error.params.requiredProperties.join(', ')} must be set`);
-  }
   if (error !== undefined) {
     throw new Error(`${error.instancePath.slice(1)} ${error.message}`);
   }
