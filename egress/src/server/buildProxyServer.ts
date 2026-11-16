@@ -2,9 +2,9 @@ import { createServer, type Server } from 'node:http';
 import type { Socket } from 'node:net';
 import { createSecureContext } from 'node:tls';
 import type { Logger } from 'pino';
-import { serveTunnel } from '../tunnel/serveTunnel.ts';
+import { serveConnect } from '../tunnel/serveConnect.ts';
 import type { Timeouts } from '../tunnel/types/Timeouts.ts';
-import { refusePlainRequest } from './refusePlainRequest.ts';
+import { refuseRequestOutsideTunnel } from './refuseRequestOutsideTunnel.ts';
 
 export function buildProxyServer({
   logger,
@@ -24,7 +24,7 @@ export function buildProxyServer({
 
   // Off, so a request without a Host header still gets the refusal and its log line.
   const server = createServer({ requireHostHeader: false }, (req, res) => {
-    refusePlainRequest({ req, res, logger });
+    refuseRequestOutsideTunnel({ req, res, logger });
   });
 
   // Node resets each connection past this as it arrives. A tunnel counts until it closes.
@@ -38,9 +38,9 @@ export function buildProxyServer({
     // server's sockets are net.Sockets.
     const clientSocket = socket as Socket;
 
-    // serveTunnel handles the tunnel's own failures, so this only catches a bug in it. The line
+    // serveConnect handles the tunnel's own failures, so this only catches a bug in it. The line
     // stands in for the tunnel's record.
-    serveTunnel({
+    serveConnect({
       req,
       clientSocket,
       head,

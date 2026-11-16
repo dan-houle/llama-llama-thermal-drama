@@ -4,21 +4,21 @@ import { allowlist } from './allowlist.ts';
 // Host, and a server from an absolute URL in the request line, so each name must be the CONNECT
 // host, exactly as the allowlist matched it. Then one of that host's rules must allow the method
 // and path.
-export function requestRefusal({
+export function requestRefusalReason({
   connectHost,
   sni,
   method,
-  target,
+  requestTarget,
   hostHeaders,
-  upgrade,
+  hasUpgradeHeader,
   hasBody,
 }: {
   connectHost: string;
   sni: string | undefined;
   method: string;
-  target: string; // the request line's target
+  requestTarget: string;
   hostHeaders: string[];
-  upgrade: boolean; // whether there's an Upgrade header
+  hasUpgradeHeader: boolean;
   hasBody: boolean; // whether the head says a body follows
 }): string | null {
   if (sni !== connectHost) {
@@ -26,7 +26,7 @@ export function requestRefusal({
   }
 
   // An absolute URL names its own site, and "*" names no path.
-  if (!target.startsWith('/')) {
+  if (!requestTarget.startsWith('/')) {
     return 'request line must be a plain path';
   }
 
@@ -41,7 +41,7 @@ export function requestRefusal({
   }
 
   // An upgrade would switch the connection to a protocol the proxy doesn't parse.
-  if (upgrade) {
+  if (hasUpgradeHeader) {
     return 'upgrades not allowed';
   }
 
@@ -52,7 +52,9 @@ export function requestRefusal({
   }
 
   const rules = allowlist.get(connectHost) ?? [];
-  if (!rules.some((rule) => rule.methods.includes(method) && rule.path.test(target))) {
+  if (
+    !rules.some((rule) => rule.methods.includes(method) && rule.pathPattern.test(requestTarget))
+  ) {
     return 'method or path not allowed';
   }
 

@@ -5,14 +5,14 @@ import type { Logger } from 'pino';
 import { logTunnelOutcome } from '../log/logTunnelOutcome.ts';
 import { millisecondsSince } from '../util/millisecondsSince.ts';
 import { checkConnect } from './checkConnect.ts';
-import { endWithStatus } from './endWithStatus.ts';
 import { runTunnel } from './runTunnel.ts';
+import { sendProxyAnswerOnSocket } from './sendProxyAnswerOnSocket.ts';
 import type { Timeouts } from './types/Timeouts.ts';
 import type { TunnelEnding } from './types/TunnelEnding.ts';
 
 // Checks a CONNECT, then answers it with the reason it gets no tunnel, or runs its tunnel. Logs it
 // once it has ended.
-export async function serveTunnel({
+export async function serveConnect({
   req,
   clientSocket,
   head,
@@ -28,34 +28,34 @@ export async function serveTunnel({
   logger: Logger;
 }): Promise<void> {
   const startedAt = performance.now();
-  const connect = req.url ?? '';
+  const connectTarget = req.url ?? '';
 
   // Node's HTTP server hands over the socket without an 'error' listener, and an 'error' nobody
   // listens for crashes the process.
   clientSocket.on('error', (err: Error) => {
-    logger.trace({ connect, err }, 'client socket error');
+    logger.trace({ connect: connectTarget, err }, 'client socket error');
   });
 
-  const check = await checkConnect(connect);
+  const checkResult = await checkConnect(connectTarget);
 
   let ending: TunnelEnding;
-  if (check.result === 'refused') {
-    endWithStatus(clientSocket, 403, check.reason);
+  if (checkResult.result === 'refused') {
+    sendProxyAnswerOnSocket(clientSocket, 403, checkResult.reason);
     ending = {
       result: 'refused',
       status: 403,
-      reason: check.reason,
+      reason: checkResult.reason,
       error: undefined,
-      requests: 0,
+      requestCount: 0,
     };
-  } else if (check.result === 'failed') {
-    endWithStatus(clientSocket, check.status, check.message);
+  } else if (checkResult.result === 'failed') {
+    sendProxyAnswerOnSocket(clientSocket, checkResult.status, checkResult.clientMessage);
     ending = {
       result: 'failed',
-      status: check.status,
+      status: checkResult.status,
       reason: undefined,
-      error: check.error,
-      requests: 0,
+      error: checkResult.error,
+      requestCount: 0,
     };
   } else if (clientSocket.destroyed || clientSocket.readableEnded) {
     // The client reset or ended its socket during the lookup. A TLS socket over it would never
@@ -66,19 +66,19 @@ export async function serveTunnel({
       status: undefined,
       reason: undefined,
       error: 'the client left',
-      requests: 0,
+      requestCount: 0,
     };
   } else {
     ending = await runTunnel({
       clientSocket,
       head,
-      host: check.host,
-      address: check.address,
+      connectHost: checkResult.connectHost,
+      siteIpAddress: checkResult.siteIpAddress,
       secureContext,
       timeouts,
       logger,
     });
   }
 
-  logTunnelOutcome(logger, { ...ending, connect, durationMs: millisecondsSince(startedAt) });
+  logTunnelOutcome(logger, { ...ending, connectTarget, durationMs: millisecondsSince(startedAt) });
 }

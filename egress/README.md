@@ -15,30 +15,31 @@ sequenceDiagram
 
     C->>S: CONNECT host:443
     Note over S: any other request gets a 403
-    S->>T: serveTunnel
-    T->>P: connectRefusal: is the host allowed, on port 443?
-    Note over T: looks up the host's addresses
-    T->>P: addressRefusal: is every address public?
-    alt refused
+    S->>T: serveConnect
+    T->>P: connectRefusalReason: is the host allowed, on port 443?
+    Note over T: if so, looks up the host's addresses
+    T->>P: addressRefusalReason: is every address public?
+    alt either check refuses
         T-->>C: 403 with the reason, then the connection closes
-    else allowed
+        Note over T: logs the tunnel as refused
+    else both allow
         T-->>C: 200 Connection Established
-    end
-    C->>T: TLS handshake, with the proxy's certificate
-    loop each request in the tunnel
-        C->>T: request
-        T->>R: serveRequest: the request,<br/>decrypted and parsed
-        R->>P: requestRefusal: are its SNI, Host,<br/>method and path allowed?
-        alt refused
-            R-->>C: 403 with the reason, then the connection closes
-        else allowed
-            R->>X: sendToSite: a new HTTPS request to the address<br/>the tunnel checked, without credential headers
-            X-->>R: response
-            R-->>C: response
+        C->>T: TLS handshake, with the proxy's certificate
+        loop each request in the tunnel
+            C->>T: request
+            T->>R: serveRequest: the request,<br/>decrypted and parsed
+            R->>P: requestRefusalReason: are its SNI, Host,<br/>method and path allowed?
+            alt refused
+                R-->>C: 403 with the reason, then the connection closes
+            else allowed
+                R->>X: sendToSite: a new HTTPS request to the address<br/>the tunnel checked, without credential headers
+                X-->>R: response
+                R-->>C: response
+            end
+            Note over R: logs the request
         end
-        Note over R: logs the request
+        Note over T: logs the tunnel once it has closed
     end
-    Note over T: logs the tunnel once it has closed
 ```
 
 [`docs/egress-control.md`](../docs/egress-control.md) has the threat model and why the proxy terminates TLS.
@@ -151,11 +152,11 @@ The idle limits count bytes either way, so a download, upload or clone that keep
 | `src/main.ts`  | Startup: config, logger, certificates, listener                                                                                                   |
 | `src/config/`  | Defaults, and `resolveConfig` to read the variables over them                                                                                     |
 | `src/certs/`   | `issueCertificates`, the CA and leaf made at each start                                                                                           |
-| `src/server/`  | `buildProxyServer`, the listener; `refusePlainRequest`; `sendText`                                                                                |
-| `src/tunnel/`  | `serveTunnel`, one CONNECT from start to its log line; `checkConnect`, its checks; and `runTunnel`, the tunnel it opens                           |
+| `src/server/`  | `buildProxyServer`, the listener; `refuseRequestOutsideTunnel`; `sendProxyAnswer`                                                                 |
+| `src/tunnel/`  | `serveConnect`, one CONNECT from start to its log line; `checkConnect`, its checks; and `runTunnel`, the tunnel it opens                          |
 | `src/request/` | `serveRequest`, one request in a tunnel from start to its log line; its refusals; and `sendToSite`, the new request, with its options and headers |
-| `src/policy/`  | The allowlist; the credential headers; and `connectRefusal`, `addressRefusal` and `requestRefusal`, the checks under "Checks"                     |
+| `src/policy/`  | The allowlist; the credential headers; and `connectRefusalReason`, `addressRefusalReason` and `requestRefusalReason`, the checks under "Checks"   |
 | `src/log/`     | The logger's options, the tunnel's and request's lines, and the body sample                                                                       |
 | `src/util/`    | Small helpers for errors, timing and a client that leaves                                                                                         |
 
-The proxy's own answers to clients, through `sendText` and `endWithStatus`, and its plain-text messages on stderr start with `ltd-egress:`. JSON log lines have no prefix, since the stream or file they're in already says where they came from.
+The proxy's own answers to clients, through `sendProxyAnswer` and `sendProxyAnswerOnSocket`, and its plain-text messages on stderr start with `ltd-egress:`. JSON log lines have no prefix, since the stream or file they're in already says where they came from.

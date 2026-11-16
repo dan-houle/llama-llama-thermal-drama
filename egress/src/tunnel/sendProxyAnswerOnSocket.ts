@@ -3,7 +3,7 @@ import type { Duplex } from 'node:stream';
 
 // Written to the socket itself, since Node gives a CONNECT no response object. Closes the
 // connection once the answer has been sent, so a client that stays can't hold it open.
-export function endWithStatus(socket: Duplex, status: number, message: string): void {
+export function sendProxyAnswerOnSocket(socket: Duplex, status: number, message: string): void {
   // The newline ends curl's output cleanly in a terminal.
   const body = `ltd-egress: ${message}\n`;
   const head = [

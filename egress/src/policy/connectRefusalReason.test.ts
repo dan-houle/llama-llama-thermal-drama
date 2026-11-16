@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { connectRefusal } from './connectRefusal.ts';
+import { connectRefusalReason } from './connectRefusalReason.ts';
 
 test('allows each listed host on port 443', () => {
   for (const host of [
@@ -9,14 +9,14 @@ test('allows each listed host on port 443', () => {
     'raw.githubusercontent.com',
     'api.github.com',
   ]) {
-    assert.equal(connectRefusal({ host, port: 443 }), null, host);
+    assert.equal(connectRefusalReason({ host, port: 443 }), null, host);
   }
 });
 
 test('refuses a listed host on any other port', () => {
   for (const port of [80, 22, 444, 8443]) {
     assert.equal(
-      connectRefusal({ host: 'registry.npmjs.org', port }),
+      connectRefusalReason({ host: 'registry.npmjs.org', port }),
       'port not allowed',
       String(port),
     );
@@ -36,6 +36,10 @@ test('refuses any host not listed exactly', () => {
     '[::1]',
     '',
   ]) {
-    assert.equal(connectRefusal({ host, port: 443 }), 'host not allowed', JSON.stringify(host));
+    assert.equal(
+      connectRefusalReason({ host, port: 443 }),
+      'host not allowed',
+      JSON.stringify(host),
+    );
   }
 });

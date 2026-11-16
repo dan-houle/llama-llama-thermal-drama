@@ -2,7 +2,7 @@ import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import type { Logger } from 'pino';
 import { logRequestOutcome } from '../log/logRequestOutcome.ts';
-import { endWithStatus } from '../tunnel/endWithStatus.ts';
+import { sendProxyAnswerOnSocket } from '../tunnel/sendProxyAnswerOnSocket.ts';
 
 const REASON = 'CONNECT not allowed in a tunnel';
 
@@ -10,26 +10,26 @@ const REASON = 'CONNECT not allowed in a tunnel';
 export function refuseConnectInTunnel({
   req,
   socket,
-  host,
-  address,
+  connectHost,
+  siteIpAddress,
   sni,
   logger,
 }: {
   req: IncomingMessage;
   socket: Duplex;
-  host: string;
-  address: string;
+  connectHost: string;
+  siteIpAddress: string;
   sni: string | undefined;
   logger: Logger;
 }): void {
-  endWithStatus(socket, 403, REASON);
+  sendProxyAnswerOnSocket(socket, 403, REASON);
   logRequestOutcome(logger, {
     result: 'refused',
-    host,
-    address,
+    connectHost,
+    siteIpAddress,
     sni,
     method: req.method ?? '',
-    path: req.url ?? '',
+    requestTarget: req.url ?? '',
     headers: req.headersDistinct,
     // What follows a CONNECT is a tunnel's bytes.
     body: undefined,

@@ -5,10 +5,10 @@ import { buildSiteRequestOptions } from './buildSiteRequestOptions.ts';
 test("sends to the checked address by the host's name, always checking the site's certificate, without hop-by-hop or credential headers", () => {
   assert.deepEqual(
     buildSiteRequestOptions({
-      host: 'registry.npmjs.org',
-      address: '104.16.4.34',
+      connectHost: 'registry.npmjs.org',
+      siteIpAddress: '104.16.4.34',
       method: 'GET',
-      path: '/lodash?write=true',
+      requestTarget: '/lodash?write=true',
       headers: {
         host: 'discord.com',
         connection: 'keep-alive',
@@ -38,10 +38,10 @@ test('sends the length as the number Node read, without leading zeros', () => {
     ['18446744073709551615', '18446744073709551615'],
   ] as const) {
     const options = buildSiteRequestOptions({
-      host: 'github.com',
-      address: '140.82.112.3',
+      connectHost: 'github.com',
+      siteIpAddress: '140.82.112.3',
       method: 'POST',
-      path: '/',
+      requestTarget: '/',
       headers: { 'content-length': sent },
     });
     assert.deepEqual(options.headers, { host: 'github.com', 'content-length': expected }, sent);
@@ -51,10 +51,10 @@ test('sends the length as the number Node read, without leading zeros', () => {
 test("sends a chunked body chunked, whatever the method and the client's codings", () => {
   for (const method of ['GET', 'DELETE', 'POST']) {
     const options = buildSiteRequestOptions({
-      host: 'github.com',
-      address: '140.82.112.3',
+      connectHost: 'github.com',
+      siteIpAddress: '140.82.112.3',
       method,
-      path: '/',
+      requestTarget: '/',
       headers: { 'transfer-encoding': 'gzip, chunked' },
     });
     assert.deepEqual(
@@ -67,10 +67,10 @@ test("sends a chunked body chunked, whatever the method and the client's codings
 
 test('sends a chunked body without a length the client sent beside it', () => {
   const options = buildSiteRequestOptions({
-    host: 'github.com',
-    address: '140.82.112.3',
+    connectHost: 'github.com',
+    siteIpAddress: '140.82.112.3',
     method: 'POST',
-    path: '/',
+    requestTarget: '/',
     headers: { 'content-length': '4', 'transfer-encoding': 'chunked' },
   });
   assert.deepEqual(options.headers, { host: 'github.com', 'transfer-encoding': 'chunked' });
@@ -78,10 +78,10 @@ test('sends a chunked body without a length the client sent beside it', () => {
 
 test('adds a Host header when the client sent none', () => {
   const options = buildSiteRequestOptions({
-    host: 'github.com',
-    address: '140.82.112.3',
+    connectHost: 'github.com',
+    siteIpAddress: '140.82.112.3',
     method: 'POST',
-    path: '/',
+    requestTarget: '/',
     headers: {},
   });
   assert.deepEqual(options.headers, { host: 'github.com' });

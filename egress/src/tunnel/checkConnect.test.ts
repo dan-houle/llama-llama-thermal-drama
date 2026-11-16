@@ -14,8 +14,8 @@ const { checkConnect } = await import('./checkConnect.ts');
 test('allows a listed host on port 443, with the first of its addresses', async () => {
   assert.deepEqual(await checkConnect('registry.npmjs.org:443'), {
     result: 'allowed',
-    host: 'registry.npmjs.org',
-    address: '104.16.4.34',
+    connectHost: 'registry.npmjs.org',
+    siteIpAddress: '104.16.4.34',
   });
 });
 
@@ -23,7 +23,7 @@ test('fails a target that is not host:port, with a 400', async () => {
   assert.deepEqual(await checkConnect('registry.npmjs.org'), {
     result: 'failed',
     status: 400,
-    message: 'CONNECT target must be host:port',
+    clientMessage: 'CONNECT target must be host:port',
     error: 'CONNECT target must be host:port',
   });
 });
@@ -50,7 +50,7 @@ test("fails a host that can't be resolved, with a 502 and the resolver's error",
   assert.deepEqual(await checkConnect('registry.npmjs.org:443'), {
     result: 'failed',
     status: 502,
-    message: 'could not resolve the host',
+    clientMessage: 'could not resolve the host',
     error: 'getaddrinfo ENOTFOUND registry.npmjs.org',
   });
 });

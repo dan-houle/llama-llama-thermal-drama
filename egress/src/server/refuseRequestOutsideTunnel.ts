@@ -1,10 +1,10 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Logger } from 'pino';
-import { sendText } from './sendText.ts';
+import { sendProxyAnswer } from './sendProxyAnswer.ts';
 
 const REASON = 'only HTTPS is allowed';
 
-export function refusePlainRequest({
+export function refuseRequestOutsideTunnel({
   req,
   res,
   logger,
@@ -13,7 +13,7 @@ export function refusePlainRequest({
   res: ServerResponse;
   logger: Logger;
 }): void {
-  sendText(res, 403, REASON);
+  sendProxyAnswer(res, 403, REASON);
   logger.warn(
     // The logger redacts credentials in headers.
     { method: req.method, url: req.url, status: 403, reason: REASON, headers: req.headersDistinct },

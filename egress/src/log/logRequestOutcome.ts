@@ -6,15 +6,15 @@ export function logRequestOutcome(logger: Logger, outcome: RequestOutcome): void
   // The line's order: the request, how it ended, its measurements, then details, longest last.
   const fields = {
     method: outcome.method,
-    host: outcome.host,
-    path: outcome.path,
+    host: outcome.connectHost,
+    path: outcome.requestTarget,
     status: outcome.status,
     reason: outcome.reason,
     error: outcome.error,
     durationMs: outcome.durationMs,
     responseBytes: outcome.responseBytes,
     sni: outcome.sni,
-    address: outcome.address,
+    address: outcome.siteIpAddress,
     headers: outcome.headers,
     body: outcome.body,
   };

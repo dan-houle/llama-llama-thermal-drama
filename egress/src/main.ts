@@ -52,10 +52,10 @@ const server = buildProxyServer({
   leafKey: certificates.leafKey,
   maxConnections: config.EGRESS_MAX_CONNECTIONS,
   timeouts: {
-    handshakeMs: config.EGRESS_HANDSHAKE_SECONDS * 1000,
-    requestHeadMs: config.EGRESS_REQUEST_HEAD_SECONDS * 1000,
-    tunnelIdleMs: config.EGRESS_TUNNEL_IDLE_SECONDS * 1000,
-    siteIdleMs: config.EGRESS_SITE_IDLE_SECONDS * 1000,
+    handshakeTimeoutMs: config.EGRESS_HANDSHAKE_SECONDS * 1000,
+    requestHeadTimeoutMs: config.EGRESS_REQUEST_HEAD_SECONDS * 1000,
+    tunnelIdleTimeoutMs: config.EGRESS_TUNNEL_IDLE_SECONDS * 1000,
+    siteIdleTimeoutMs: config.EGRESS_SITE_IDLE_SECONDS * 1000,
   },
 });
 

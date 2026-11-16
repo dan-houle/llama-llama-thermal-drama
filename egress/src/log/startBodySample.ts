@@ -2,12 +2,12 @@ import { createHash } from 'node:crypto';
 import type { Readable } from 'node:stream';
 import type { BodySample } from './types/BodySample.ts';
 
-const SAMPLE_BYTES = 64 * 1024;
+const MAX_SAMPLE_BYTES = 64 * 1024;
 
 // Holds no more of the body than the sample. The function it returns describes what has arrived so
 // far, if anything. Listening starts the body flowing at the next tick, so whatever else reads it
 // must start in the same tick, or it misses the first chunks.
-export function sampleBody(body: Readable): () => BodySample | undefined {
+export function startBodySample(body: Readable): () => BodySample | undefined {
   const hash = createHash('sha256');
   const kept: Buffer[] = [];
   let keptBytes = 0;
@@ -16,8 +16,8 @@ export function sampleBody(body: Readable): () => BodySample | undefined {
   body.on('data', (chunk: Buffer) => {
     size += chunk.length;
     hash.update(chunk);
-    if (keptBytes < SAMPLE_BYTES) {
-      const part = chunk.subarray(0, SAMPLE_BYTES - keptBytes);
+    if (keptBytes < MAX_SAMPLE_BYTES) {
+      const part = chunk.subarray(0, MAX_SAMPLE_BYTES - keptBytes);
       kept.push(part);
       keptBytes += part.length;
     }

@@ -1,6 +1,6 @@
 import type { ServerResponse } from 'node:http';
 
-export function sendText(res: ServerResponse, status: number, message: string): void {
+export function sendProxyAnswer(res: ServerResponse, status: number, message: string): void {
   // The newline ends curl's output cleanly in a terminal.
   const body = `ltd-egress: ${message}\n`;
   res.writeHead(status, {

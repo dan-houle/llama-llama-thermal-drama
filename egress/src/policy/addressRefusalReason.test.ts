@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addressRefusal } from './addressRefusal.ts';
+import { addressRefusalReason } from './addressRefusalReason.ts';
 
 test('allows public IPv4 addresses, including those just outside a refused network', () => {
   assert.equal(
-    addressRefusal([
+    addressRefusalReason([
       '104.16.4.34',
       '140.82.112.3',
       '151.101.0.223',
@@ -55,7 +55,7 @@ test("refuses an address that isn't public IPv4", () => {
     'not an address',
   ]) {
     assert.equal(
-      addressRefusal([address]),
+      addressRefusalReason([address]),
       `host resolves to ${address}, which isn't public`,
       address,
     );
@@ -64,7 +64,7 @@ test("refuses an address that isn't public IPv4", () => {
 
 test('refuses public addresses mixed with one that is not, naming that one', () => {
   assert.equal(
-    addressRefusal(['104.16.4.34', '192.168.65.254', '104.16.5.34']),
+    addressRefusalReason(['104.16.4.34', '192.168.65.254', '104.16.5.34']),
     "host resolves to 192.168.65.254, which isn't public",
   );
 });
