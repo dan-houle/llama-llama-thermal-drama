@@ -4,15 +4,23 @@ import { dirname } from 'node:path';
 import { pino } from 'pino';
 import { issueCertificates } from './certs/issueCertificates.ts';
 import type { Certificates } from './certs/types/Certificates.ts';
+import type { Config } from './config/ConfigSchema.ts';
 import { resolveConfig } from './config/resolveConfig.ts';
 import { buildLoggerOptions } from './log/buildLoggerOptions.ts';
 import { allowlist } from './policy/allowlist.ts';
 import { buildProxyServer } from './server/buildProxyServer.ts';
 import { errorMessage } from './util/errorMessage.ts';
 
-const config = resolveConfig(process.env);
+// The logger's level and file come from the config, so this failure goes to stderr.
+let config: Config;
+try {
+  config = resolveConfig(process.env);
+} catch (error) {
+  console.error(`ltd-egress: ${errorMessage(error)}`);
+  process.exit(1);
+}
 
-// try to open the log file at startup so the process crashes early instead of fail
+// try to open the log file at startup so the process crashes early instead of after listening
 try {
   mkdirSync(dirname(config.EGRESS_LOG_FILE), { recursive: true });
   closeSync(openSync(config.EGRESS_LOG_FILE, 'a'));
