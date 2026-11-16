@@ -10,7 +10,7 @@ import { sendText } from '../server/sendText.ts';
 import { abortWhenClientLeaves } from '../util/abortWhenClientLeaves.ts';
 import { errorMessage } from '../util/errorMessage.ts';
 import { millisecondsSince } from '../util/millisecondsSince.ts';
-import { announcesBody } from './announcesBody.ts';
+import { bodyFollows } from './bodyFollows.ts';
 import { buildSiteRequestOptions } from './buildSiteRequestOptions.ts';
 import { refuseRequest } from './refuseRequest.ts';
 import { withoutHopByHop } from './withoutHopByHop.ts';
@@ -46,7 +46,7 @@ export async function serveRequest(
     hostHeaders,
     // Node's server passes an upgrade here, since nothing listens for 'upgrade'.
     upgrade: req.headers.upgrade !== undefined,
-    hasBody: announcesBody(req.headers),
+    hasBody: bodyFollows(req.headers),
   });
   if (refusal !== null) {
     try {
