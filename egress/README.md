@@ -55,7 +55,7 @@ Inside a tunnel, a request gets a `403` unless:
 - if it's a GET or HEAD, it has no body, since a site may ignore a GET's framing and read the body as another request. `Content-Length: 0` counts as none.
 - one of the host's rules allows its method and path ("Allowlist").
 
-Before answering, a refusal reads the request's body, up to 16 MiB, so the client gets the `403` before the connection closes.
+Before answering, a refusal reads the request's whole body, so the client gets the `403` before the connection closes.
 
 Any request outside a tunnel, such as plain HTTP sent to the proxy, gets a `403` saying `only HTTPS is allowed`. The proxy's own answers start with `ltd-egress:` and say why, so a client can tell them from a site's, and the proxy closes the connection after each.
 

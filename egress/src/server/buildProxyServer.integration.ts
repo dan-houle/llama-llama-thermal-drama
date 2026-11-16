@@ -436,33 +436,6 @@ test(
 );
 
 test(
-  'answers a refusal once 16 MiB of its body has arrived, without waiting for the rest',
-  { timeout: 5000 },
-  async (t) => {
-    const { port, lines } = await startProxy(t);
-    const tunnel = await openTunnel(port);
-    // The proxy closes the tunnel after its answer, which can reach the client as a reset.
-    tunnel.on('error', () => {});
-    tunnel.resume();
-    t.after(() => tunnel.destroy());
-    const sent = 17 * 1024 * 1024;
-
-    // The length is twice what is sent, so the body never ends.
-    tunnel.write(
-      'PUT /some-package HTTP/1.1\r\nHost: registry.npmjs.org\r\n' +
-        `Content-Length: ${2 * sent}\r\n\r\n`,
-    );
-    tunnel.write(Buffer.alloc(sent, 'x'));
-
-    const line = await logLine(lines, 'request refused', t.signal);
-    assert.equal(line['status'], 403);
-    assert.equal(line['reason'], 'method or path not allowed');
-    const size = (line['body'] as Record<string, unknown>)['size'] as number;
-    assert.ok(size > 16 * 1024 * 1024 && size <= sent, String(size));
-  },
-);
-
-test(
   'logs that the client left when it leaves before its refused body has arrived',
   { timeout: 5000 },
   async (t) => {

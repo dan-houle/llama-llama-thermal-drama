@@ -36,8 +36,8 @@ export async function serveRequest({
   const path = req.url ?? '';
   const signal = abortWhenClientLeaves(res);
 
-  // Starts the body flowing at the next tick, so refuseRequest and sendToSite must each start
-  // reading it before they first await.
+  // Starts the body flowing at the next tick, so sendToSite must start reading it before it first
+  // awaits.
   const describeBody = sampleBody(req);
 
   const refusal = requestRefusal({

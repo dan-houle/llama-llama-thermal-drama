@@ -1,31 +1,38 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { finished } from 'node:stream/promises';
 import { sendText } from '../server/sendText.ts';
+import { errorMessage } from '../util/errorMessage.ts';
+import type { RequestEnding } from './types/RequestEnding.ts';
 
-// Answering while the client is still sending, then closing, can reset the connection before the
-// client reads the answer. Past this, the proxy answers anyway and the client may see the reset.
-const MAX_BODY_BYTES = 16 * 1024 * 1024;
+// Answers 403 with the reason once the request's body has arrived. Resolves with how it ended.
+export async function refuseRequest({
+  req,
+  res,
+  reason,
+  signal,
+}: {
+  req: IncomingMessage;
+  res: ServerResponse;
+  reason: string;
+  signal: AbortSignal;
+}): Promise<RequestEnding> {
+  try {
+    // Answering while the client is still sending, then closing, can reset the connection before
+    // the client reads the answer. The body is discarded as it arrives.
+    req.resume();
+    await finished(req);
 
-// Rejects if the client leaves before it has the answer.
-export async function refuseRequest(
-  req: IncomingMessage,
-  res: ServerResponse,
-  reason: string,
-): Promise<void> {
-  await readBodyUpToLimit(req);
-  sendText(res, 403, reason);
-  await finished(res);
-}
+    sendText(res, 403, reason);
+    await finished(res);
+  } catch (error) {
+    return {
+      result: 'refused',
+      status: undefined,
+      reason,
+      error: signal.aborted ? 'the client left' : errorMessage(error),
+      responseBytes: 0,
+    };
+  }
 
-async function readBodyUpToLimit(req: IncomingMessage): Promise<void> {
-  const passedLimit = new Promise<void>((resolve) => {
-    let bodyBytes = 0;
-    req.on('data', (chunk: Buffer) => {
-      bodyBytes += chunk.length;
-      if (bodyBytes > MAX_BODY_BYTES) {
-        resolve();
-      }
-    });
-  });
-  await Promise.race([finished(req), passedLimit]);
+  return { result: 'refused', status: 403, reason, error: undefined, responseBytes: 0 };
 }
