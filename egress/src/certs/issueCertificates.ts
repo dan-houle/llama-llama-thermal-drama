@@ -6,7 +6,7 @@ import { runOpenssl } from './runOpenssl.ts';
 import type { Certificates } from './types/Certificates.ts';
 
 // Outlasts any run, since each start makes new certificates.
-const VALID_DAYS = '7';
+const VALID_DAYS = '14';
 
 // Plain sections, which LibreSSL accepts as well as OpenSSL.
 const OPENSSL_CONFIG = `[req]

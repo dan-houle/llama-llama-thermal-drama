@@ -6,14 +6,19 @@ import { serveTunnel } from '../tunnel/serveTunnel.ts';
 import type { Timeouts } from '../tunnel/types/Timeouts.ts';
 import { refusePlainRequest } from './refusePlainRequest.ts';
 
-export function buildProxyServer(options: {
+export function buildProxyServer({
+  logger,
+  leafCert,
+  leafKey,
+  maxConnections,
+  timeouts,
+}: {
   logger: Logger;
   leafCert: string;
   leafKey: string;
   maxConnections: number;
   timeouts: Timeouts;
 }): Server {
-  const { logger, leafCert, leafKey, maxConnections, timeouts } = options;
   // One for every tunnel, since the leaf names every allowed host.
   const secureContext = createSecureContext({ cert: leafCert, key: leafKey });
 
