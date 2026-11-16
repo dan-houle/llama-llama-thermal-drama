@@ -4,11 +4,15 @@ import { sendText } from './sendText.ts';
 
 const REASON = 'only HTTPS is allowed';
 
-export function refusePlainRequest(
-  req: IncomingMessage,
-  res: ServerResponse,
-  logger: Logger,
-): void {
+export function refusePlainRequest({
+  req,
+  res,
+  logger,
+}: {
+  req: IncomingMessage;
+  res: ServerResponse;
+  logger: Logger;
+}): void {
   sendText(res, 403, REASON);
   logger.warn(
     // The logger redacts credentials in headers.
