@@ -12,8 +12,7 @@ import { errorMessage } from './util/errorMessage.ts';
 
 const config = resolveConfig(process.env);
 
-// pino opens the log file in a worker and crashes the process if it can't, which can come after
-// the proxy is listening. Opening it here first stops the proxy before it serves anything.
+// try to open the log file at startup so the process crashes early instead of fail
 try {
   mkdirSync(dirname(config.EGRESS_LOG_FILE), { recursive: true });
   closeSync(openSync(config.EGRESS_LOG_FILE, 'a'));
