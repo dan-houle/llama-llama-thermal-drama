@@ -10,8 +10,8 @@ export type RequestOutcome = {
   error: string | undefined;
   durationMs: number;
   responseBytes: number; // the response body, as the site sent it
-  sni: string | undefined; // the name in the client's TLS handshake, if it sent one
-  address: string; // the host's address, which the tunnel checked and sends each request to
-  headers: NodeJS.Dict<string[]>; // every header the client sent, which the logger redacts
-  body: BodySample | undefined; // a sample of the request body, if it had one
+  sni: string | undefined;
+  address: string; // the address the tunnel checked, where each request goes
+  headers: NodeJS.Dict<string[]>; // as the client sent them; the logger redacts credentials
+  body: BodySample | undefined;
 };

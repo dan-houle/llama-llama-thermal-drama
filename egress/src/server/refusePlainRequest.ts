@@ -4,7 +4,6 @@ import { sendText } from './sendText.ts';
 
 const REASON = 'only HTTPS is allowed';
 
-// Sites are reached only over HTTPS, through a CONNECT tunnel, so a plain-HTTP request is refused.
 export function refusePlainRequest(
   req: IncomingMessage,
   res: ServerResponse,

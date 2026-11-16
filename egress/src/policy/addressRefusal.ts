@@ -1,19 +1,16 @@
 import { BlockList, isIPv4 } from 'node:net';
 
 /**
- * From IANA's special-purpose IPv4 registry, every range it doesn't mark globally reachable, in
- * its order and with its names, plus multicast. Any private network falls in them, the host's,
- * Docker's and the LAN's included.
+ * Every range in IANA's special-purpose IPv4 registry that it doesn't mark globally reachable, in
+ * its order and with its names, then multicast from its multicast registry. Any private network
+ * falls in them.
  *
  * Left off, since the registry marks them globally reachable:
- * - 192.0.0.9/32, Port Control Protocol Anycast (excluded anyway by the 192.0.0.0/24 block below)
- * - 192.0.0.10/32, Traversal Using Relays around NAT Anycast (excluded anyway by the 192.0.0.0/24
- *   block below)
+ * - 192.0.0.9/32, Port Control Protocol Anycast, though 192.0.0.0/24 covers it
+ * - 192.0.0.10/32, Traversal Using Relays around NAT Anycast, though 192.0.0.0/24 covers it
  * - 192.31.196.0/24, AS112-v4
  * - 192.52.193.0/24, AMT
  * - 192.175.48.0/24, Direct Delegation AS112 Service
- *
- * Multicast, 224.0.0.0/4, is from IANA's IPv4 Multicast Address Space registry.
  *
  * @see https://www.iana.org/assignments/iana-ipv4-special-registry
  * @see https://www.iana.org/assignments/multicast-addresses
@@ -43,9 +40,8 @@ NOT_PUBLIC.addSubnet('255.255.255.255', 32, 'ipv4'); // Limited Broadcast
 
 NOT_PUBLIC.addSubnet('224.0.0.0', 4, 'ipv4'); // Multicast
 
-// Why a host's addresses are refused, or null to connect to them. The proxy's network reaches the
-// host, so a name must not resolve there, and one address that isn't public refuses them all.
-// IPv4 only, so every IPv6 address is refused.
+// Why a host's addresses are refused, or null to connect to them. One address that isn't public
+// refuses them all, and so does any IPv6 address.
 export function addressRefusal(addresses: string[]): string | null {
   for (const address of addresses) {
     if (!isIPv4(address) || NOT_PUBLIC.check(address, 'ipv4')) {

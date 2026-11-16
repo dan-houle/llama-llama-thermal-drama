@@ -6,8 +6,7 @@ import { sendText } from '../server/sendText.ts';
 // client reads the answer. Past this, the proxy answers anyway and the client may see the reset.
 const MAX_BODY_BYTES = 16 * 1024 * 1024;
 
-// Reads and discards the body, up to the limit, then answers 403 with the reason and closes the
-// connection. Rejects if the client leaves before it has the answer.
+// Rejects if the client leaves before it has the answer.
 export async function refuseRequest(
   req: IncomingMessage,
   res: ServerResponse,
@@ -18,7 +17,6 @@ export async function refuseRequest(
   await finished(res);
 }
 
-// Resolves once the body has ended or passed the limit.
 async function readBodyUpToLimit(req: IncomingMessage): Promise<void> {
   const passedLimit = new Promise<void>((resolve) => {
     let bodyBytes = 0;

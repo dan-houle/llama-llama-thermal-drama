@@ -1,4 +1,3 @@
-// These open real sockets, so they run apart from the unit tests, with `pnpm test:integration`.
 import { after, before, beforeEach, mock, test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import type { LookupAddress } from 'node:dns';

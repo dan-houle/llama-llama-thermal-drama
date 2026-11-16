@@ -4,11 +4,9 @@ import type { BodySample } from './types/BodySample.ts';
 
 const SAMPLE_BYTES = 64 * 1024;
 
-// Watches a body as it streams past, holding no more of it than the sample. The function it returns
-// describes what has arrived so far, or returns undefined if nothing has.
-//
-// Listening starts the body flowing at the next tick, so whatever else reads it must start in the
-// same tick, or it misses the first chunks.
+// Holds no more of the body than the sample. The function it returns describes what has arrived so
+// far, if anything. Listening starts the body flowing at the next tick, so whatever else reads it
+// must start in the same tick, or it misses the first chunks.
 export function sampleBody(body: Readable): () => BodySample | undefined {
   const hash = createHash('sha256');
   const kept: Buffer[] = [];
@@ -41,7 +39,6 @@ export function sampleBody(body: Readable): () => BodySample | undefined {
   };
 }
 
-// The sample as text, or undefined if it isn't UTF-8.
 function decodeUtf8(sample: Buffer, truncated: boolean): string | undefined {
   // Keeps a leading byte order mark, so the text holds every byte of the sample.
   const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });

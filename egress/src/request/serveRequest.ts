@@ -14,8 +14,8 @@ import { buildSiteRequestOptions } from './buildSiteRequestOptions.ts';
 import { refuseRequest } from './refuseRequest.ts';
 import { withoutHopByHop } from './withoutHopByHop.ts';
 
-// Checks one request from a tunnel, then refuses it or sends it to the site as a new request and
-// streams both bodies. Logs it once it has ended.
+// Refuses one request from a tunnel, or sends it to the site as a new request and streams both
+// bodies. Logs it once it has ended.
 export async function serveRequest(
   req: IncomingMessage,
   res: ServerResponse,
@@ -32,7 +32,7 @@ export async function serveRequest(
   const hostHeaders = req.headersDistinct['host'] ?? [];
   const headers = req.headersDistinct;
   const signal = abortWhenClientLeaves(res);
-  // Starts the body flowing at the next tick, so refuseRequest and the pipe to the site below each
+  // Starts the body flowing at the next tick, so refuseRequest and the pipe to the site must each
   // start reading it before this function first awaits.
   const describeBody = sampleBody(req);
 
@@ -84,8 +84,8 @@ export async function serveRequest(
     return;
   }
 
-  // Set when the connection to the site goes idle too long, before or partway through the response.
-  // Partway through, Node reports only that the response was aborted, so the record says why.
+  // Partway through a response, Node reports an idle site only as an abort, so this flag lets the
+  // line say why.
   let siteIdle = false;
   const siteIdleMessage = `the connection to the site was idle for ${siteIdleMs / 1000} s`;
 
@@ -94,7 +94,6 @@ export async function serveRequest(
     const siteRequest = request({
       ...buildSiteRequestOptions({ host, address, method, path, headers: req.headers }),
       signal,
-      // On inactivity, so a long upload or download keeps the connection open.
       timeout: siteIdleMs,
     });
     siteRequest.on('timeout', () => {
@@ -112,7 +111,6 @@ export async function serveRequest(
     [siteResponse] = (await once(siteRequest, 'response', { signal })) as [IncomingMessage];
   } catch (error) {
     const clientLeft = signal.aborted;
-    // There's no one to answer if the client has left.
     if (!clientLeft) {
       sendText(res, 502, 'could not reach the site');
     }
@@ -147,7 +145,6 @@ export async function serveRequest(
     await Promise.all([finished(siteResponse), finished(res)]);
   } catch (error) {
     const clientLeft = signal.aborted;
-    // Cuts off whichever side is still open.
     siteResponse.destroy();
     res.destroy();
     logRequestOutcome(logger, {

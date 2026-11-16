@@ -1,5 +1,5 @@
 export type Certificates = {
-  caCert: string; // PEM, for clients to trust
-  leafCert: string; // PEM, served for every allowed host
+  caCert: string; // PEM
+  leafCert: string; // PEM, naming every allowed host
   leafKey: string; // PEM, kept in memory only
 };

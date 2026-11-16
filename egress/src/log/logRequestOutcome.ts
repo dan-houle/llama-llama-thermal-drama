@@ -3,8 +3,7 @@ import type { RequestOutcome } from '../request/types/RequestOutcome.ts';
 
 export function logRequestOutcome(logger: Logger, outcome: RequestOutcome): void {
   const message = `request ${outcome.result}`;
-  // In a reader's order: the request, how it ended, its measurements, then the details, with the
-  // longest fields last.
+  // The line's order: the request, how it ended, its measurements, then details, longest last.
   const fields = {
     method: outcome.method,
     host: outcome.host,
