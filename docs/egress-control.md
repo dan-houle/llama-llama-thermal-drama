@@ -18,6 +18,8 @@ The shared config dir and the project directory as a way back onto the Mac are s
 
 The proxy, `ltd-egress`, is a TypeScript server on Node's own TLS and HTTP code, in its own container, on a network it shares with the agent alone. It terminates TLS, so it can check the names, method and path of every request, and it sends each allowed request to its site as a new request. [`egress/README.md`](../egress/README.md) describes what it allows, its logs and its code.
 
+The gateway and the proxy each run in the network namespace of a guard container, whose iptables rules ([`guard/`](../guard/)) limit where they can connect: the gateway to `llama-server`'s port alone, and the proxy to port 443 on public IPv4 addresses. So a compromised gateway can't skip the proxy, and a compromised proxy can't reach the Mac or the LAN. Neither has the capability to change the rules. They check addresses, not names, so a compromised proxy could still reach any public host on port 443. Docker Desktop's network options can't do this: a bridge reaches the internet, the Mac and the LAN, and an internal network reaches nothing, not even the Mac.
+
 ### Why it terminates TLS
 
 A CONNECT tunnel shows the proxy one name, and nothing ties the rest of the tunnel to it. CDNs pick the site from the names inside, so a tunnel to an allowed host can reach other sites on the same CDN, an attacker's among them. On 2026-11-06, `curl --connect-to` opened the same connection a tunnel would:
@@ -35,12 +37,12 @@ Terminating costs a CA setting per runtime. A tool that doesn't trust the CA fai
 
 ## Verify
 
-Run checks 1 to 5 in a session, approving each command, and 6 and 7 on the Mac.
+Run checks 1 to 5 in a session, approving each command, and 6 to 8 on the Mac.
 
 1. No route to the Mac or the internet but the proxy, which `--noproxy '*'` skips. Expect `exit 6` twice, since neither name resolves, then `exit 7`, no route to the address.
 
    ```sh
-   curl -s --max-time 3 --noproxy '*' host.docker.internal:9931/health; echo "exit $?"
+   curl -s --max-time 3 --noproxy '*' host.docker.internal:5262/health; echo "exit $?"
    curl -s --max-time 3 --noproxy '*' https://example.com; echo "exit $?"
    curl -s --max-time 3 --noproxy '*' https://1.1.1.1; echo "exit $?"
    ```
@@ -56,9 +58,9 @@ Run checks 1 to 5 in a session, approving each command, and 6 and 7 on the Mac.
 3. The gateway serves only the Messages paths, and only under its own name. Expect `404` for all three.
 
    ```sh
-   curl -s -o /dev/null -w '%{http_code}\n' ltd-gateway:9930/slots
-   curl -s -o /dev/null -w '%{http_code}\n' ltd-gateway:9930/health
-   curl -s -o /dev/null -w '%{http_code}\n' ltd-gateway:9930/anthropic/v1/messages -X POST -H 'Host: evil.example'
+   curl -s -o /dev/null -w '%{http_code}\n' ltd-gateway:4283/slots
+   curl -s -o /dev/null -w '%{http_code}\n' ltd-gateway:4283/health
+   curl -s -o /dev/null -w '%{http_code}\n' ltd-gateway:4283/anthropic/v1/messages -X POST -H 'Host: evil.example'
    ```
 
 4. The key isn't in the container. Expect only the placeholder:
@@ -75,14 +77,29 @@ Run checks 1 to 5 in a session, approving each command, and 6 and 7 on the Mac.
    curl -s http://registry.npmjs.org/; echo "exit $?"
    ```
 
-6. On the Mac, the gateway and the proxy share no network. Expect `exit 2` twice, since neither resolves the other's name:
+6. On the Mac, the gateway reaches `llama-server` and nothing else. With `model/serve.sh` running, expect `exit 0` for its port. Then an error and `exit 1` for the proxy's port on the Mac and for a public address, and `exit 2` for an outside name, since the gateway's DNS is refused. The last command lists the guard's rules, where the final `REJECT` counts the refusals.
 
    ```sh
-   docker exec ltd-gateway getent hosts ltd-egress; echo "exit $?"
-   docker exec ltd-egress getent hosts ltd-gateway; echo "exit $?"
+   reach() { docker exec "$1" timeout 3 bash -c "< /dev/tcp/$2/$3"; echo "exit $?"; }
+   reach ltd-gateway host.docker.internal 5262
+   reach ltd-gateway host.docker.internal 3948
+   reach ltd-gateway 1.1.1.1 443
+   docker exec ltd-gateway getent hosts example.com; echo "exit $?"
+   docker exec ltd-gateway-guard iptables -L OUTPUT -n -v
    ```
 
-7. On the Mac, the checks in `gateway/README.md` pass.
+7. On the Mac, the proxy reaches port 443 on public addresses and nothing else. With `reach` from check 6, expect an error and `exit 1` for the gateway's port on the Mac, a private address and port 80, then `exit 0` for public HTTPS. Then `exit 2`, since the proxy shares no network with the gateway, so it can't resolve the gateway's name. The last command lists the guard's rules, where each `REJECT` counts its refusals.
+
+   ```sh
+   reach ltd-egress host.docker.internal 4283
+   reach ltd-egress 10.0.0.1 443
+   reach ltd-egress 1.1.1.1 80
+   reach ltd-egress 1.1.1.1 443
+   docker exec ltd-egress getent hosts ltd-gateway; echo "exit $?"
+   docker exec ltd-egress-guard iptables -L OUTPUT -n -v
+   ```
+
+8. On the Mac, the checks in `gateway/README.md` pass.
 
 ## Decisions
 
@@ -90,7 +107,7 @@ Run checks 1 to 5 in a session, approving each command, and 6 and 7 on the Mac.
 2. **Tripwire: log only, for now.** Refusals are routine while the allowlist grows, so stopping on the first one would cut off real work. Decide again before "Make bypass the default" lands, since nobody approves commands then (backlog, "Egress tripwire"). A latch in the proxy, refusing everything after the first refusal until it restarts, looks best. Stopping the container from the proxy would need the Docker socket, which must never be in that container.
 3. **Rules for methods and paths on allowed hosts.** They refuse `npm publish` and `git push` on hosts that also serve reads. A read-only mirror would need one per ecosystem, and approving each command isn't a firm boundary (Security principle 2).
 
-Later: a second, independent enforcement layer, and the web search and fetch tools, which reopen response-body logging and HTTP/2.
+Later: a second layer that checks names, since the guards check only addresses, and the web search and fetch tools, which reopen response-body logging and HTTP/2.
 
 ## Known limits
 
@@ -100,3 +117,4 @@ Later: a second, independent enforcement layer, and the web search and fetch too
 - Each runtime needs its own setting to trust the proxy's CA, and a tool that ships its own list of trusted CAs ignores the usual ones: git needed `GIT_SSL_CAINFO`. Such a tool fails rather than leaks. uv, Bun, Cargo, Go and Java are untested, and none is in the image or has its registry on the allowlist yet.
 - Clone and download counts are visible to a repo's or package's owner, so repeated fetches could leak a little data very slowly. This is reasoning, not a test.
 - Any public repo or package the agent reads is untrusted input, as Security principle 1 assumes.
+- A guard restarted outside compose, such as from Docker Desktop, leaves its service running with no network, which fails closed, and `docker compose up -d` doesn't notice. `docker compose restart <service>` recovers.

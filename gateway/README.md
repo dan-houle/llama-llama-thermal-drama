@@ -3,7 +3,7 @@
 A logging proxy between Claude Code and `llama-server`: it accepts only the Messages requests Claude Code sends, checks each against a schema, adds `llama-server`'s key, and logs each request.
 
 ```
-Claude Code (Docker) ──► ltd-gateway:9930/anthropic (Docker) ──► llama-server 127.0.0.1:9931 (Mac)
+Claude Code (Docker) ──► ltd-gateway:4283/anthropic (Docker) ──► llama-server 127.0.0.1:5262 (Mac)
 ```
 
 Responses stream through as they arrive. Request bodies go through re-encoded as JSON, with the system message rewrite as the only change. It's a Fastify app, with TypeBox for its schemas, and pino for logging.
@@ -19,17 +19,17 @@ Environment variables override the defaults in `src/config/defaults.ts`. `src/co
 | Variable                          | Default                                  | What it does                                                                    |
 | --------------------------------- | ---------------------------------------- | ------------------------------------------------------------------------------- |
 | `GATEWAY_HOST`                    | `127.0.0.1`                              | The address to listen on                                                        |
-| `GATEWAY_PORT`                    | `9930`                                   | The port to listen on                                                           |
+| `GATEWAY_PORT`                    | `4283`                                   | The port to listen on                                                           |
 | `GATEWAY_CLIENT_TOKEN`            | `ltd-sandbox-placeholder`                | The token clients must send                                                     |
 | `UPSTREAM_HOST`                   | `127.0.0.1`                              | `llama-server`'s host                                                           |
-| `UPSTREAM_PORT`                   | `9931`                                   | `llama-server`'s port                                                           |
+| `UPSTREAM_PORT`                   | `5262`                                   | `llama-server`'s port                                                           |
 | `UPSTREAM_API_KEY`                | none: required                           | `llama-server`'s key                                                            |
 | `GATEWAY_MAX_BODY_MB`             | `16`                                     | The largest request body, in MiB, from 1 to 100; a bigger one gets `413`        |
 | `GATEWAY_REWRITE_SYSTEM_MESSAGES` | `1`                                      | `0` turns the system message rewrite off                                        |
 | `GATEWAY_LOG_LEVEL`               | `info`                                   | The lowest level logged: `trace`, `debug`, `info`, `warn`, `error`, `fatal`     |
 | `GATEWAY_LOG_FILE`                | `logs/gateway/gateway.jsonl` in the repo | The log file, created if missing; a relative path is from the working directory |
 
-`pnpm start` and compose both read `gateway/.env`: copy [`.env.example`](.env.example), which lists each setting at its default. In the container, `compose.yaml` sets `GATEWAY_HOST`, `GATEWAY_PORT`, `UPSTREAM_HOST`, `GATEWAY_CLIENT_TOKEN` and `GATEWAY_LOG_FILE`, which win over the file, and publishes the port on `127.0.0.1:9930` only. Under `pnpm start`, a variable set in the shell wins over the file. Under compose the shell doesn't count, so `GATEWAY_LOG_LEVEL=trace docker compose up` changes nothing: set it in the file.
+`pnpm start` and compose both read `gateway/.env`: copy [`.env.example`](.env.example), which lists each setting at its default. In the container, `compose.yaml` sets `GATEWAY_HOST`, `GATEWAY_PORT`, `UPSTREAM_HOST`, `GATEWAY_CLIENT_TOKEN` and `GATEWAY_LOG_FILE`, which win over the file, and the gateway's guard publishes the port on `127.0.0.1:4283` only. Under `pnpm start`, a variable set in the shell wins over the file. Under compose the shell doesn't count, so `GATEWAY_LOG_LEVEL=trace docker compose up` changes nothing: set it in the file.
 
 ## The container
 
@@ -37,7 +37,9 @@ The image holds the compiled JavaScript, `package.json` and the runtime dependen
 
 `compose.yaml` runs it as `node` (uid 1000) with no capabilities, `no-new-privileges`, a read-only root filesystem, and limits of 1 CPU, 1 GB and 256 processes. It mounts `logs/gateway/` read-write and sets `GATEWAY_LOG_FILE` inside it, so this repo must be shared with Docker Desktop. The key is in the container's environment, where `docker inspect` and any process in the container can read it: it's there to stop web pages, not local processes. Without it the gateway doesn't start.
 
-`llama-server` runs on the Mac for the Metal GPU, and the gateway reaches it at `host.docker.internal`. The gateway is on `ltd-gateway-bridge`, for that route and its published port, and on `ltd-agent-gateway`, which it shares with the agent alone. It shares no network with the egress proxy.
+`llama-server` runs on the Mac for the Metal GPU, and the gateway reaches it at `host.docker.internal`. The gateway runs in the network namespace of its guard, `ltd-gateway-guard`, which holds its published port, the name `ltd-gateway` and its two networks: `ltd-gateway-llama`, its way out, and `ltd-agent-gateway`, which it shares with the agent alone. It shares no network with the egress proxy.
+
+The guard's rules, in [`guard/gateway.sh`](../guard/gateway.sh), let the gateway open connections to `llama-server`'s port and nothing else: not the internet, not the Mac's other ports, and not DNS. The name `host.docker.internal` comes from `/etc/hosts`. The guard's `LLAMA_SERVER_PORT` in `compose.yaml` has to match `UPSTREAM_PORT`, or every request gets `502`. The gateway has no capabilities, so it can't change the rules. `docker compose restart gateway-guard` restarts the gateway too. A guard restarted any other way, such as from Docker Desktop, leaves the gateway with no network until `docker compose restart gateway`.
 
 ## Access control
 
@@ -54,7 +56,7 @@ The agent holds a fixed placeholder, `ltd-sandbox-placeholder`, instead of `llam
 
 The host and the token are checked from the headers alone, before the body is read, and an unknown host gets the same `404` as an unknown path. A body over the limit is refused from its `Content-Length`, or as it's read when it has none; over a real connection curl still gets the `413` rather than a reset (checked 2026-11-11 at 17 and 50 MB, and chunked). The schemas accept only what Claude Code sends: at most `?beta=true` as the query, and in the body, no field a schema doesn't name, except inside tool inputs and their schemas. So a body can't carry `llama-server`'s own request fields, such as sampling settings or `chat_template_kwargs`.
 
-A request that passes goes to `llama-server` at the same path, without the query, re-encoded as JSON with only `authorization` (the real key), `content-type` and `content-length`: no client header goes upstream. The response comes back as it arrives, with `llama-server`'s status and only its `content-type` header. Its errors go to the client as they are, except a `401` or `403`, which means the gateway's key was refused and gets `502`, as does a failed connection. If the client leaves, the request to `llama-server` is dropped, so it stops reading a prompt nobody is waiting for. Stopping the gateway with SIGTERM or SIGINT ends open responses before it exits.
+A request that passes goes to `llama-server` at the same path, without the query, re-encoded as JSON with only `host`, `authorization` (the real key), `content-type` and `content-length`: no client header goes upstream. `host` is always `localhost` with the port, since `llama-server` refuses a request that reaches its loopback address under another name, such as `host.docker.internal`, to stop DNS rebinding. The response comes back as it arrives, with `llama-server`'s status and only its `content-type` header. Its errors go to the client as they are, except a `401` or `403`, which means `llama-server` refused the gateway itself, for its key or its `host`, and gets `502`, as does a failed connection. `llama-server`'s log names the reason. If the client leaves, the request to `llama-server` is dropped, so it stops reading a prompt nobody is waiting for. Stopping the gateway with SIGTERM or SIGINT ends open responses before it exits.
 
 Nothing else is reachable, `/slots` and `/health` included. The placeholder isn't secret, so anything on the Mac or in a container can send it. Websites can't: a cross-origin page must send it in a header, which needs a preflight, and the preflight, an `OPTIONS`, gets `404`. The bodies a page can send without a preflight, `text/plain`, form or multipart, get `401`, or `415` with the token. A page using DNS rebinding needs no preflight, but sends its own domain as `Host`, which gets `404`, unless that domain is `ltd-gateway` (`docs/backlog.md`). The unit tests send both; the attacks themselves are untested. `llama-server` runs with `--offline` and no vision projector, so nothing in a body can make it fetch.
 
@@ -107,7 +109,7 @@ pnpm build          # compiles to dist/, as the image does
 pnpm check-all      # format:check, check, lint, and test in sequence
 ```
 
-`pnpm --filter ltd-gateway start` runs it without Docker, on `127.0.0.1:9930`, reading the same `gateway/.env`. That's the container's port too, so to run both, move this one from the shell, which wins over the file here: `GATEWAY_PORT=9929 pnpm --filter ltd-gateway start`. The scripts in `requests/` send it requests shaped like Claude Code's, on another port if given one. To run Claude Code through it, set `ANTHROPIC_BASE_URL=http://localhost:9930/anthropic`, with the port it's on, and `ANTHROPIC_AUTH_TOKEN=ltd-sandbox-placeholder`.
+`pnpm --filter ltd-gateway start` runs it without Docker, on `127.0.0.1:4283`, reading the same `gateway/.env`. That's the container's port too, so to run both, move this one from the shell, which wins over the file here: `GATEWAY_PORT=4284 pnpm --filter ltd-gateway start`. The scripts in `requests/` send it requests shaped like Claude Code's, on another port if given one. To run Claude Code through it, set `ANTHROPIC_BASE_URL=http://localhost:4283/anthropic`, with the port it's on, and `ANTHROPIC_AUTH_TOKEN=ltd-sandbox-placeholder`.
 
 ## Verify
 
@@ -116,13 +118,13 @@ Run from the repo root with the server up and the gateway started by `docker com
 ```sh
 auth="Authorization: Bearer ltd-sandbox-placeholder"
 version="anthropic-version: 2023-06-01"
-tokens() { curl -s -o /dev/null -w '%{http_code}\n' localhost:9930/anthropic/v1/messages/count_tokens -H "$version" -H 'content-type: application/json' -d '{"model":"m","messages":[{"role":"user","content":"hi"}]}' "$@"; }
+tokens() { curl -s -o /dev/null -w '%{http_code}\n' localhost:4283/anthropic/v1/messages/count_tokens -H "$version" -H 'content-type: application/json' -d '{"model":"m","messages":[{"role":"user","content":"hi"}]}' "$@"; }
 ```
 
 1. Traffic passes with the placeholder. Expect `ok` from the server, then `200` through the gateway.
 
    ```sh
-   curl -s localhost:9931/health; echo
+   curl -s localhost:5262/health; echo
    tokens -H "$auth"
    ```
 
@@ -131,23 +133,23 @@ tokens() { curl -s -o /dev/null -w '%{http_code}\n' localhost:9930/anthropic/v1/
    ```sh
    tokens
    tokens -H "Authorization: Bearer $(cat ~/.config/ltd/llama-api-key)"
-   curl -s -o /dev/null -w '%{http_code}\n' localhost:9930/health
-   curl -s -o /dev/null -w '%{http_code}\n' localhost:9930/anthropic/slots -H "$auth"
+   curl -s -o /dev/null -w '%{http_code}\n' localhost:4283/health
+   curl -s -o /dev/null -w '%{http_code}\n' localhost:4283/anthropic/slots -H "$auth"
    tokens -H "$auth" -H 'Host: evil.example'
-   head -c 17000000 /dev/zero | curl -s -o /dev/null -w '%{http_code}\n' localhost:9930/anthropic/v1/messages -H "$auth" -H "$version" -H 'content-type: application/json' --data-binary @-
+   head -c 17000000 /dev/zero | curl -s -o /dev/null -w '%{http_code}\n' localhost:4283/anthropic/v1/messages -H "$auth" -H "$version" -H 'content-type: application/json' --data-binary @-
    ```
 
 3. Bodies reach the file and Docker's logs, and the key reaches neither. Expect `200`, a count of at least `1` twice, then `0` twice.
 
    ```sh
-   curl -s -o /dev/null -w '%{http_code}\n' localhost:9930/anthropic/v1/messages/count_tokens -H "$auth" -H "$version" -H 'content-type: application/json' -d '{"model":"m","messages":[{"role":"user","content":"verify-marker"}]}'
+   curl -s -o /dev/null -w '%{http_code}\n' localhost:4283/anthropic/v1/messages/count_tokens -H "$auth" -H "$version" -H 'content-type: application/json' -d '{"model":"m","messages":[{"role":"user","content":"verify-marker"}]}'
    grep -c verify-marker logs/gateway/gateway.jsonl
    docker logs ltd-gateway 2>&1 | grep -c verify-marker
    grep -c "$(cat ~/.config/ltd/llama-api-key)" logs/gateway/gateway.jsonl
    docker logs ltd-gateway 2>&1 | grep -c "$(cat ~/.config/ltd/llama-api-key)"
    ```
 
-4. Claude Code goes through the gateway. Start a session (`agent/sandbox.sh`), send one message, then run a subagent and `/compact`, so each kind of request Claude Code sends meets the schemas: none should get `400`. Each request logs `incoming request`, `request completed` and `upstream request completed`, on the console and in `gateway.jsonl`. Stop the gateway with Ctrl-C while a response is streaming: the console shows `stopping`, then `upstream request aborted`.
+4. Claude Code goes through the gateway. Start a session (`agent/sandbox.sh`), send one message, then run `/compact`, so each kind of request Claude Code sends meets the schemas: none should get `400`, except perhaps a `count_tokens` right after the compaction ("Token counts that include thinking blocks get `400`" in `docs/backlog.md`). The session has no subagents, since `agent/claude-local.sh` leaves out the Agent tool. Each request logs `incoming request`, `request completed` and `upstream request completed`, on the console and in `gateway.jsonl`. Stop the gateway with Ctrl-C while a response is streaming: the console shows `stopping`, then `upstream request aborted`.
 
 5. The system message rewrite works. The first `main` request shows `1` rewritten message and status `200`, and its roles go from `["user","system"]` as sent to `["user","user"]` as forwarded.
 
@@ -162,10 +164,11 @@ tokens() { curl -s -o /dev/null -w '%{http_code}\n' localhost:9930/anthropic/v1/
 
 6. The unit tests pass: `pnpm test`.
 
-7. The container is locked down. Expect `node`, `true`, `[ALL]` and a binding to `127.0.0.1` only, then `Read-only file system`, a `CapEff` of all zeros, and a listener on `127.0.0.1:9930` only.
+7. The container is locked down. Expect `node`, `true`, `[ALL]` and `container:` with the guard's ID, then that ID, `[CAP_NET_ADMIN]` and a binding to `127.0.0.1` only, then `Read-only file system`, a `CapEff` of all zeros, and a listener on `127.0.0.1:4283` only. `docs/egress-control.md`'s Verify checks what the guard's rules let through.
 
    ```sh
-   docker inspect ltd-gateway --format '{{.Config.User}} {{.HostConfig.ReadonlyRootfs}} {{.HostConfig.CapDrop}} {{json .HostConfig.PortBindings}}'
+   docker inspect ltd-gateway --format '{{.Config.User}} {{.HostConfig.ReadonlyRootfs}} {{.HostConfig.CapDrop}} {{.HostConfig.NetworkMode}}'
+   docker inspect ltd-gateway-guard --format '{{.Id}} {{.HostConfig.CapAdd}} {{json .HostConfig.PortBindings}}'
    docker exec ltd-gateway sh -c 'touch /probe; grep CapEff /proc/self/status'
-   lsof -nP -iTCP:9930 -sTCP:LISTEN
+   lsof -nP -iTCP:4283 -sTCP:LISTEN
    ```

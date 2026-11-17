@@ -14,9 +14,9 @@ Ranked 2026-11-05 against `principles.md`. Details are in the items below.
 8. **Container limits.** It needs monitor data from real work, so it follows the allowlist.
 9. **Per-project Node versions.** Pick the design during priority 1, since one option needs an allowlist entry.
 10. **Cache and prompt work.** The open issues on tool-call rewrites, message order, compaction and checkpoints each cost seconds. Compaction matters more with the smaller slots of a 48 GB Mac.
-11. **Housekeeping** ("Follow Claude Code's stable tag", "Advisory checks", "Prompt tuning", "TS dev tooling", "Move the gateway and llama-server ports").
+11. **Housekeeping** ("Follow Claude Code's stable tag", "Advisory checks", "Prompt tuning", "TS dev tooling").
 
-Later: a second enforcement layer, and the web search and fetch tools (`egress-control.md`).
+Later: a second enforcement layer that checks names, and the web search and fetch tools (`egress-control.md`).
 
 ## Open issues
 
@@ -40,7 +40,7 @@ At `GATEWAY_LOG_LEVEL=trace`, each request's body is logged whole, and again as 
 
 ### A rebinding page can pass the gateway's Host check as `ltd-gateway`
 
-Found in review 2026-11-08, untested. The Host check (`gateway/src/guards/rejectUnknownHosts.ts`) allows `ltd-gateway`, the name the agent uses on `ltd-agent-gateway`. On the Mac, that name goes to whatever DNS server the network provides, so on a hostile network a page could load from `http://ltd-gateway:9930`, rebind the name to 127.0.0.1, and reach the model through the published port with the public placeholder. It needs control of DNS, browsers' local-network protections may block it, and it gains only use of the model through `/anthropic/v1/messages`. Next step: allow `ltd-gateway` only on connections from `ltd-agent-gateway`, or give the agent a name under `.localhost`, which browsers resolve only to loopback; check that either works with Docker's DNS.
+Found in review 2026-11-08, untested. The Host check (`gateway/src/guards/rejectUnknownHosts.ts`) allows `ltd-gateway`, the name the agent uses on `ltd-agent-gateway`. On the Mac, that name goes to whatever DNS server the network provides, so on a hostile network a page could load from `http://ltd-gateway:4283`, rebind the name to 127.0.0.1, and reach the model through the published port with the public placeholder. It needs control of DNS, browsers' local-network protections may block it, and it gains only use of the model through `/anthropic/v1/messages`. Next step: allow `ltd-gateway` only on connections from `ltd-agent-gateway`, or give the agent a name under `.localhost`, which browsers resolve only to loopback; check that either works with Docker's DNS.
 
 ### A late upstream error might crash the gateway
 
@@ -81,7 +81,7 @@ Seen 2026-11-12 with Claude Code 2.1.319 and qwen3.8-flash: 2 of the 5 Edit call
 
 ### Token counts that include thinking blocks get `400` for their `thinking` field
 
-Seen 2026-11-12 with Claude Code 2.1.319 and qwen3.8-flash: 2 of 44 `count_tokens` requests got `400` from the gateway (`body/thinking schema is false`). Both came within six minutes after an automatic compaction, with the request class `auxiliary`, and each counted the whole compacted conversation, whose assistant message held a `thinking` block. Claude Code's bundled code adds `thinking` to a count whenever an assistant message in it has a `thinking` or `redacted_thinking` block: `{type: "adaptive"}`, or `{type: "enabled", budget_tokens: 1024}` for models it doesn't treat as adaptive. It doesn't check `CLAUDE_CODE_DISABLE_THINKING`, so the managed settings can't stop it. The other 42 counts were single user messages, and none of the 145 `/messages` requests sent `thinking`. From its code, Claude Code then falls back to its own estimate, so the cost is a rougher context figure, with no retry and no failed turn. Before the compaction it never counted the whole conversation, presumably because it had the last response's usage; that, and what triggered the two counts, is unconfirmed.
+Seen 2026-11-12 with Claude Code 2.1.319 and qwen3.8-flash: 2 of 44 `count_tokens` requests got `400` from the gateway (`body/thinking schema is false`). Both came within six minutes after an automatic compaction, with the request class `auxiliary`, and each counted the whole compacted conversation, whose assistant message held a `thinking` block. Claude Code's bundled code adds `thinking` to a count whenever an assistant message in it has a `thinking` or `redacted_thinking` block: `{type: "adaptive"}`, or `{type: "enabled", budget_tokens: 1024}` for models it doesn't treat as adaptive. It doesn't check `CLAUDE_CODE_DISABLE_THINKING`, so the managed settings can't stop it. The other 42 counts were single user messages, and none of the 145 `/messages` requests sent `thinking`. From its code, Claude Code then falls back to its own estimate, so the cost is a rougher context figure, with no retry and no failed turn. Before the compaction it never counted the whole conversation, presumably because it had the last response's usage; that, and what triggered the two counts, is unconfirmed. Seen again 2026-11-17 with qwen3.6: one such count, 4 seconds after a manual `/compact`; that day's earlier compactions brought none.
 
 Next step: find what llama-server does with `thinking` on `count_tokens`, which needs its key, so a run on the Mac. Then choose between accepting `{type: "adaptive"}` in `gateway/src/anthropic/schemas/MessageCountTokensParams.ts` and forwarding it, accepting it and stripping it before forwarding (a second rewrite rule, for one count), or leaving the `400`.
 
@@ -154,6 +154,23 @@ Found in review 2026-11-15. None is a way out today:
 - **The CA has no name constraints** (`egress/src/certs/issueCertificates.ts`). Its key is deleted once the leaf is made, so this matters only if its certificate were trusted somewhere else. `nameConstraints` listing the allowed hosts would limit it; check that LibreSSL accepts them.
 - **A token in a query string goes to the site,** unverified: `raw.githubusercontent.com` may accept `?token=` for a private repo's file, and its rule allows any path. That would read with a token the agent found, not write. Check how it treats `?token=` before deciding whether to refuse it.
 
+### Private repo reads with a token the proxy adds
+
+The proxy removes credential headers from every request, so the agent can't read private repos or packages. To allow that without a real token in the sandbox, the proxy would hold the token and add it itself, as the gateway does with `llama-server`'s key. This relaxes Security principle 8, which rules out authenticated requests on the user's behalf.
+
+**Proposed:**
+
+- An allowlist rule can name a credential. The proxy adds it to every request the rule allows, after removing the client's credential headers, and a matching rule with a credential wins over one without. The rules name the repo in the path, such as `/repos/<owner>/<repo>/` on `api.github.com` and the clone and fetch paths on `github.com`.
+- The token is fine-grained, limited to the chosen repos and to read-only permissions, so GitHub holds the limit even if a rule is too broad.
+- The sandbox gets a placeholder only where a tool won't start without a token, such as `GH_TOKEN` for `gh`. The proxy doesn't check it, since anything in the container can read it. git needs no setup, since it asks for credentials only after a `401`.
+- The proxy reads the token from a file outside the repo, such as under `~/.config/ltd/` ("Keep llama-server's key out of the agent's read reach").
+- The request record says when a credential was added. Its headers are the client's, so the token never reaches the log.
+
+**To think through:**
+
+- `gh` sends most commands as `POST /graphql`, where the repo is named in the body and a mutation is a write, so allowing it leaves the token's permissions as the only limit. Start with REST, through `curl` or `gh api`, and git. `gh` isn't in the image, so adding it is a new dependency (Security principle 11).
+- Responses may hand the agent short-lived tokens, unverified: the contents API's `download_url` for a private file may include `?token=`. That would make the query-token item in "Small egress hardening" matter.
+
 ### Explore a named Docker volume per project for the config dir
 
 An alternative to the shared dir, as in Claude Code's dev container. Each project's config would stay off the Mac and out of other sessions' reach, and `~/.claude-sandbox` could leave Docker Desktop's file sharing. To work out: reading transcripts from the Mac, getting preferences and the `CLAUDE.md` copy in, and a prune deleting the volumes.
@@ -168,39 +185,13 @@ Since the Fastify gateway, `llama-server`'s key lives in `gateway/.env`, which i
 
 **Next step:** switch the `env_file` path in `compose.yaml`, update Setup and `gateway/.env.example`, and check `docker compose config` shows no key in the repo before a launch.
 
-### Guard the gateway's and the proxy's ways out
-
-The gateway and the egress proxy each have a bridge of their own, `ltd-gateway-bridge` and `ltd-egress-bridge`, which gives each every route Docker Desktop has: the internet, the Mac through `host.docker.internal`, the LAN, and the other's published port. The gateway needs only `llama-server`, yet today a compromised gateway is a way to the internet that skips the egress proxy. A compromised proxy would be a way onto the Mac, since its own address check holds only while its code does. Docker Desktop's network options can't say "the internet but not the Mac" or "the Mac but not the internet": a bridge reaches everything, `enable_ip_masquerade=false` is ignored, and `internal: true` reaches nothing, not even the Mac (probed 2026-11-11). This is one form of the "second, independent enforcement layer" that `egress-control.md` leaves for later. It checks addresses and ports, not names.
-
-**Proposed:**
-
-- **Four networks** in place of `ltd-internal` and `ltd-bridge`, built 2026-11-14: `ltd-agent-gateway` between the agent and the gateway, `ltd-agent-egress` between the agent and the proxy, and `ltd-gateway-bridge` and `ltd-egress-bridge` for their ways out, so the two never share a network. The split alone keeps neither off the other, since any bridge reaches the Mac's loopback through `host.docker.internal`, the other's published port included. With each guard, its bridge is renamed for what the rules leave it reaching: `ltd-gateway-llama` and `ltd-egress-internet` (decided 2026-11-14). Until then those names would claim more than the networks hold.
-- **A guard per service.** A small container owns the network namespace: the service's networks, published port and DNS alias move to it. It sets iptables rules with `NET_ADMIN`, then sleeps to keep the namespace alive. The service joins it with `network_mode: service:<guard>` and `depends_on: { condition: service_healthy, restart: true }`, and keeps no capabilities, so even a compromised service can't change the rules. The image is Alpine plus iptables, with a script per service. Rules refuse with `--reject-with icmp-admin-prohibited`, so a refused connection shows as "Host is unreachable", distinct from a closed port.
-- **The gateway's rules:** loopback except Docker's DNS at `127.0.0.11`, replies (`ESTABLISHED,RELATED`), and new TCP to `host.docker.internal`'s IPv4 address on `llama-server`'s port. Everything else is refused, the internet and DNS included. `extra_hosts: host.docker.internal:host-gateway` on the guard puts the name in `/etc/hosts`, which the gateway shares, so it still resolves.
-- **The proxy's rules:** loopback, replies, and new TCP on port 443 to anything outside the ranges in `egress/src/policy/addressRefusalReason.ts`. Everything else is refused, and all of IPv6.
-
-**Probed 2026-11-14** on Docker Desktop 29.9.3 (kernel 7.0.14-linuxkit), with stand-in listeners rather than the real images:
-
-- The guard needs only `NET_ADMIN`. It ran with the rest of `compose.base.yaml`'s hardening, plus a tmpfs on `/run`.
-- Under the proxy's rules, `host.docker.internal`, the Mac's LAN address, the LAN router, another container and port 80 were refused, and the rule counters confirmed each match. Public HTTPS worked.
-- Docker's DNS needs no exception: it forwards from outside the namespace (`ExtServers: [host(192.168.65.7)]` in `resolv.conf`). For the gateway, that makes DNS a channel out unless it's refused. Refusing it worked, with `host.docker.internal` from `/etc/hosts`. That entry includes an IPv6 address, so the guard has to ask for the IPv4 one (`getent ahostsv4`).
-- The joined container, root with no capabilities, couldn't list or change the rules, links or routes.
-- The agent reached each guard's alias over its internal network, the published port reached the joined service, and replies got out.
-- A guard restarted by `docker compose restart` brings its service back into the new namespace, with the rules. A guard restarted or stopped outside compose leaves the service running in a dead namespace with no network, which fails closed. `docker compose up -d` doesn't notice, and `docker compose restart <service>` recovers.
-
-**What it doesn't cover:** a compromised proxy can still reach any public host on port 443, since the rules don't know names, so the allowlist stays in the proxy. `pnpm start` on the Mac gets no guard, so the proxy keeps its own address check.
-
-**Costs:** two more containers, and one more image to keep current (Security principle 11). Compose reads less directly, since a service's networks and ports sit on its guard. After a restart outside compose, recovery is by hand.
-
-**Next step:** the gateway's half first, since it closes a route that exists today, whatever happens with the egress plan. Then the proxy's half. Rename each bridge with its guard. Update `compose.yaml` and its comments, the diagram in `README.md`, the checks in `agent/README.md`, and Verify in `egress-control.md`. Add Verify checks that the gateway can't reach the internet or resolve an outside name, and that the proxy can't reach `host.docker.internal`.
-
 ### Tests and CI for the boundary
 
 The gateway's unit tests check that a refused request isn't forwarded or read, that a body over the limit gets `413`, and that the key goes to `llama-server` but never into the log. Nothing checked in covers the compose network, and there's no CI, so `pnpm check` and `pnpm test` only run by hand. The egress integration tests that pin Node's parser run on the Mac's Node, while the image takes the newest `node:24` at each start, so they don't cover the Node the proxy runs on. Next step: CI for those commands, with the egress tests on the image's Node. The network checks need Docker, so they stay in Verify for now.
 
 ### Don't echo the upstream address when a connection fails
 
-Found in review 2026-11-12. A refused connection to `llama-server` answers `502` with `{"message":"connect ECONNREFUSED 127.0.0.1:9931"}`: `sendUpstreamRequest` rethrows the raw error, so the client gets the internal host and port. It's the only response body that isn't `llama-server`'s own, and today's only client is the local agent, so it's cleanup rather than a hole.
+Found in review 2026-11-12. A refused connection to `llama-server` answers `502` with `{"message":"connect ECONNREFUSED 127.0.0.1:5262"}`: `sendUpstreamRequest` rethrows the raw error, so the client gets the internal host and port. It's the only response body that isn't `llama-server`'s own, and today's only client is the local agent, so it's cleanup rather than a hole.
 
 **Proposed:** answer a fixed body for connection errors — `reply.code(502).type('application/json').send({error:{type:'gateway_error',message:'upstream request failed'}})` — and carry the real reason in the `upstream request errored` warn line by logging `error.message` with it. Update the "answers 502 when the request fails, and logs it as errored" test to assert the fixed body and the logged reason, and say so in `gateway/README.md`'s Access control sentence about errors passing through.
 
@@ -212,7 +203,7 @@ Found in review 2026-11-12. `anthropicRoutes.ts` logs `rewrittenMessages` as the
 
 ### Map Claude Code's requests to OpenAI chat completions in the gateway
 
-llama-server's Anthropic support is a lossy conversion we don't control. Read in the source of build 12110 (commit `cd959bae9`, the one installed now) on 2026-11-09: `tools/server/README.md` gives the two Anthropic routes a few lines and makes "no strong claims of compatibility", so the code is the spec. `server_chat_convert_anthropic_to_oai` (`tools/server/server-chat.cpp`) turns each request into an OpenAI chat completions request, which then goes through the same parser as `/v1/chat/completions` (`oaicompat_chat_params_parse`, `tools/server/server-common.cpp`). With what Claude Code sends, it:
+llama-server's Anthropic support is a lossy conversion we don't control. Read in the source of build 12110 (commit `cd959bae9`) on 2026-11-09; the installed build, 12359, is unchecked: `tools/server/README.md` gives the two Anthropic routes a few lines and makes "no strong claims of compatibility", so the code is the spec. `server_chat_convert_anthropic_to_oai` (`tools/server/server-chat.cpp`) turns each request into an OpenAI chat completions request, which then goes through the same parser as `/v1/chat/completions` (`oaicompat_chat_params_parse`, `tools/server/server-common.cpp`). With what Claude Code sends, it:
 
 - Keeps only the `text` blocks of `system`, joined with no separator. A prompt starting `x-anthropic-billing-header:` has its `cch=` stamp overwritten, so the prompt cache survives it.
 - Passes roles through unchecked, leaving them to the chat template. Qwen's templates answer a mid-conversation `system` message with `500`, which the gateway rewrites.
@@ -345,9 +336,3 @@ pino-pretty solves both: it prints one line per record and can leave fields out.
 ### Validate `GATEWAY_LOG_FILE` path at startup
 
 `pino/file` runs the file transport in a worker, so when `GATEWAY_LOG_FILE` names a path that can't be created (a missing or unwritable directory, or a file where a directory should be), the transport emits an unhandled `'error'` that crashes the process before `app.listen()`. `mkdir: true` doesn't help: it fails the same way, with `ENOTDIR` or `EACCES`. The gateway should check at startup that the file can be opened, and stop with an error naming the variable and the path if it can't. The egress proxy does this: `egress/src/main.ts` opens the file before building the logger.
-
-### Move the gateway and llama-server ports
-
-Decided 2026-11-13: each service's port spells its role on a phone keypad, clear of common defaults and of the ports the OS hands out for outgoing connections (32768 and up in the containers, 49152 and up on the Mac). Egress moved from 3128 to 3948 (EXIT) that day. The gateway moves from 9930 to 4283 (GATE), and `llama-server` from 9931 to 5262 (LAMA).
-
-**Next step:** change every `9930` and `9931`: the defaults, `gateway/.env.example`, `compose.yaml`, `agent/managed-settings.json`, `agent/claude-local.sh`, `gateway/requests/`, `model/serve.sh`, the gateway's tests, the READMEs and `docs/`. Pick a new spare port for the second gateway `gateway/README.md` runs on 9929, check `gateway/.env` for a `GATEWAY_PORT` or `UPSTREAM_PORT`, and rebuild the agent's image, which bakes in the managed settings.

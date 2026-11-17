@@ -273,7 +273,7 @@ Compared with this plan's documentation and CVE hosts:
 3. **WebFetch.** Turn it on, which revisits the choice in `claude-local.sh`? If so, with the docs hosts or after them?
 4. **Docs sources.** Tell the agent in `sandbox.md` now that many docs' sources are on GitHub, through `raw.githubusercontent.com`, with no new hosts? A source on `main` may run ahead of the released version.
 5. **W3C scope.** `/TR/` only, or more of `www.w3.org`? HTML, DOM, Fetch and URL live on `*.spec.whatwg.org`, if those are wanted.
-6. **Forge tokens.** Add `private-token` and `job-token` to `credentialHeaders.ts`? Refuse token query parameters in the path patterns, or as a separate check in `requestRefusal`?
+6. **Forge tokens.** Add `private-token` and `job-token` to `credentialHeaders.ts`? Refuse token query parameters in the path patterns, or as a separate check in `requestRefusalReason`?
 7. **`sandbox.md` length.** List each host on its own line, or group the docs hosts on one? The file is in every session's prompt.
 8. **This repo's stack.** Add docs hosts for what the repo itself uses, such as `fastify.dev` and `pnpm.io`?
 
