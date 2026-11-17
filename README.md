@@ -27,10 +27,12 @@ flowchart LR
             subgraph sandbox["Sandbox: no route out"]
                 agent["Claude Code"]
             end
-            subgraph gatewayGuard["Gateway guard: llama-server's port only"]
+            subgraph gatewayNamespace["Shared network namespace: llama-server's port only"]
+                gatewayGuard["Gateway guard"]
                 gateway["Gateway"]
             end
-            subgraph egressGuard["Egress guard: port 443 on public addresses"]
+            subgraph egressNamespace["Shared network namespace: port 443 on public addresses"]
+                egressGuard["Egress guard"]
                 egress["Egress proxy"]
             end
         end
