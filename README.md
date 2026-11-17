@@ -27,8 +27,12 @@ flowchart LR
             subgraph sandbox["Sandbox: no route out"]
                 agent["Claude Code"]
             end
-            gateway["Gateway"]
-            egress["Egress proxy"]
+            subgraph gatewayGuard["Gateway guard: llama-server's port only"]
+                gateway["Gateway"]
+            end
+            subgraph egressGuard["Egress guard: port 443 on public addresses"]
+                egress["Egress proxy"]
+            end
         end
         model["llama-server"]
     end
@@ -36,7 +40,7 @@ flowchart LR
 
     agent -->|model requests, via ltd-agent-gateway| gateway
     agent -->|web requests, via ltd-agent-egress| egress
-    gateway -->|via ltd-gateway-llama, llama-server's port only| model
+    gateway -->|via ltd-gateway-llama| model
     egress -->|via ltd-egress-internet, allowlisted hosts only| internet
 ```
 
