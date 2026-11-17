@@ -79,8 +79,9 @@ args=(
   --no-mmproj
   --alias "$model"
 
-  # Network: localhost only. Allow browser CORS only from localhost pages, so
-  # websites you visit can't read prompts via /slots. No built-in chat UI.
+  # Network: localhost only. Same-origin requests only, so no web page can read
+  # prompts via /slots, and a request must name localhost or a loopback address
+  # as its Host, which stops DNS rebinding. No built-in chat UI.
   --host 127.0.0.1
   --port "$PORT"
   --cors-origins localhost

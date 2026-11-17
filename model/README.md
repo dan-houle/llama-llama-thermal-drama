@@ -225,13 +225,14 @@ auth="Authorization: Bearer $(cat ~/.config/ltd/llama-api-key)"
    head -c 800 "$run/prompts/$(ls "$run/prompts" | head -1)"
    ```
 
-8. CORS is restricted. Expect `200 OK` for both, but `Access-Control-Allow-Origin` only for localhost. Without that header, a browser won't let other sites' pages read the response.
+8. Only same-origin requests and loopback names pass. Expect `200 OK` for the server's own origin, `403 Forbidden` for another site and for a localhost page on another port, and no `Access-Control-Allow-Origin` header for any, so no other page can read a response. Then `403` for another `Host`, as a DNS rebinding page would send, even on `/health`.
 
    ```sh
-   for origin in https://example.com http://localhost:3000
+   for origin in http://localhost:5262 https://example.com http://localhost:3000
    do
      printf '%-24s -> ' "$origin"
      curl -s -D - -o /dev/null -H "$auth" -H "Origin: $origin" localhost:5262/slots | tr -d '\r' \
        | grep -i -E '^(HTTP/|access-control-allow-origin)' | tr '\n' ' '; echo
    done
+   curl -s -o /dev/null -w '%{http_code}\n' -H 'Host: evil.example' localhost:5262/health
    ```
