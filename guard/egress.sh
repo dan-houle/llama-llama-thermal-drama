@@ -1,14 +1,18 @@
 #!/usr/bin/env bash
 # Sets the rules for the network namespace the egress proxy shares with this
 # container, then keeps the namespace alive. The proxy reaches port 443 on
-# public IPv4 addresses and nothing else: not the Mac, the LAN or other
-# containers. Which hosts it may reach is the allowlist's job, since the rules
-# know addresses, not names.
+# public IPv4 addresses, and DNS through Docker's resolver, and nothing else:
+# not the Mac, the LAN or other containers. Which hosts it may reach is the
+# allowlist's job, since the rules know addresses, not names.
 set -euo pipefail
 
 refuse_range() {
   iptables -A OUTPUT -d "$1" -j REJECT --reject-with icmp-admin-prohibited
 }
+
+# Routed packets skip OUTPUT, so this namespace routes nothing.
+iptables -P FORWARD DROP
+ip6tables -P FORWARD DROP
 
 # Includes Docker's DNS, which forwards from outside this namespace.
 iptables -A OUTPUT -o lo -j ACCEPT
@@ -55,7 +59,7 @@ refuse_range 224.0.0.0/4 # Multicast
 
 iptables -A OUTPUT -p tcp --dport 443 -m conntrack --ctstate NEW -j ACCEPT
 
-# A refusal shows as "Host is unreachable", distinct from a closed port.
+# A refusal shows as "No route to host", distinct from a closed port.
 iptables -A OUTPUT -j REJECT --reject-with icmp-admin-prohibited
 
 ip6tables -A OUTPUT -o lo -j ACCEPT

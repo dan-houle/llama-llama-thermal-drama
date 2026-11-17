@@ -13,6 +13,10 @@ if ! hosts=$(getent ahostsv4 host.docker.internal); then
 fi
 llama_server_ip=$(awk 'NR == 1 { print $1 }' <<< "$hosts")
 
+# Routed packets skip OUTPUT, so this namespace routes nothing.
+iptables -P FORWARD DROP
+ip6tables -P FORWARD DROP
+
 # Docker's DNS, which forwards from outside this namespace.
 iptables -A OUTPUT -d 127.0.0.11 -j REJECT --reject-with icmp-admin-prohibited
 iptables -A OUTPUT -o lo -j ACCEPT
@@ -22,7 +26,7 @@ iptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
 iptables -A OUTPUT -p tcp -d "$llama_server_ip" --dport "$LLAMA_SERVER_PORT" \
   -m conntrack --ctstate NEW -j ACCEPT
 
-# A refusal shows as "Host is unreachable", distinct from a closed port.
+# A refusal shows as "No route to host", distinct from a closed port.
 iptables -A OUTPUT -j REJECT --reject-with icmp-admin-prohibited
 
 ip6tables -A OUTPUT -o lo -j ACCEPT

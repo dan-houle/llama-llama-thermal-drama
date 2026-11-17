@@ -78,8 +78,8 @@ services:
       - ./logs/gateway:/app/logs/gateway
 
   # Holds the egress proxy's network namespace, with rules that leave it only
-  # port 443 on public IPv4 addresses. As for the gateway's guard, the proxy
-  # joins it, so the proxy's networks, published port and name are here.
+  # port 443 on public IPv4 addresses, and DNS. As for the gateway's guard, the
+  # proxy joins it, so the proxy's networks, published port and name are here.
   egress-guard:
     container_name: ltd-egress-guard
     extends:
