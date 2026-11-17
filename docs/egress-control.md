@@ -119,4 +119,4 @@ Later: a second layer that checks names, since the guards check only addresses, 
 - Each runtime needs its own setting to trust the proxy's CA, and a tool that ships its own list of trusted CAs ignores the usual ones: git needed `GIT_SSL_CAINFO`. Such a tool fails rather than leaks. uv, Bun, Cargo, Go and Java are untested, and none is in the image or has its registry on the allowlist yet.
 - Clone and download counts are visible to a repo's or package's owner, so repeated fetches could leak a little data very slowly. This is reasoning, not a test.
 - Any public repo or package the agent reads is untrusted input, as Security principle 1 assumes.
-- A guard restarted outside compose, such as from Docker Desktop, leaves its service running with no network, which fails closed, and `docker compose up -d` doesn't notice. `docker compose restart <service>` recovers.
+- A guard restarted outside compose, such as from Docker Desktop, or recreated by a `docker compose up` that names only the guard, leaves its service running with no network, which fails closed. `docker compose up -d --force-recreate <service>` recovers.
