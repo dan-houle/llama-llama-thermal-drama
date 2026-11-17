@@ -25,7 +25,7 @@ function fakeClientRequest(): FakeClientRequest {
 
 const options: UpstreamRequestOptions = {
   host: '127.0.0.1',
-  port: 9931,
+  port: 5262,
   method: 'POST',
   path: '/v1/messages',
   headers: { authorization: 'Bearer llama-key', 'content-type': 'application/json' },
@@ -69,7 +69,7 @@ test(
 
 test('rejects when the request fails', failIfStuck, async () => {
   const pending = requestUpstream(options, new AbortController().signal);
-  const error = new Error('connect ECONNREFUSED 127.0.0.1:9931');
+  const error = new Error('connect ECONNREFUSED 127.0.0.1:5262');
   outgoing.emit('error', error);
   await assert.rejects(pending, error);
 });

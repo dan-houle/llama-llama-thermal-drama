@@ -2,7 +2,7 @@
 # A Messages request shaped like Claude Code 2.1.316's, with made-up IDs and a
 # placeholder token. Run `pnpm start` first; pass a port to use another.
 set -eu
-port="${1:-9930}"
+port="${1:-4283}"
 
 curl -sS -w '\nstatus %{http_code}\n' "http://localhost:$port/anthropic/v1/messages?beta=true" \
   -H 'anthropic-version: 2023-06-01' \

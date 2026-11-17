@@ -21,7 +21,7 @@ const { sendUpstreamRequest } = await import('./sendUpstreamRequest.ts');
 
 const options: UpstreamRequestOptions = {
   host: '127.0.0.1',
-  port: 9931,
+  port: 5262,
   method: 'POST',
   path: '/v1/messages',
   headers: { authorization: 'Bearer llama-key', 'content-type': 'application/json' },
@@ -164,12 +164,12 @@ test("answers 502 when llama-server refuses the gateway's key, without its body"
 
 test('answers 502 when the request fails, and logs it as errored', async () => {
   requestUpstream.mock.mockImplementation(async () => {
-    throw new Error('connect ECONNREFUSED 127.0.0.1:9931');
+    throw new Error('connect ECONNREFUSED 127.0.0.1:5262');
   });
 
   const response = await app.inject({ method: 'POST', url: '/forward' });
   assert.equal(response.statusCode, 502);
-  assert.equal(response.json().message, 'connect ECONNREFUSED 127.0.0.1:9931');
+  assert.equal(response.json().message, 'connect ECONNREFUSED 127.0.0.1:5262');
   const errored = loggedWith('upstream request errored');
   assert.equal(typeof errored?.['upstreamResponseTime'], 'number');
   assert.equal(errored?.['upstreamStatus'], undefined);

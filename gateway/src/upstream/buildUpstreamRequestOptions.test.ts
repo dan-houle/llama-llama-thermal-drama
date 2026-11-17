@@ -8,7 +8,7 @@ test('sends the body as JSON to the upstream, with only the key, type and length
   assert.deepEqual(
     buildUpstreamRequestOptions({
       host: '127.0.0.1',
-      port: 9931,
+      port: 5262,
       key: 'llama-key',
       method: 'POST',
       path: '/v1/messages',
@@ -16,7 +16,7 @@ test('sends the body as JSON to the upstream, with only the key, type and length
     }),
     {
       host: '127.0.0.1',
-      port: 9931,
+      port: 5262,
       method: 'POST',
       path: '/v1/messages',
       headers: {

@@ -18,7 +18,7 @@ if awk '$2 == "00000000" { found = 1 } END { exit !found }' /proc/net/route; the
   echo "claude-local: this container has a route out, so its network isn't closed; not starting" >&2
   exit 1
 fi
-if ! timeout 3 bash -c '< /dev/tcp/ltd-gateway/9930' 2> /dev/null; then
+if ! timeout 3 bash -c '< /dev/tcp/ltd-gateway/4283' 2> /dev/null; then
   echo "claude-local: can't reach the gateway; start it with docker compose up in the repo root" >&2
   exit 1
 fi
