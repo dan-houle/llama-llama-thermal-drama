@@ -40,7 +40,7 @@ Paths are the same inside and on the Mac:
 
 One path differs: the egress proxy's CA certificate, `egress/certs/ca.pem` in this repo, is mounted read-only at `/etc/ltd-egress/ca.pem`. The proxy writes a new one at each start. Its `pnpm start` on the Mac overwrites it too, so run `docker compose restart egress` afterwards for the sandbox to trust the container again.
 
-Nothing else on the Mac is visible. The container runs as non-root `agent` (uid 1001) with no capabilities, `no-new-privileges`, no setuid or setgid programs, a read-only root filesystem (scratch space in `/tmp` and `/home/agent`, cleared on exit), and limits of 8 CPUs, 8 GB and 1024 processes. Each session gets a fresh container. It holds a placeholder rather than the API key, which only the gateway has. Its two networks are internal: `ltd-agent-gateway` to the gateway at `ltd-gateway:4283`, and `ltd-agent-egress` to the egress proxy at `ltd-egress:3948`. It reaches neither the internet nor the Mac except through the proxy. The entrypoint refuses to start if the container has a route out, can't reach the gateway, or has no egress CA certificate.
+Nothing else on the Mac is visible. The container runs as non-root `agent` (uid 1001) with no capabilities, `no-new-privileges`, no setuid or setgid programs, a read-only root filesystem (scratch space in `/tmp` and `/home/agent`, cleared on exit), and limits of 8 CPUs, 8 GB and 1024 processes. Each session gets a fresh container. It holds a placeholder rather than the API key, which only the gateway has. Its two networks are internal: `ltd-agent-gateway` to the gateway at `ltd-gateway:4283`, and `ltd-agent-egress` to the egress proxy at `ltd-egress:3948`. It reaches neither the internet nor the Mac except through the proxy. The entrypoint refuses to start if the container has a route out, can't reach the gateway or the egress proxy, or has no egress CA certificate.
 
 The read-only `.git` means the agent can read history but can't commit, stage, stash or check out.
 
@@ -177,7 +177,7 @@ auth="Authorization: Bearer ltd-sandbox-placeholder"
    docker run --rm --env ANTHROPIC_AUTH_TOKEN=x ltd-agent
    ```
 
-   Then launch `sandbox.sh` with the gateway stopped, and expect it to say it can't reach the gateway. With the gateway back up and `egress/certs/ca.pem` moved aside, expect it to say there's no egress CA certificate; `docker compose restart egress` writes a new one.
+   Then launch `sandbox.sh` with the gateway stopped, and expect it to say it can't reach the gateway, then with the egress proxy stopped, and expect it to say it can't reach the egress proxy. With both back up and `egress/certs/ca.pem` moved aside, expect it to say there's no egress CA certificate; `docker compose restart egress` writes a new one.
 
 9. Bypass stays opt-in. Ask the agent to run `node -e 1`. A plain launch should ask first, and `sandbox.sh --dangerously-skip-permissions` shouldn't. A plain launch with `{"permissions": {"defaultMode": "bypassPermissions"}}` in `~/.claude-sandbox/settings.json` should still ask; remove that setting afterwards. Use a command that runs code, because read-only commands and file commands such as `touch` in the project never ask. Tested headless with 2.1.316 against a stub server.
 

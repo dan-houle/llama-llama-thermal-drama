@@ -13,13 +13,17 @@ PROMPT="${PROMPT:-simple}"
 
 # Refuse to start outside the sandbox it was built for. A default route means a
 # network with a way out, and looking for one sends nothing anywhere. The
-# gateway check only opens a connection, so it adds no log record.
+# gateway and proxy checks only open a connection, so they add no log record.
 if awk '$2 == "00000000" { found = 1 } END { exit !found }' /proc/net/route; then
   echo "claude-local: this container has a route out, so its network isn't closed; not starting" >&2
   exit 1
 fi
 if ! timeout 3 bash -c '< /dev/tcp/ltd-gateway/4283' 2> /dev/null; then
   echo "claude-local: can't reach the gateway; start it with docker compose up in the repo root" >&2
+  exit 1
+fi
+if ! timeout 3 bash -c '< /dev/tcp/ltd-egress/3948' 2> /dev/null; then
+  echo "claude-local: can't reach the egress proxy; start it with docker compose up in the repo root" >&2
   exit 1
 fi
 # The egress proxy's CA, which compose mounts read-only and the managed
