@@ -1,0 +1,50 @@
+name: Bug report
+description: Something does the wrong thing, or behaves in a way we don't understand yet.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: 'Title it with the problem, such as "The gateway crashes when its log directory is missing".'
+  - type: textarea
+    attributes:
+      label: What happens
+      description: What goes wrong, how often, and what it costs.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: What should happen
+      description: If you know.
+  - type: textarea
+    attributes:
+      label: Steps to reproduce
+      description: Prefer a loopback repro to one that needs a model session. Say so if there's no way yet.
+      placeholder: |
+        1. pnpm --filter ltd-gateway start
+        2. curl ...
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Versions
+      value: |
+        - Commit:
+        - Node:
+        - Claude Code:
+        - Model:
+        - llama.cpp build:
+  - type: textarea
+    attributes:
+      label: Logs
+      description: Only the lines that matter.
+      render: text
+  - type: textarea
+    attributes:
+      label: Notes
+      description: Suspected cause, next step, last commit where it worked, related issues.
+  - type: checkboxes
+    attributes:
+      label: Privacy
+      options:
+        - label: No keys, tokens, or private prompts or code in this issue.
+          required: true

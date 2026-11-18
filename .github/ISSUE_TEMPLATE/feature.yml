@@ -1,0 +1,24 @@
+name: Feature request
+description: New or changed behavior.
+labels: [feature]
+body:
+  - type: markdown
+    attributes:
+      value: 'Title it with the change, such as "Validate `GATEWAY_LOG_FILE` at startup".'
+  - type: textarea
+    attributes:
+      label: Problem
+      description: What's missing or costly, and why it matters.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Proposal
+      description: The change, and other options considered. Leave it empty if that's still open.
+  - type: textarea
+    attributes:
+      label: Costs and risks
+      description: Including any principle in `docs/principles.md` it relaxes.
+  - type: textarea
+    attributes:
+      label: Open questions
