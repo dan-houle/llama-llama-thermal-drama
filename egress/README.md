@@ -131,7 +131,7 @@ Each is a setting in [`.env.example`](.env.example), shown here at its default:
 - **256 open connections** (`EGRESS_MAX_CONNECTIONS`). Node resets each connection past the cap as it arrives, and the proxy logs `connection dropped` (warn) with `maxConnections`. A tunnel counts until it closes. Requests sent back to back in one tunnel, without waiting for answers, all go to the site at once, so the cap doesn't bound requests in flight ([One request at a time per tunnel](https://github.com/dan-houle/llama-llama-thermal-drama/issues/45)).
 - **10 seconds for the TLS handshake** (`EGRESS_HANDSHAKE_SECONDS`), from the CONNECT's `200`. The tunnel fails with `TLS handshake took over 10 s`.
 - **1 minute for a request's head in a tunnel** (`EGRESS_REQUEST_HEAD_SECONDS`), from the end of the TLS handshake or when the tunnel's last request ends, while no request is in progress. The tunnel fails with `no request head within 60 s`.
-- **10 minutes with nothing moving in a tunnel** (`EGRESS_TUNNEL_IDLE_SECONDS`). The tunnel fails with `tunnel idle for 600 s`. Between requests, Node's keep-alive limit closes a tunnel sooner, about 6 seconds after its last response, as `tunnel closed`.
+- **10 minutes with nothing moving in a tunnel** (`EGRESS_TUNNEL_IDLE_SECONDS`). The tunnel fails with `tunnel idle for 600 s`. Between requests, the request-head limit above normally ends the wait sooner. The tunnel's internal HTTP server has Node's separate keep-alive timeout disabled, so it doesn't shorten that wait.
 - **2 minutes with nothing moving on a request's connection to its site** (`EGRESS_SITE_IDLE_SECONDS`). Before the response the client gets a `502`, and partway through its response is cut off. Either way the request fails with `the connection to the site was idle for 120 s`. Keep this below the tunnel's limit, so a stalled request is ended by this one and its line says why.
 
 The idle limits count bytes either way, so a download, upload or clone that keeps moving is never cut off. Request bodies have no cap: they stream, and only a sample is kept. Outside a tunnel, Node answers `408`, with no line, to a connection that hasn't sent a whole request head within 60 seconds.
@@ -149,16 +149,20 @@ The idle limits count bytes either way, so a download, upload or clone that keep
 
 ## Code
 
-| Path           | What's in it                                                                                                                                      |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/main.ts`  | Startup: config, logger, certificates, listener                                                                                                   |
-| `src/config/`  | Defaults, and `resolveConfig` to read the variables over them                                                                                     |
-| `src/certs/`   | `issueCertificates`, the CA and leaf made at each start                                                                                           |
-| `src/server/`  | `buildProxyServer`, the listener; `refuseRequestOutsideTunnel`; `sendProxyAnswer`                                                                 |
-| `src/tunnel/`  | `serveConnect`, one CONNECT from start to its log line; `checkConnect`, its checks; and `runTunnel`, the tunnel it opens                          |
-| `src/request/` | `serveRequest`, one request in a tunnel from start to its log line; its refusals; and `sendToSite`, the new request, with its options and headers |
-| `src/policy/`  | The allowlist; the credential headers; and `connectRefusalReason`, `addressRefusalReason` and `requestRefusalReason`, the checks under "Checks"   |
-| `src/log/`     | The logger's options, the tunnel's and request's lines, and the body sample                                                                       |
-| `src/util/`    | Small helpers for errors, timing and a client that leaves                                                                                         |
+| Path           | What's in it                                                                                                                                                       |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `src/main.ts`  | Startup: config, logger, certificates, listener                                                                                                                    |
+| `src/config/`  | Defaults, and `resolveConfig` to read the variables over them                                                                                                      |
+| `src/certs/`   | `issueCertificates`, the CA and leaf made at each start                                                                                                            |
+| `src/server/`  | `buildProxyServer`, the listener; `refuseRequestOutsideTunnel`; `sendProxyAnswer`                                                                                  |
+| `src/tunnel/`  | `serveConnect`, one CONNECT from start to its log line; `checkConnect`, its checks; `Tunnel`, the tunnel it opens; and `ClientWaitTimer`, its waits for the client |
+| `src/request/` | `serveRequest`, one request in a tunnel from start to its log line; its refusals; and `sendToSite`, the new request, with its options and headers                  |
+| `src/policy/`  | The allowlist; the credential headers; and `connectRefusalReason`, `addressRefusalReason` and `requestRefusalReason`, the checks under "Checks"                    |
+| `src/log/`     | The logger's options, the tunnel's and request's lines, and `BodySampler`, the request body sample                                                                 |
+| `src/util/`    | Small helpers for errors, timing and a client that leaves                                                                                                          |
+
+`serveConnect` checks a CONNECT, then constructs a `Tunnel` and awaits its `run()` method. Each instance owns the client-facing TLS socket, HTTP parser, timer, site connection pool and outcome state for that connection. The client can send multiple requests through the same tunnel by reusing its TLS connection; an accepted CONNECT on another connection creates another instance, even for the same host. When the TLS socket closes, `run()` stops the timer, destroys the site connection pool and returns the outcome for `serveConnect` to log.
+
+`serveRequest` constructs a `BodySampler` before the body is read and calls `snapshot()` when logging the outcome. The sampler keeps the first 64 KiB and the size and hash of all bytes received so far. Taking a snapshot leaves it able to receive more bytes and be sampled again. Request orchestration and forwarding remain async functions; the classes own state coordinated across events.
 
 The proxy's own answers to clients, through `sendProxyAnswer` and `sendProxyAnswerOnSocket`, and its plain-text messages on stderr start with `ltd-egress:`. JSON log lines have no prefix, since the stream or file they're in already says where they came from.

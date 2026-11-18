@@ -7,7 +7,7 @@ How the TypeScript packages here are written. Each is a pnpm workspace package t
 - Code and tests live in `src/`, in a folder per feature or component, such as `src/guards/` or `src/log/`.
 - The entry point is `src/main.ts`. It reads the configuration, builds the objects and starts them. Nothing else reads `process.env`.
 - Configuration lives in `src/config/`: the defaults in `defaults.ts`, and a pure function that reads environment variables over them and checks them. In `gateway`, `resolveConfig(env)` checks them against `ConfigSchema.ts` and throws on the first invalid variable, naming it but not its value. A value someone might tune belongs there. A fixed rule, such as which paths access control allows, stays with the code it defines.
-- Each file holds one class, or one exported function plus any helpers only it uses.
+- Each file holds one class or one exported function, plus any local helpers only it uses.
 - Class files are named after the class, in PascalCase, and function files after the function (`rejectUnknownHosts.ts`).
 - Types and interfaces live in a `types/` folder beside the code that owns them, one per file, named after the type.
 - In `gateway`, a TypeBox schema and the type derived from it share a file, in a `schemas/` folder beside the routes that use it. The smaller schemas it's built from may share the file too.
@@ -16,9 +16,12 @@ How the TypeScript packages here are written. Each is a pnpm workspace package t
 
 - A small stateless decision or transformation is a pure function: plain values in, plain values out, so a test needs no network or file system.
 - Other stateless steps, such as sending an error response or reading a file, are functions too, side effects and all.
-- One request in progress is an async function that reads top to bottom, in the order things happen. A short callback, such as an event listener, may use the function's local variables. A step worth testing on its own goes in its own file.
-- Something that outlives one request and keeps state across events, such as a server or a log file, may be a class. Its event handlers are arrow-function fields, so they can be passed as listeners as they are.
-- A helper only one class uses is a private method of that class, whether or not it uses the instance. If its logic is worth testing on its own, it's a function in its own file instead.
+- Keep a single async operation as a function when it reads top to bottom, in the order things happen. Local mutable state and short callbacks can stay inside it when their role is clear. In `egress`, `sendToSite` remains a function: its timeout flag and byte counter belong to one request's forwarding operation. A closure or mutable variable alone isn't a reason to introduce a class.
+- Use a class when named operations or event handlers coordinate mutable state or resources, and grouping them makes ownership and lifecycle easier to follow. It needn't outlive a request: in `egress`, `BodySampler` accumulates one body's bytes and exposes `snapshot()`, `ClientWaitTimer` coordinates waits across tunnel events, and `Tunnel` owns one tunnel's sockets, parser, timer, site connection pool and outcome state.
+- A class should clarify responsibilities through a small public interface and private methods. Keep fields initialized explicitly, and keep operation-specific variables local when other methods don't need them. Moving a function into `run()` and turning its locals into fields isn't enough to justify a class. A factory that configures and returns an existing object, such as `buildProxyServer`, can stay a function.
+- Callers can construct a class and invoke its operation directly, as `serveConnect` does with `new Tunnel(...)` and `run()`. A function that only forwards to construction and a method call doesn't need to remain as a wrapper.
+- Event handlers may be ordinary private methods called through short arrow callbacks, or arrow-function fields when passed directly as callbacks and needing to preserve `this`. Name methods that handle events after the event, such as `onRequest` and `onConnect`; a helper called by them can name the action, such as `destroy`.
+- Helpers that use instance state are private methods. A pure helper used by one class or function can stay beside it as a local function. Keep domain-specific behavior near its caller: `BodySampler`'s `decodeUtf8` handles truncated samples and preserves a byte order mark, so it stays local. Extract a function to its own file when it needs independent testing or has stable consumers that share its behavior; move it to `util/` only when it serves a general purpose.
 - No `static` members.
 - Members are `private`, not `#`.
 - An upstream's address and key are passed in as values, to the constructor or the function. Functions are imported rather than passed in, and a test that needs to replaces them with `mock.module`.
