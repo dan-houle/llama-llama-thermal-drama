@@ -1,6 +1,6 @@
 name: Bug report
 description: Something does the wrong thing, or behaves in a way we don't understand yet.
-labels: [bug]
+type: Bug
 body:
   - type: markdown
     attributes:

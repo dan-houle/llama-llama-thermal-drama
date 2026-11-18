@@ -1,6 +1,6 @@
 name: Feature request
 description: New or changed behavior.
-labels: [feature]
+type: Feature
 body:
   - type: markdown
     attributes:
