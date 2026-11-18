@@ -5,8 +5,8 @@ import type { BodySample } from './types/BodySample.ts';
 const MAX_SAMPLE_BYTES = 64 * 1024;
 
 // Holds no more of the body than the sample. The function it returns describes what has arrived so
-// far, if anything. Listening starts the body flowing at the next tick, so whatever else reads it
-// must start in the same tick, or it misses the first chunks.
+// far, if anything. Call it before anything reads the body: it leaves the body paused, and whatever
+// reads it next starts it flowing with pipe() or resume(), so both see every chunk.
 export function startBodySample(body: Readable): () => BodySample | undefined {
   const hash = createHash('sha256');
   const kept: Buffer[] = [];
@@ -22,6 +22,7 @@ export function startBodySample(body: Readable): () => BodySample | undefined {
       keptBytes += part.length;
     }
   });
+  body.pause();
 
   return () => {
     if (size === 0) {

@@ -621,6 +621,25 @@ test(
   },
 );
 
+test(
+  'runs the request head limit only once the TLS handshake has ended',
+  { timeout: 5000 },
+  async (t) => {
+    const { port, lines } = await startProxy(t, {
+      timeouts: { handshakeTimeoutMs: 300, requestHeadTimeoutMs: 100 },
+    });
+    const client = connect(port, '127.0.0.1');
+    client.write(connectTo(allowedTarget));
+    assert.match(await readHead(client), /^HTTP\/1\.1 200 /);
+
+    // No handshake follows.
+    await untilClosed(client);
+
+    const line = await logLine(lines, 'tunnel failed', t.signal);
+    assert.equal(line['error'], 'TLS handshake took over 0.3 s');
+  },
+);
+
 test('closes a tunnel idle for too long, and logs why', { timeout: 5000 }, async (t) => {
   const { port, lines } = await startProxy(t, { timeouts: { tunnelIdleTimeoutMs: 100 } });
   const tunnel = await openTunnel(port);
