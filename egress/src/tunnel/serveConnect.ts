@@ -10,8 +10,8 @@ import { sendProxyAnswerOnSocket } from './sendProxyAnswerOnSocket.ts';
 import type { Timeouts } from './types/Timeouts.ts';
 import type { TunnelEnding } from './types/TunnelEnding.ts';
 
-// Checks a CONNECT, then answers it with the reason it gets no tunnel, or runs its tunnel. Logs it
-// once it has ended.
+// Checks a CONNECT, then answers it with the reason it gets no tunnel, or with a 200 and runs its
+// tunnel. Logs it once it has ended.
 export async function serveConnect({
   req,
   clientSocket,
@@ -69,6 +69,8 @@ export async function serveConnect({
       requestCount: 0,
     };
   } else {
+    // No headers or body: the client's TLS handshake follows the empty line.
+    clientSocket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
     ending = await runTunnel({
       clientSocket,
       head,

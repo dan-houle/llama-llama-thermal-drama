@@ -10,8 +10,8 @@ import { ClientWaitTimer } from './ClientWaitTimer.ts';
 import type { Timeouts } from './types/Timeouts.ts';
 import type { TunnelEnding } from './types/TunnelEnding.ts';
 
-// Answers an allowed CONNECT, decrypts the tunnel with the proxy's own certificate and serves each
-// request in it. Resolves once the tunnel has closed, with how it ended.
+// Decrypts a tunnel that a CONNECT's 200 has opened, with the proxy's own certificate, and serves
+// each request in it. Resolves once the tunnel has closed, with how it ended.
 export async function runTunnel({
   clientSocket,
   head,
@@ -29,9 +29,6 @@ export async function runTunnel({
   timeouts: Timeouts;
   logger: Logger;
 }): Promise<TunnelEnding> {
-  // No headers or body: the client's TLS handshake follows the empty line.
-  clientSocket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
-
   // Bytes the client sent right behind the CONNECT, which the TLS socket reads first.
   if (head.length > 0) {
     clientSocket.unshift(head);
