@@ -1,8 +1,8 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Agent } from 'node:https';
 import type { Logger } from 'pino';
+import { BodySampler } from '../log/BodySampler.ts';
 import { logRequestOutcome } from '../log/logRequestOutcome.ts';
-import { startBodySample } from '../log/startBodySample.ts';
 import { requestRefusalReason } from '../policy/requestRefusalReason.ts';
 import { abortWhenClientLeaves } from '../util/abortWhenClientLeaves.ts';
 import { millisecondsSince } from '../util/millisecondsSince.ts';
@@ -35,7 +35,7 @@ export async function serveRequest({
   const method = req.method ?? '';
   const requestTarget = req.url ?? '';
   const clientLeftSignal = abortWhenClientLeaves(res);
-  const getBodySample = startBodySample(req);
+  const bodySampler = new BodySampler(req);
 
   const refusalReason = requestRefusalReason({
     connectHost,
@@ -72,6 +72,6 @@ export async function serveRequest({
     sni,
     siteIpAddress,
     headers: req.headersDistinct,
-    body: getBodySample(),
+    body: bodySampler.snapshot(),
   });
 }
