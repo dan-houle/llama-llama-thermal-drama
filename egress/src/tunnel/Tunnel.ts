@@ -204,10 +204,9 @@ export class Tunnel {
   }
 
   private refuseOverlap(req: IncomingMessage): void {
-    this.clientWaitTimer.stop();
     refuseOverlappingRequest({
       req,
-      socket: this.tlsSocket,
+      closeTunnel: (error) => this.destroy(error),
       connectHost: this.connectHost,
       siteIpAddress: this.siteIpAddress,
       sni: this.sni(),

@@ -1,5 +1,4 @@
 import type { IncomingMessage } from 'node:http';
-import type { Duplex } from 'node:stream';
 import type { Logger } from 'pino';
 import { logRequestOutcome } from '../log/logRequestOutcome.ts';
 
@@ -9,20 +8,20 @@ const REASON = 'another request is in progress';
 // once and none waits in a queue.
 export function refuseOverlappingRequest({
   req,
-  socket,
+  closeTunnel,
   connectHost,
   siteIpAddress,
   sni,
   logger,
 }: {
   req: IncomingMessage;
-  socket: Duplex;
+  closeTunnel: (error: Error) => void;
   connectHost: string;
   siteIpAddress: string;
   sni: string | undefined;
   logger: Logger;
 }): void {
-  socket.destroy(new Error(REASON));
+  closeTunnel(new Error(REASON));
   logRequestOutcome(logger, {
     result: 'refused',
     connectHost,
