@@ -1,12 +1,11 @@
 // How long a tunnel waits for its client: for the TLS handshake, then for a request's head whenever
 // no request is in progress, so a client can't hold the tunnel by sending a head a byte at a time.
-// A TLS socket made by hand has no handshake limit of its own, and Node limits a request's head
-// only on a server that listens.
+// A tunnel has one request in progress at most. A TLS socket made by hand has no handshake limit of
+// its own, and Node limits a request's head only on a server that listens.
 export class ClientWaitTimer {
   private readonly handshakeTimeoutMs: number;
   private readonly requestHeadTimeoutMs: number;
   private readonly onTimeout: (error: Error) => void;
-  private requestsInProgress = 0;
   private stopped = false;
   private timer: NodeJS.Timeout | undefined;
 
@@ -36,14 +35,12 @@ export class ClientWaitTimer {
   }
 
   requestStarted(): void {
-    this.requestsInProgress += 1;
     clearTimeout(this.timer);
   }
 
   // A request can end after the tunnel has closed and stopped the timer.
   requestEnded(): void {
-    this.requestsInProgress -= 1;
-    if (this.requestsInProgress === 0 && !this.stopped) {
+    if (!this.stopped) {
       this.waitForRequestHead();
     }
   }

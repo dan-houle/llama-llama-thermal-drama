@@ -707,7 +707,11 @@ test('closes on a same-chunk pipeline without queuing refusals', { timeout: 5000
   const tunnel = await openTunnel(port);
   t.after(() => tunnel.destroy());
   const closed = untilClosed(tunnel);
-  tunnel.write('GET /never-answers HTTP/1.1\r\nHost: registry.npmjs.org\r\n\r\n'.repeat(50));
+  // The CONNECT at the end gets no line either.
+  tunnel.write(
+    'GET /never-answers HTTP/1.1\r\nHost: registry.npmjs.org\r\n\r\n'.repeat(50) +
+      connectTo('discord.com:443'),
+  );
   await closed;
 
   const refusal = await logLine(lines, 'request refused', t.signal);
@@ -729,13 +733,10 @@ test(
   { timeout: 5000 },
   async (t) => {
     const responses: ServerResponse[] = [];
-    const sockets = new Set<Socket>();
-    await startControlledSite(t, (req, res) => {
-      sockets.add(req.socket);
+    await startControlledSite(t, (_req, res) => {
       responses.push(res);
-      res.on('error', () => {});
     });
-    const { port, lines } = await startProxy(t, { maxConnections: 1 });
+    const { port, lines } = await startProxy(t);
     const tunnel = await openTunnel(port);
     t.after(() => tunnel.destroy());
     tunnel.write('GET /first HTTP/1.1\r\nHost: registry.npmjs.org\r\n\r\n');
@@ -747,10 +748,6 @@ test(
     await closed;
     assert.equal(responses.length, 1);
     await logLine(lines, 'request failed', t.signal);
-    for (const res of responses) res.end();
-    for (const socket of sockets) {
-      if (!socket.closed) await once(socket, 'close', { signal: t.signal });
-    }
   },
 );
 
@@ -777,6 +774,33 @@ test(
     assert.equal(refusal['status'], undefined);
     assert.doesNotMatch(remaining, /HTTP\/1\.1/);
     await logLine(lines, 'request failed', t.signal);
+  },
+);
+
+test(
+  'closes without answering a CONNECT sent during a streaming response',
+  { timeout: 5000 },
+  async (t) => {
+    const { port, lines } = await startProxy(t);
+    const tunnel = await openTunnel(port);
+    t.after(() => tunnel.destroy());
+    tunnel.write('GET /never-finishes HTTP/1.1\r\nHost: registry.npmjs.org\r\n\r\n');
+    assert.match(await readHead(tunnel), /^HTTP\/1\.1 200 /);
+    let remaining = '';
+    tunnel.on('data', (chunk: Buffer) => {
+      remaining += chunk.toString();
+    });
+    const closed = untilClosed(tunnel);
+    tunnel.write(connectTo('discord.com:443'));
+    await closed;
+    const refusal = await logLine(lines, 'request refused', t.signal);
+    assert.equal(refusal['method'], 'CONNECT');
+    assert.equal(refusal['reason'], 'another request is in progress');
+    assert.equal(refusal['status'], undefined);
+    assert.doesNotMatch(remaining, /HTTP\/1\.1/);
+    const ending = await logLine(lines, 'tunnel failed', t.signal);
+    assert.equal(ending['error'], 'another request is in progress');
+    assert.equal(ending['requests'], 2);
   },
 );
 

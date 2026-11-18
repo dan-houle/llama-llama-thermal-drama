@@ -10,7 +10,6 @@ const allowed = {
   hostHeaders: ['registry.npmjs.org'],
   hasUpgradeHeader: false,
   hasBody: false,
-  requestInProgress: false,
 };
 
 // A request whose names all match a tunnel to host.
@@ -23,7 +22,6 @@ function requestTo(host: string, method: string, requestTarget: string) {
     hostHeaders: [host],
     hasUpgradeHeader: false,
     hasBody: false,
-    requestInProgress: false,
   };
 }
 
@@ -206,12 +204,5 @@ test('refuses everything in a tunnel to a host with no rules', () => {
   assert.equal(
     requestRefusalReason(requestTo('discord.com', 'GET', '/')),
     'method or path not allowed',
-  );
-});
-
-test('refuses overlap before checking the request itself', () => {
-  assert.equal(
-    requestRefusalReason({ ...allowed, requestInProgress: true, sni: undefined }),
-    'another request is in progress',
   );
 });

@@ -12,7 +12,6 @@ export function requestRefusalReason({
   hostHeaders,
   hasUpgradeHeader,
   hasBody,
-  requestInProgress,
 }: {
   connectHost: string;
   sni: string | undefined;
@@ -20,13 +19,8 @@ export function requestRefusalReason({
   requestTarget: string;
   hostHeaders: string[];
   hasUpgradeHeader: boolean;
-  requestInProgress: boolean;
   hasBody: boolean; // whether the head says a body follows
 }): string | null {
-  if (requestInProgress) {
-    return 'another request is in progress';
-  }
-
   if (sni !== connectHost) {
     return "SNI doesn't match the tunnel";
   }

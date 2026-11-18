@@ -45,13 +45,11 @@ test('waits for a request head once the handshake has ended, and not before', (t
   assert.deepEqual(timeoutMessages(onTimeout), ['no request head within 0.2 s']);
 });
 
-test('holds while either of two requests is in progress, then waits again', (t) => {
+test('holds while a request is in progress, then waits again', (t) => {
   const { clientWaitTimer, onTimeout } = setUp(t);
   clientWaitTimer.handshakeStarted();
   clientWaitTimer.handshakeEnded();
   clientWaitTimer.requestStarted();
-  clientWaitTimer.requestStarted();
-  clientWaitTimer.requestEnded();
   t.mock.timers.tick(1000);
   assert.deepEqual(timeoutMessages(onTimeout), []);
 
