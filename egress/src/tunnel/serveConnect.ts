@@ -5,8 +5,8 @@ import type { Logger } from 'pino';
 import { logTunnelOutcome } from '../log/logTunnelOutcome.ts';
 import { millisecondsSince } from '../util/millisecondsSince.ts';
 import { checkConnect } from './checkConnect.ts';
-import { runTunnel } from './runTunnel.ts';
 import { sendProxyAnswerOnSocket } from './sendProxyAnswerOnSocket.ts';
+import { Tunnel } from './Tunnel.ts';
 import type { Timeouts } from './types/Timeouts.ts';
 import type { TunnelEnding } from './types/TunnelEnding.ts';
 
@@ -71,7 +71,7 @@ export async function serveConnect({
   } else {
     // No headers or body: the client's TLS handshake follows the empty line.
     clientSocket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
-    ending = await runTunnel({
+    const tunnel = new Tunnel({
       clientSocket,
       head,
       connectHost: checkResult.connectHost,
@@ -80,6 +80,7 @@ export async function serveConnect({
       timeouts,
       logger,
     });
+    ending = await tunnel.run();
   }
 
   logTunnelOutcome(logger, { ...ending, connectTarget, durationMs: millisecondsSince(startedAt) });
