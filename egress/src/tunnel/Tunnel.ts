@@ -64,7 +64,8 @@ export class Tunnel {
 
     // Never listens: parses decrypted bytes from the socket handed to it.
     // A missing Host must still reach the request's refusal and log line.
-    this.tunnelServer = createServer({ requireHostHeader: false });
+    // ClientWaitTimer limits the wait between requests, including partial heads.
+    this.tunnelServer = createServer({ requireHostHeader: false, keepAliveTimeout: 0 });
   }
 
   // Called once by serveConnect, immediately after construction.
