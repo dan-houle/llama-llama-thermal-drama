@@ -40,8 +40,8 @@ export async function sendUpstreamRequest(
   const upstreamFirstByteTime = performance.now() - startedAt;
   const upstreamStatus = upstreamResponse.statusCode ?? 502;
 
-  // llama-server refused the gateway itself, for its key or its Host header, which the client
-  // can't fix. llama-server's log names the reason.
+  // llama-server refused the gateway's key or Host header, which the client can't fix.
+  // llama-server's log names the reason.
   if (upstreamStatus === 401 || upstreamStatus === 403) {
     upstreamResponse.destroy();
     logUpstreamRequestOutcome(reply.log, {

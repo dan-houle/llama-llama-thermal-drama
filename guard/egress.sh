@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
 # Sets the rules for the network namespace the egress proxy shares with this
-# container, then keeps the namespace alive. The proxy reaches port 443 on
-# public IPv4 addresses, and DNS through Docker's resolver, and nothing else:
-# not the Mac, the LAN or other containers. Which hosts it may reach is the
-# allowlist's job, since the rules know addresses, not names.
+# container, then keeps the namespace alive. The proxy may open connections
+# only to port 443 on public IPv4 addresses, and to Docker's DNS.
 set -euo pipefail
 
 refuse_range() {

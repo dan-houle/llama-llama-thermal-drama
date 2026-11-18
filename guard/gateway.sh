@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Sets the rules for the network namespace the gateway shares with this
-# container, then keeps the namespace alive. The gateway reaches llama-server on
-# the Mac and nothing else: not the internet, not the Mac's other ports, and not
-# DNS, which would be a way out too.
+# container, then keeps the namespace alive. The gateway may open connections
+# only to llama-server's port on the Mac. DNS queries would be a way out, so
+# they're refused.
 set -euo pipefail
 
 # From /etc/hosts, which compose.yaml's extra_hosts writes. The entry has an
@@ -17,7 +17,7 @@ llama_server_ip=$(awk 'NR == 1 { print $1 }' <<< "$hosts")
 iptables -P FORWARD DROP
 ip6tables -P FORWARD DROP
 
-# Docker's DNS, which forwards from outside this namespace.
+# Docker's DNS, which forwards queries out of this namespace.
 iptables -A OUTPUT -d 127.0.0.11 -j REJECT --reject-with icmp-admin-prohibited
 iptables -A OUTPUT -o lo -j ACCEPT
 

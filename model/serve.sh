@@ -80,8 +80,8 @@ args=(
   --alias "$model"
 
   # Network: localhost only. Same-origin requests only, so no web page can read
-  # prompts via /slots, and a request must name localhost or a loopback address
-  # as its Host, which stops DNS rebinding. No built-in chat UI.
+  # prompts via /slots. A Host other than localhost or a loopback address is
+  # refused, which stops DNS rebinding. No built-in chat UI.
   --host 127.0.0.1
   --port "$PORT"
   --cors-origins localhost

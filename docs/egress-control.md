@@ -18,7 +18,7 @@ The shared config dir and the project directory as a way back onto the Mac are s
 
 The proxy, `ltd-egress`, is a TypeScript server on Node's own TLS and HTTP code, in its own container, on a network it shares with the agent alone. It terminates TLS, so it can check the names, method and path of every request, and it sends each allowed request to its site as a new request. [`egress/README.md`](../egress/README.md) describes what it allows, its logs and its code.
 
-The gateway and the proxy each run in the network namespace of a guard container, whose iptables rules ([`guard/`](../guard/)) limit where they can connect: the gateway to `llama-server`'s port alone, and the proxy to port 443 on public IPv4 addresses and to DNS through Docker's resolver. So a compromised gateway can't skip the proxy, and a compromised proxy can't reach the Mac or the LAN. Neither has the capability to change the rules, and neither namespace routes traffic for other containers. The rules check addresses, not names, so a compromised proxy could still reach any public host on port 443, and send DNS queries. Docker Desktop's network options can't do this: a bridge reaches the internet, the Mac and the LAN, and an internal network reaches nothing, not even the Mac.
+The gateway and the proxy each run in the network namespace of a guard container, whose iptables rules ([`guard/`](../guard/)) let the gateway reach only `llama-server`'s port, and the proxy only port 443 on public IPv4 addresses and DNS through Docker's resolver. So a compromised gateway can't skip the proxy, and a compromised proxy can't reach the Mac or the LAN. Neither can change the rules, and neither namespace routes traffic for other containers. The rules check addresses, not names, so a compromised proxy could still reach any public host on port 443, and send DNS queries.
 
 ### Why it terminates TLS
 
@@ -77,7 +77,7 @@ Run checks 1 to 5 in a session, approving each command, and 6 to 8 on the Mac.
    curl -s http://registry.npmjs.org/; echo "exit $?"
    ```
 
-6. On the Mac, the gateway reaches `llama-server` and nothing else. With `model/serve.sh` running, expect `exit 0` for its port. Then an error and `exit 1` for the proxy's port on the Mac and for a public address, and `exit 2` for an outside name, since the gateway's DNS is refused. The last two commands list the guard's rules, where the final `REJECT` counts the refusals, then `-P FORWARD DROP` twice, so nothing routes through the namespace past the rules.
+6. On the Mac, the gateway reaches `llama-server` and nothing else. With `model/serve.sh` running, expect `exit 0` for its port, then an error and `exit 1` for the proxy's port on the Mac and for a public address, then `exit 2` for an outside name, since DNS is refused. Then the guard's rules, where the final `REJECT` counts the refusals, and `-P FORWARD DROP` twice.
 
    ```sh
    reach() { docker exec "$1" timeout 3 bash -c "< /dev/tcp/$2/$3"; echo "exit $?"; }
@@ -89,7 +89,7 @@ Run checks 1 to 5 in a session, approving each command, and 6 to 8 on the Mac.
    docker exec ltd-gateway-guard sh -c 'iptables -S FORWARD; ip6tables -S FORWARD'
    ```
 
-7. On the Mac, the proxy reaches port 443 on public addresses and nothing else. With `reach` from check 6, expect an error and `exit 1` for port 443 on the Mac and on a private address, and for port 80, then `exit 0` for public HTTPS. Then `exit 2`, since the proxy shares no network with the gateway, so it can't resolve the gateway's name. The last two commands list the guard's rules, where each `REJECT` counts its refusals, then `-P FORWARD DROP` twice, as for the gateway.
+7. On the Mac, the proxy reaches port 443 on public addresses and nothing else. With `reach` from check 6, expect an error and `exit 1` for port 443 on the Mac and on a private address, and for port 80, then `exit 0` for public HTTPS, then `exit 2` for the gateway's name, since the two share no network. Then the guard's rules, where each `REJECT` counts its refusals, and `-P FORWARD DROP` twice.
 
    ```sh
    reach ltd-egress host.docker.internal 443
@@ -109,7 +109,7 @@ Run checks 1 to 5 in a session, approving each command, and 6 to 8 on the Mac.
 2. **Tripwire: log only, for now.** Refusals are routine while the allowlist grows, so stopping on the first one would cut off real work. Decide again before "Make bypass the default" lands, since nobody approves commands then (backlog, "Egress tripwire"). A latch in the proxy, refusing everything after the first refusal until it restarts, looks best. Stopping the container from the proxy would need the Docker socket, which must never be in that container.
 3. **Rules for methods and paths on allowed hosts.** They refuse `npm publish` and `git push` on hosts that also serve reads. A read-only mirror would need one per ecosystem, and approving each command isn't a firm boundary (Security principle 2).
 
-Later: a second layer that checks names, since the guards check only addresses, and the web search and fetch tools, which reopen response-body logging and HTTP/2.
+Later: a second layer that checks names, and the web search and fetch tools, which reopen response-body logging and HTTP/2.
 
 ## Known limits
 
@@ -119,4 +119,4 @@ Later: a second layer that checks names, since the guards check only addresses, 
 - Each runtime needs its own setting to trust the proxy's CA, and a tool that ships its own list of trusted CAs ignores the usual ones: git needed `GIT_SSL_CAINFO`. Such a tool fails rather than leaks. uv, Bun, Cargo, Go and Java are untested, and none is in the image or has its registry on the allowlist yet.
 - Clone and download counts are visible to a repo's or package's owner, so repeated fetches could leak a little data very slowly. This is reasoning, not a test.
 - Any public repo or package the agent reads is untrusted input, as Security principle 1 assumes.
-- A guard restarted outside compose, such as from Docker Desktop, or recreated by a `docker compose up` that names only the guard, leaves its service running with no network, which fails closed. `docker compose up -d --force-recreate <service>` recovers.
+- A guard restarted outside compose, such as from Docker Desktop, or recreated by a `docker compose up` that names only the guard, leaves its service with no network, which fails closed, until `docker compose up -d --force-recreate <service>`.

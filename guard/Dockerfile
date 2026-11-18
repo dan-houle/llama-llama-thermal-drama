@@ -1,5 +1,4 @@
-# The guards' image: iptables and a script per service, which sets the rules
-# for the network namespace its service joins (compose.yaml).
+# The guards' image: iptables, and a script per service that sets its rules.
 FROM debian:trixie-slim
 
 RUN apt-get update \

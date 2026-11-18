@@ -12,9 +12,7 @@ services:
       - no-new-privileges
     read_only: true
 
-  # What the gateway's and the proxy's guards share. A guard holds its service's
-  # network namespace, sets the rules for it with its script from guard/, then
-  # sleeps to keep the namespace alive.
+  # What the gateway's and the proxy's guards share.
   guard:
     extends:
       service: hardened

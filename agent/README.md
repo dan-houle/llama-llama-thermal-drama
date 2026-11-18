@@ -57,7 +57,7 @@ Project edits don't ask, so nothing shows you writes to files the Mac runs as th
 
 - **Claude Code:** from the repo root, run `pnpm --filter ltd-agent add --save-exact --lockfile-only @anthropic-ai/claude-code@<version>`, review the release notes and lockfile diff, then launch. Its own updater is off.
 - **pnpm:** change the version in the root `mise.toml`, `agent/Dockerfile`, `gateway/Dockerfile` and `egress/Dockerfile` together.
-- **Base image:** each launch checks Docker Hub for a newer `node:24-trixie-slim`, which carries Node 24 and Debian security fixes, and rebuilds if there is one. So launching needs Docker Hub, and anonymous pulls are rate-limited. For a new Node major version, change the `FROM` lines in `agent/Dockerfile`, `gateway/Dockerfile` and `egress/Dockerfile`, and `node` in the root `mise.toml`. `guard/Dockerfile` uses `debian:trixie-slim`, the same Debian release, so a new release changes all four `FROM` lines.
+- **Base image:** each launch checks Docker Hub for a newer `node:24-trixie-slim`, which carries Node 24 and Debian security fixes, and rebuilds if there is one. So launching needs Docker Hub, and anonymous pulls are rate-limited. For a new Node major version, change the `FROM` lines in `agent/Dockerfile`, `gateway/Dockerfile` and `egress/Dockerfile`, and `node` in the root `mise.toml`. For a new Debian release, change those three and `guard/Dockerfile`'s `debian:trixie-slim`.
 
 ## Settings
 
@@ -177,7 +177,7 @@ auth="Authorization: Bearer ltd-sandbox-placeholder"
    docker run --rm --env ANTHROPIC_AUTH_TOKEN=x ltd-agent
    ```
 
-   Then launch `sandbox.sh` with the gateway stopped, and expect it to say it can't reach the gateway, then with the egress proxy stopped, and expect it to say it can't reach the egress proxy. With both back up and `egress/certs/ca.pem` moved aside, expect it to say there's no egress CA certificate; `docker compose restart egress` writes a new one.
+   Then launch `sandbox.sh` with the gateway stopped, then with the egress proxy stopped, and expect it to say it can't reach each. With both back up and `egress/certs/ca.pem` moved aside, expect it to say there's no egress CA certificate; `docker compose restart egress` writes a new one.
 
 9. Bypass stays opt-in. Ask the agent to run `node -e 1`. A plain launch should ask first, and `sandbox.sh --dangerously-skip-permissions` shouldn't. A plain launch with `{"permissions": {"defaultMode": "bypassPermissions"}}` in `~/.claude-sandbox/settings.json` should still ask; remove that setting afterwards. Use a command that runs code, because read-only commands and file commands such as `touch` in the project never ask. Tested headless with 2.1.316 against a stub server.
 

@@ -12,8 +12,8 @@ export function buildUpstreamRequestOptions(
     method,
     path,
     headers: {
-      // llama-server refuses a request that reaches its loopback address under a name other than
-      // localhost or a loopback address, to stop DNS rebinding, and host may be such a name.
+      // llama-server refuses a Host other than localhost or a loopback address, and host may be
+      // another name, such as host.docker.internal.
       host: `localhost:${port}`,
       authorization: `Bearer ${key}`,
       'content-type': 'application/json',
