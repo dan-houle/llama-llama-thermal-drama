@@ -6,6 +6,7 @@ import { finished } from 'node:stream/promises';
 import { TLSSocket } from 'node:tls';
 import type { Logger } from 'pino';
 import { refuseConnectInTunnel } from '../request/refuseConnectInTunnel.ts';
+import { refuseOverlappingRequest } from '../request/refuseOverlappingRequest.ts';
 import { serveRequest } from '../request/serveRequest.ts';
 import { ClientWaitTimer } from './ClientWaitTimer.ts';
 import type { Timeouts } from './types/Timeouts.ts';
@@ -134,28 +135,29 @@ export class Tunnel {
   }
 
   private onRequest(req: IncomingMessage, res: ServerResponse): void {
-    // Destruction stops parsing; ignore any events already dispatched by Node.
+    // Node still emits the requests left in a chunk after the socket is destroyed.
     if (this.tlsSocket.destroyed) {
       return;
     }
 
     this.requestCount += 1;
-    const requestInProgress = this.requestInProgress;
-    if (!requestInProgress) {
-      this.requestInProgress = true;
-      this.clientWaitTimer.requestStarted();
-
-      // Hold admission through both bodies, or release once on either failure.
-      Promise.all([finished(req, { cleanup: true }), finished(res, { cleanup: true })]).then(
-        () => this.onRequestEnded(),
-        () => this.onRequestEnded(),
-      );
+    if (this.requestInProgress) {
+      this.refuseOverlap(req);
+      return;
     }
+
+    this.requestInProgress = true;
+    this.clientWaitTimer.requestStarted();
+
+    // Hold admission through both bodies, or release once on either failure.
+    Promise.all([finished(req, { cleanup: true }), finished(res, { cleanup: true })]).then(
+      () => this.onRequestEnded(),
+      () => this.onRequestEnded(),
+    );
 
     // serveRequest handles request failures; this catches only a bug in it.
     // The line stands in for the request's record.
     serveRequest({
-      requestInProgress,
       req,
       res,
       connectHost: this.connectHost,
@@ -171,10 +173,6 @@ export class Tunnel {
         'request handler failed',
       );
     });
-
-    if (requestInProgress) {
-      this.destroy(new Error('another request is in progress'));
-    }
   }
 
   private onRequestEnded(): void {
@@ -183,11 +181,33 @@ export class Tunnel {
   }
 
   private onConnect(req: IncomingMessage, socket: Duplex): void {
+    // Node still emits a CONNECT left in a chunk after the socket is destroyed.
+    if (this.tlsSocket.destroyed) {
+      return;
+    }
+
     this.requestCount += 1;
+    if (this.requestInProgress) {
+      this.refuseOverlap(req);
+      return;
+    }
+
     this.clientWaitTimer.stop();
     refuseConnectInTunnel({
       req,
       socket,
+      connectHost: this.connectHost,
+      siteIpAddress: this.siteIpAddress,
+      sni: this.sni(),
+      logger: this.logger,
+    });
+  }
+
+  private refuseOverlap(req: IncomingMessage): void {
+    this.clientWaitTimer.stop();
+    refuseOverlappingRequest({
+      req,
+      socket: this.tlsSocket,
       connectHost: this.connectHost,
       siteIpAddress: this.siteIpAddress,
       sni: this.sni(),
