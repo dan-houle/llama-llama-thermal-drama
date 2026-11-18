@@ -29,7 +29,8 @@ export function buildSiteRequestOptions({
 
   if (headers['transfer-encoding'] !== undefined) {
     // Node chunks a body on its own only for some methods, such as POST, and a body without
-    // framing would reach the site as another request.
+    // framing would reach the site as another request. serveRequest has refused any coding but
+    // chunked, so this names the body's framing exactly, in the spelling every parser reads alike.
     siteHeaders['transfer-encoding'] = 'chunked';
   } else if (contentLength !== undefined) {
     // Node accepts a length with leading zeros, such as 010, so it goes out as the number Node

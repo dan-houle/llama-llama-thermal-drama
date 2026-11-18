@@ -48,14 +48,14 @@ test('sends the length as the number Node read, without leading zeros', () => {
   }
 });
 
-test("sends a chunked body chunked, whatever the method and the client's codings", () => {
+test("sends a chunked body chunked in lowercase, whatever the method and the client's spelling", () => {
   for (const method of ['GET', 'DELETE', 'POST']) {
     const options = buildSiteRequestOptions({
       connectHost: 'github.com',
       siteIpAddress: '140.82.112.3',
       method,
       requestTarget: '/',
-      headers: { 'transfer-encoding': 'gzip, chunked' },
+      headers: { 'transfer-encoding': 'CHUNKED' },
     });
     assert.deepEqual(
       options.headers,

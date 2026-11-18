@@ -4,15 +4,18 @@ import { sendProxyAnswer } from '../server/sendProxyAnswer.ts';
 import { errorMessage } from '../util/errorMessage.ts';
 import type { RequestEnding } from './types/RequestEnding.ts';
 
-// Answers 403 with the reason once the request's body has arrived. Resolves with how it ended.
+// Answers with the status and reason once the request's body has arrived. Resolves with how it
+// ended.
 export async function refuseRequest({
   req,
   res,
+  status,
   reason,
   clientLeftSignal,
 }: {
   req: IncomingMessage;
   res: ServerResponse;
+  status: 403 | 501;
   reason: string;
   clientLeftSignal: AbortSignal;
 }): Promise<RequestEnding> {
@@ -22,7 +25,7 @@ export async function refuseRequest({
     req.resume();
     await finished(req);
 
-    sendProxyAnswer(res, 403, reason);
+    sendProxyAnswer(res, status, reason);
     await finished(res);
   } catch (error) {
     return {
@@ -34,5 +37,5 @@ export async function refuseRequest({
     };
   }
 
-  return { result: 'refused', status: 403, reason, error: undefined, responseBytes: 0 };
+  return { result: 'refused', status, reason, error: undefined, responseBytes: 0 };
 }

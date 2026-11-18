@@ -30,7 +30,7 @@ sequenceDiagram
             T->>R: serveRequest: the request,<br/>decrypted and parsed
             R->>P: requestRefusalReason: are its SNI, Host,<br/>method and path allowed?
             alt refused
-                R-->>C: 403 with the reason, then the connection closes
+                R-->>C: 403, or 501 for a transfer coding,<br/>with the reason, then the connection closes
             else allowed
                 R->>X: sendToSite: a new HTTPS request to the address<br/>the tunnel checked, without credential headers
                 X-->>R: response
@@ -56,7 +56,9 @@ Inside a tunnel, a request gets a `403` unless:
 - if it's a GET or HEAD, it has no body, since a site may ignore a GET's framing and read the body as another request. `Content-Length: 0` counts as none.
 - one of the host's rules allows its method and path ("Allowlist").
 
-Before answering, a refusal reads the request's whole body, so the client gets the `403` before the connection closes.
+A request those checks allow still gets a `501` if it has any `Transfer-Encoding` but `chunked`, such as `gzip, chunked`. Node's parser removes only the chunk framing, so the body would still carry the other codings, and the framing the proxy sends wouldn't declare them. `Content-Encoding: gzip` passes through unchanged.
+
+Before answering, a refusal reads the request's whole body, so the client gets the refusal before the connection closes.
 
 Any request outside a tunnel, such as plain HTTP sent to the proxy, gets a `403` saying `only HTTPS is allowed`. The proxy's own answers start with `ltd-egress:` and say why, so a client can tell them from a site's, and the proxy closes the connection after each.
 
@@ -103,14 +105,14 @@ A request in a tunnel gets one line once its response has ended, or once it has 
 
 - `request completed` (info), or `request refused` or `request failed` (warn)
 - `method`; `host`, the CONNECT host; and `path`, the request line's target with its query
-- `status`: the site's; `403` for a refusal; or `502` when the proxy couldn't reach the site or didn't trust its certificate. None if the client left first.
+- `status`: the site's; `403` or `501` for a refusal ("Checks"); or `502` when the proxy couldn't reach the site or didn't trust its certificate. None if the client left first.
 - `reason` for a refusal, and `error` when something failed: `the client left`, `the connection to the site was idle for 120 s` ("Limits"), or the error from the site or the connection to it
 - `durationMs`, and `responseBytes`: the response body, as the site sent it
 - `sni`: the name in the client's TLS handshake, if it sent one, and `address`: the address the tunnel checked, where the request went
 - `headers`: every header the client sent, by lowercase name, each with every value sent. The four credential headers show as `[Redacted]`, but a credential in a path, query or body is logged as sent.
 - `body`: for a request with a body, refused or not, its `size` and `sha256`, and its first 64 KiB as `text` when that's UTF-8 or as `base64` otherwise, with `truncated` saying whether the body was longer
 
-A refusal's `reason` is `SNI doesn't match the tunnel`, `request line must be a plain path`, `needs exactly one Host header`, `Host doesn't match the tunnel`, `upgrades not allowed`, `GET and HEAD can't have a body`, `method or path not allowed` or `CONNECT not allowed in a tunnel`.
+A refusal's `reason` is `SNI doesn't match the tunnel`, `request line must be a plain path`, `needs exactly one Host header`, `Host doesn't match the tunnel`, `upgrades not allowed`, `GET and HEAD can't have a body`, `method or path not allowed`, `unsupported transfer coding` or `CONNECT not allowed in a tunnel`.
 
 A tunnel gets one line once it has closed:
 
@@ -140,8 +142,8 @@ The idle limits count bytes either way, so a download, upload or clone that keep
 ## Failures
 
 - **Bytes Node's HTTP parser rejects** get its `400`, or `431` for headers over 16 KiB, and no request line. In a tunnel, the tunnel's line is `tunnel failed` with the parse error; outside one, nothing is logged. That includes framing two parsers could read differently, such as `Content-Length` with `Transfer-Encoding`, two lengths, or a folded header.
-- **A body Node finds bad partway through,** such as a `Transfer-Encoding` that isn't `chunked` or a broken chunk, gets its `400` once the proxy has the request. The site never gets that request whole. Its line is `request failed` with `the client left`, and the tunnel's line names the parse error.
-- **Framing Node accepts** goes out as framing of its own: chunked, without the client's codings or chunk extensions, or the `Content-Length` Node read, so `010` goes out as `10`.
+- **A body Node finds bad partway through,** such as a broken chunk, gets its `400` once the proxy has the request. The site never gets that request whole. Its line is `request failed` with `the client left`, and the tunnel's line names the parse error. A `Transfer-Encoding` Node can't read, such as `gzip` alone, gets the same `400`, but its line is `request refused` with `unsupported transfer coding`.
+- **Framing Node accepts** goes out as framing of its own: `chunked` in lowercase, without chunk extensions, or the `Content-Length` Node read, so `010` goes out as `10`.
 - **A bug in the proxy's own handling** closes the connection and logs `tunnel handler failed` with the CONNECT target, or `request handler failed` with the request's `method`, `host` and `path`, at error level, in place of the usual line.
 - **A setting that isn't valid** stops the proxy at start, before it opens anything, with a line on stderr that names the variable but not its value, such as `ltd-egress: EGRESS_PORT must be a port from 1 to 65535`.
 - **A log file that can't be opened at start** stops the proxy before it listens, with `ltd-egress: cannot open EGRESS_LOG_FILE:` and the cause on stderr. So do the certificates failing and the port being taken, logged as `cannot make the certificates` and `cannot listen`.
