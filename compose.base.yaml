@@ -1,6 +1,7 @@
-# Hardening every container extends. A service that adds to a list keeps these
-# values; only setting read_only or init itself replaces them.
+# Settings services extend. A service that adds to a list keeps these values;
+# only setting read_only or init itself replaces them.
 services:
+  # Hardening every container extends.
   hardened:
     # Node doesn't act on SIGTERM as PID 1, so without this Ctrl-C would wait
     # out Docker's stop timeout.
@@ -10,3 +11,31 @@ services:
     security_opt:
       - no-new-privileges
     read_only: true
+
+  # What the gateway's and the proxy's guards share.
+  guard:
+    extends:
+      service: hardened
+    # Rebuilt at every start, checking Docker Hub for a newer base image.
+    build:
+      context: guard
+      pull: true
+    pull_policy: build
+    image: ltd-guard
+    # To set the rules. The service keeps no capabilities, so it can't change
+    # them.
+    cap_add:
+      - NET_ADMIN
+    # For the health check's file, since the root filesystem is read-only.
+    tmpfs:
+      - /run
+    # Unmeasured, but it only runs a script, then sleeps.
+    mem_limit: 64m
+    cpus: 0.25
+    pids_limit: 16
+    # Healthy once the script has set the rules.
+    healthcheck:
+      test: ['CMD', 'test', '-e', '/run/guard-ready']
+      start_period: 30s
+      start_interval: 1s
+      interval: 1m

@@ -21,7 +21,7 @@ const { sendUpstreamRequest } = await import('./sendUpstreamRequest.ts');
 
 const options: UpstreamRequestOptions = {
   host: '127.0.0.1',
-  port: 9931,
+  port: 5262,
   method: 'POST',
   path: '/v1/messages',
   headers: { authorization: 'Bearer llama-key', 'content-type': 'application/json' },
@@ -141,7 +141,7 @@ test("passes llama-server's error status and body through, and logs only the sta
   assert.doesNotMatch(JSON.stringify(logLines), /llama failed/);
 });
 
-test("answers 502 when llama-server refuses the gateway's key, without its body", async () => {
+test("answers 502 when llama-server refuses the gateway's request, without its body", async () => {
   for (const status of [401, 403]) {
     logLines.length = 0;
     const upstream = completeUpstreamResponse(
@@ -153,7 +153,7 @@ test("answers 502 when llama-server refuses the gateway's key, without its body"
 
     const response = await app.inject({ method: 'POST', url: '/forward' });
     assert.equal(response.statusCode, 502, String(status));
-    assert.equal(response.json().message, `upstream refused the gateway's key with ${status}`);
+    assert.equal(response.json().message, `upstream refused the gateway's request with ${status}`);
     assert.doesNotMatch(response.body, /Invalid API Key/);
     assert.equal(upstream.destroyed, true);
     const completed = loggedWith('upstream request completed');
@@ -164,12 +164,12 @@ test("answers 502 when llama-server refuses the gateway's key, without its body"
 
 test('answers 502 when the request fails, and logs it as errored', async () => {
   requestUpstream.mock.mockImplementation(async () => {
-    throw new Error('connect ECONNREFUSED 127.0.0.1:9931');
+    throw new Error('connect ECONNREFUSED 127.0.0.1:5262');
   });
 
   const response = await app.inject({ method: 'POST', url: '/forward' });
   assert.equal(response.statusCode, 502);
-  assert.equal(response.json().message, 'connect ECONNREFUSED 127.0.0.1:9931');
+  assert.equal(response.json().message, 'connect ECONNREFUSED 127.0.0.1:5262');
   const errored = loggedWith('upstream request errored');
   assert.equal(typeof errored?.['upstreamResponseTime'], 'number');
   assert.equal(errored?.['upstreamStatus'], undefined);

@@ -1,6 +1,6 @@
 # model
 
-Starts `llama-server` natively on the Mac (containers on macOS can't use the Metal GPU), on `127.0.0.1:9931`. The gateway forwards to it.
+Starts `llama-server` natively on the Mac (containers on macOS can't use the Metal GPU), on `127.0.0.1:5262`. The gateway forwards to it.
 
 | Name                | Hugging Face file                         | Download | In memory | Use                                                                        |
 | ------------------- | ----------------------------------------- | -------- | --------- | -------------------------------------------------------------------------- |
@@ -32,7 +32,7 @@ model/serve.sh            # qwen3.6
 model/serve.sh qwen3.8
 ```
 
-Extra arguments go to `llama-server`, e.g. `model/serve.sh qwen3.8 --verbose`. `PORT` changes the port from 9931; set the gateway's `UPSTREAM_PORT` to match. Each run logs to `logs/llama-server/<timestamp>-<model>/`: `version.txt`, `server.log`, and `prompts/` with each request's fully rendered prompt.
+Extra arguments go to `llama-server`, e.g. `model/serve.sh qwen3.8 --verbose`. `PORT` changes the port from 5262; set the gateway's `UPSTREAM_PORT` and its guard's `LLAMA_SERVER_PORT` in `compose.yaml` to match. Each run logs to `logs/llama-server/<timestamp>-<model>/`: `version.txt`, `server.log`, and `prompts/` with each request's fully rendered prompt.
 
 ## Memory
 
@@ -170,16 +170,16 @@ auth="Authorization: Bearer $(cat ~/.config/ltd/llama-api-key)"
 2. Health and the key. Expect `ok`, `401` without the key, `200` with it, then the model name. A `401` with the key usually means `auth` isn't set in this shell.
 
    ```sh
-   curl -s localhost:9931/health; echo
-   curl -s -o /dev/null -w '%{http_code}\n' localhost:9931/v1/models
-   curl -s -o /dev/null -w '%{http_code}\n' localhost:9931/v1/models -H "$auth"
-   curl -s localhost:9931/v1/models -H "$auth" | jq '.data[].id'
+   curl -s localhost:5262/health; echo
+   curl -s -o /dev/null -w '%{http_code}\n' localhost:5262/v1/models
+   curl -s -o /dev/null -w '%{http_code}\n' localhost:5262/v1/models -H "$auth"
+   curl -s localhost:5262/v1/models -H "$auth" | jq '.data[].id'
    ```
 
 3. The Messages API, which Claude Code uses. Expect a `text` block, possibly after a `thinking` block.
 
    ```sh
-   curl -s localhost:9931/v1/messages -H 'content-type: application/json' -H "$auth" -d '{
+   curl -s localhost:5262/v1/messages -H 'content-type: application/json' -H "$auth" -d '{
      "model": "local", "max_tokens": 1024,
      "messages": [{"role": "user", "content": "Reply with exactly: hello"}]
    }' | jq '.content'
@@ -188,7 +188,7 @@ auth="Authorization: Bearer $(cat ~/.config/ltd/llama-api-key)"
 4. A tool call. Expect `"stop_reason": "tool_use"` and a `tool_use` block with `{"path": "README.md"}`.
 
    ```sh
-   curl -s localhost:9931/v1/messages -H 'content-type: application/json' -H "$auth" -d '{
+   curl -s localhost:5262/v1/messages -H 'content-type: application/json' -H "$auth" -d '{
      "model": "local", "max_tokens": 2048,
      "tools": [{"name": "read_file", "description": "Read a file from the repo",
        "input_schema": {"type": "object",
@@ -203,7 +203,7 @@ auth="Authorization: Bearer $(cat ~/.config/ltd/llama-api-key)"
    body=$(jq -n --arg nums "$(seq 1 3000)" '{model: "local", max_tokens: 16,
      messages: [{role: "user", content: ("Numbers:\n" + $nums + "\nWhat is the last one?")}]}')
    for i in 1 2; do
-     curl -s localhost:9931/v1/chat/completions -H 'content-type: application/json' -H "$auth" \
+     curl -s localhost:5262/v1/chat/completions -H 'content-type: application/json' -H "$auth" \
        -d "$body" | jq -c '.timings | {cache_n, prompt_n, prompt_ms}'
    done
    ```
@@ -211,7 +211,7 @@ auth="Authorization: Bearer $(cat ~/.config/ltd/llama-api-key)"
 6. Earlier reasoning stays in the history. This renders a conversation through the chat template without running the model. Expect `1`; `0` means reasoning is dropped, which rewrites history and defeats the cache.
 
    ```sh
-   curl -s localhost:9931/apply-template -H 'content-type: application/json' -H "$auth" -d '{"messages": [
+   curl -s localhost:5262/apply-template -H 'content-type: application/json' -H "$auth" -d '{"messages": [
      {"role": "user", "content": "hi"},
      {"role": "assistant", "content": "hello", "reasoning_content": "EARLIER-REASONING"},
      {"role": "user", "content": "again"}
@@ -225,13 +225,14 @@ auth="Authorization: Bearer $(cat ~/.config/ltd/llama-api-key)"
    head -c 800 "$run/prompts/$(ls "$run/prompts" | head -1)"
    ```
 
-8. CORS is restricted. Expect `200 OK` for both, but `Access-Control-Allow-Origin` only for localhost. Without that header, a browser won't let other sites' pages read the response.
+8. Only same-origin requests and loopback names pass. Expect `200 OK` for the server's own origin, `403 Forbidden` for another site and for a localhost page on another port, and no `Access-Control-Allow-Origin` header for any, so no other page can read a response. Then `403` for another `Host`, as a DNS rebinding page would send, even on `/health`.
 
    ```sh
-   for origin in https://example.com http://localhost:3000
+   for origin in http://localhost:5262 https://example.com http://localhost:3000
    do
      printf '%-24s -> ' "$origin"
-     curl -s -D - -o /dev/null -H "$auth" -H "Origin: $origin" localhost:9931/slots | tr -d '\r' \
+     curl -s -D - -o /dev/null -H "$auth" -H "Origin: $origin" localhost:5262/slots | tr -d '\r' \
        | grep -i -E '^(HTTP/|access-control-allow-origin)' | tr '\n' ' '; echo
    done
+   curl -s -o /dev/null -w '%{http_code}\n' -H 'Host: evil.example' localhost:5262/health
    ```

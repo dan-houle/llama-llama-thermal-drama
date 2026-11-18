@@ -2,8 +2,9 @@
 # Start llama-server on localhost for local coding agents.
 # Usage: model/serve.sh [qwen3.6|qwen3.8|qwen3.8-flash]
 #          [extra llama-server flags]
-#   PORT                port to listen on (default 9931); set the gateway's
-#                       UPSTREAM_PORT to match
+#   PORT                port to listen on (default 5262); set the gateway's
+#                       UPSTREAM_PORT and its guard's LLAMA_SERVER_PORT in
+#                       compose.yaml to match
 #   CACHE_DEBUG=1       log the tokens around the point where each request
 #                       stops matching its slot's cache (see model/README.md)
 #   CACHE_DEBUG_TOKENS  tokens shown per side (default 40)
@@ -19,7 +20,7 @@ if [[ $# -gt 0 && "$1" != -* ]]; then
   model="$1"
   shift
 fi
-PORT="${PORT:-9931}"
+PORT="${PORT:-5262}"
 
 # llama-server's own prompt-cache debugging (see the header). It writes
 # snippets of conversation text to server.log.
@@ -78,8 +79,9 @@ args=(
   --no-mmproj
   --alias "$model"
 
-  # Network: localhost only. Allow browser CORS only from localhost pages, so
-  # websites you visit can't read prompts via /slots. No built-in chat UI.
+  # Network: localhost only. Same-origin requests only, so no web page can read
+  # prompts via /slots. A Host other than localhost or a loopback address is
+  # refused, which stops DNS rebinding. No built-in chat UI.
   --host 127.0.0.1
   --port "$PORT"
   --cors-origins localhost

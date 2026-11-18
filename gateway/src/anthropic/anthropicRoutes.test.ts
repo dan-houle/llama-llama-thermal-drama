@@ -41,7 +41,7 @@ function buildRoutesApp(rewriteSystemMessages: boolean): FastifyInstance {
     ...defaults,
     GATEWAY_CLIENT_TOKEN: 'client-token',
     UPSTREAM_HOST: 'llama.internal',
-    UPSTREAM_PORT: 9931,
+    UPSTREAM_PORT: 5262,
     UPSTREAM_API_KEY: 'llama-key',
     GATEWAY_REWRITE_SYSTEM_MESSAGES: rewriteSystemMessages,
   });
@@ -103,8 +103,8 @@ test("forwards each route to llama-server's path, without the query, with llama-
       headers['authorization'],
     ]),
     [
-      ['llama.internal', 9931, 'POST', '/v1/messages', 'Bearer llama-key'],
-      ['llama.internal', 9931, 'POST', '/v1/messages/count_tokens', 'Bearer llama-key'],
+      ['llama.internal', 5262, 'POST', '/v1/messages', 'Bearer llama-key'],
+      ['llama.internal', 5262, 'POST', '/v1/messages/count_tokens', 'Bearer llama-key'],
     ],
   );
 });

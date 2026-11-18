@@ -46,7 +46,7 @@ sequenceDiagram
 
 ## Checks
 
-A CONNECT opens a tunnel only to a host on the allowlist, matched exactly, on port 443. That check comes first, so a refused name never reaches a DNS resolver. The proxy then looks up the host's IPv4 addresses, once per tunnel, and refuses the tunnel if any of them is private, loopback, link-local or otherwise not public, since the proxy's network reaches the Mac. Every request in the tunnel goes to the first address.
+A CONNECT opens a tunnel only to a host on the allowlist, matched exactly, on port 443. That check comes first, so a refused name never reaches a DNS resolver. The proxy then looks up the host's IPv4 addresses, once per tunnel, and refuses the tunnel if any of them is private, loopback, link-local or otherwise not public, since the proxy's network reaches the Mac. Under compose, its guard refuses the same ranges too (Run); `pnpm start` has no guard. Every request in the tunnel goes to the first address.
 
 Inside a tunnel, a request gets a `403` unless:
 
@@ -89,7 +89,9 @@ At each start the proxy makes a new CA with `openssl`, and one certificate that 
 curl --cacert egress/certs/ca.pem -x http://127.0.0.1:3948 https://registry.npmjs.org/lodash
 ```
 
-`docker compose up`, from the repo root, runs it beside the gateway, also on `127.0.0.1:3948`. Its two networks are its own: `ltd-agent-egress`, shared with the agent alone, and `ltd-egress-bridge`, for its way out and its published port. It reads `egress/.env` too, but `compose.yaml` sets the host, port, log file and CA certificate, which win over the file, and the shell doesn't count. A mount puts the CA certificate in `egress/certs/`, so the command above works against the container too, and the agent mounts that folder read-only ([`agent/README.md`](../agent/README.md), "The container").
+`docker compose up`, from the repo root, runs it beside the gateway, also on `127.0.0.1:3948`. It reads `egress/.env` too, but `compose.yaml` sets the host, port, log file and CA certificate, which win over the file, and the shell doesn't count. A mount puts the CA certificate in `egress/certs/`, so the command above works against the container too, and the agent mounts that folder read-only ([`agent/README.md`](../agent/README.md), "The container").
+
+The container runs in the network namespace of its guard, `ltd-egress-guard`, which holds its published port, the name `ltd-egress` and its two networks: `ltd-egress-internet`, its way out, and `ltd-agent-egress`, shared with the agent alone. The guard's rules, in [`guard/egress.sh`](../guard/egress.sh), let the proxy open connections only to port 443 on public IPv4 addresses, and to Docker's DNS, so they hold even if the proxy's own checks fail. They check addresses, not names, so the allowlist stays in the proxy. The proxy has no capabilities, so it can't change the rules. `docker compose restart egress-guard` restarts the proxy too. A guard restarted or recreated any other way leaves the proxy with no network until `docker compose up -d --force-recreate egress`.
 
 To run `pnpm start` alongside the container, give it a port and a log file of its own: `EGRESS_PORT=3947 EGRESS_LOG_FILE=../logs/egress/egress-dev.jsonl pnpm --filter ltd-egress start`. Otherwise both append to `logs/egress/egress.jsonl`, and writes from both sides of Docker Desktop's file sharing can cut each other's lines. Both also write `egress/certs/ca.pem`, and clients trust whichever started last; `docker compose restart egress` makes it the container's again.
 

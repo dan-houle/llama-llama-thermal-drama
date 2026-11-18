@@ -27,8 +27,14 @@ flowchart LR
             subgraph sandbox["Sandbox: no route out"]
                 agent["Claude Code"]
             end
-            gateway["Gateway"]
-            egress["Egress proxy"]
+            subgraph gatewayNamespace["Shared network namespace: llama-server's port only"]
+                gatewayGuard["Gateway guard"]
+                gateway["Gateway"]
+            end
+            subgraph egressNamespace["Shared network namespace: port 443 on public addresses"]
+                egressGuard["Egress guard"]
+                egress["Egress proxy"]
+            end
         end
         model["llama-server"]
     end
@@ -36,8 +42,8 @@ flowchart LR
 
     agent -->|model requests, via ltd-agent-gateway| gateway
     agent -->|web requests, via ltd-agent-egress| egress
-    gateway -->|via ltd-gateway-bridge| model
-    egress -->|via ltd-egress-bridge, allowlisted hosts only| internet
+    gateway -->|via ltd-gateway-llama| model
+    egress -->|via ltd-egress-internet, allowlisted hosts only| internet
 ```
 
 ## Repository Layout
@@ -48,6 +54,7 @@ flowchart LR
 | [`gateway/`](gateway/README.md) | Reverse proxy gateway described in (2) above.                                                             |
 | [`agent/`](agent/README.md)     | Coding agent described in (3) above.                                                                      |
 | [`egress/`](egress/README.md)   | Egress proxy described in (4) above.                                                                      |
+| [`guard/`](guard/)              | Firewall rules for the gateway's and the egress proxy's ways out.                                         |
 | [`docs/`](docs/)                | Docs, open issues, backlog.                                                                               |
 | `logs/`                         | `.gitignore`-d log output. These logs will contain your prompts, code, and anything else the agent reads. |
 
@@ -108,7 +115,7 @@ I (Dan) will also do my best to write docs and comments mostly by hand so you do
 
 ### Run
 
-1. From the repo root, start the model and wait for a `listening on http://127.0.0.1:9931` log message:
+1. From the repo root, start the model and wait for a `listening on http://127.0.0.1:5262` log message:
 
    ```sh
    model/serve.sh

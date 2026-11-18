@@ -5,6 +5,33 @@
 name: ltd
 
 services:
+  # Holds the gateway's network namespace, whose rules allow only llama-server's
+  # port on the Mac. The gateway joins it, so its networks, published port and
+  # name are here.
+  gateway-guard:
+    container_name: ltd-gateway-guard
+    extends:
+      file: compose.base.yaml
+      service: guard
+    command: ['/guard/gateway.sh']
+    environment:
+      # Must match the gateway's UPSTREAM_PORT, or every request gets 502.
+      - LLAMA_SERVER_PORT=5262
+    # Puts the name in /etc/hosts, which the gateway shares, since the rules
+    # refuse DNS.
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    # The address must be explicit: Docker Desktop otherwise publishes on every
+    # interface, and it ignores "ip" in daemon.json.
+    ports:
+      - '127.0.0.1:4283:4283'
+    networks:
+      ltd-gateway-llama: {}
+      ltd-agent-gateway:
+        # The agent's name for the gateway.
+        aliases:
+          - ltd-gateway
+
   gateway:
     # Rebuilt at every start, checking Docker Hub for a newer base image.
     build:
@@ -22,10 +49,12 @@ services:
     mem_limit: 1g
     cpus: 1
     pids_limit: 256
-    # The address must be explicit: Docker Desktop otherwise publishes on every
-    # interface, and it ignores "ip" in daemon.json.
-    ports:
-      - '127.0.0.1:9930:9930'
+    network_mode: service:gateway-guard
+    depends_on:
+      gateway-guard:
+        condition: service_healthy
+        # Joins the guard's new namespace when compose restarts the guard.
+        restart: true
     # The same file `pnpm start` reads, with UPSTREAM_API_KEY. A variable
     # listed in environment, below, wins over it, and listing one without a
     # value would unset it, so the shell can't override the file.
@@ -35,7 +64,7 @@ services:
     environment:
       - GATEWAY_HOST=0.0.0.0
       # Where the agent reaches it.
-      - GATEWAY_PORT=9930
+      - GATEWAY_PORT=4283
       # llama-server stays on the Mac's loopback, which Docker Desktop exposes
       # under this name.
       - UPSTREAM_HOST=host.docker.internal
@@ -46,9 +75,25 @@ services:
       - GATEWAY_LOG_FILE=/app/logs/gateway/gateway.jsonl
     volumes:
       - ./logs/gateway:/app/logs/gateway
+
+  # Holds the egress proxy's network namespace, whose rules allow only port 443
+  # on public IPv4 addresses, and DNS. The proxy joins it, so its networks,
+  # published port and name are here.
+  egress-guard:
+    container_name: ltd-egress-guard
+    extends:
+      file: compose.base.yaml
+      service: guard
+    command: ['/guard/egress.sh']
+    # Loopback only, as for the gateway.
+    ports:
+      - '127.0.0.1:3948:3948'
     networks:
-      - ltd-gateway-bridge
-      - ltd-agent-gateway
+      ltd-egress-internet: {}
+      ltd-agent-egress:
+        # The agent's name for the proxy.
+        aliases:
+          - ltd-egress
 
   egress:
     # Rebuilt at every start, checking Docker Hub for a newer base image.
@@ -66,9 +111,12 @@ services:
     mem_limit: 1g
     cpus: 1
     pids_limit: 256
-    # Loopback only, as for the gateway.
-    ports:
-      - '127.0.0.1:3948:3948'
+    network_mode: service:egress-guard
+    depends_on:
+      egress-guard:
+        condition: service_healthy
+        # Joins the guard's new namespace when compose restarts the guard.
+        restart: true
     # The same file `pnpm start` reads. Variables in environment, below, win.
     env_file:
       - path: egress/.env
@@ -88,9 +136,6 @@ services:
     # other place to write them. The CA's key is deleted right after.
     tmpfs:
       - /tmp
-    networks:
-      - ltd-egress-bridge
-      - ltd-agent-egress
 
   agent:
     # On demand only: plain `docker compose up` leaves it out. agent/sandbox.sh
@@ -143,13 +188,12 @@ services:
 networks:
   # The gateway and the egress proxy each get a bridge, for their published port
   # and their way out, and an internal network shared with the agent alone, so
-  # the two share no network. Until each gets its guard, a bridge still reaches
-  # the Mac, the other's published port included (docs/backlog.md, "Guard the
-  # gateway's and the proxy's ways out").
-  ltd-gateway-bridge:
-    name: ltd-gateway-bridge
-  ltd-egress-bridge:
-    name: ltd-egress-bridge
+  # the two share no network. Each bridge reaches the internet, the Mac and the
+  # LAN, and is named for what its guard's rules allow.
+  ltd-gateway-llama:
+    name: ltd-gateway-llama
+  ltd-egress-internet:
+    name: ltd-egress-internet
   # No route out: containers on them reach each other and nothing else, neither
   # the Mac nor the internet.
   ltd-agent-gateway:

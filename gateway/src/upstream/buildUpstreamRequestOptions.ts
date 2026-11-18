@@ -12,6 +12,9 @@ export function buildUpstreamRequestOptions(
     method,
     path,
     headers: {
+      // llama-server refuses a Host other than localhost or a loopback address, and host may be
+      // another name, such as host.docker.internal.
+      host: `localhost:${port}`,
       authorization: `Bearer ${key}`,
       'content-type': 'application/json',
       'content-length': String(Buffer.byteLength(json)),
