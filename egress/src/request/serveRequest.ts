@@ -21,6 +21,7 @@ export async function serveRequest({
   siteAgent,
   siteIdleTimeoutMs,
   logger,
+  requestInProgress,
 }: {
   req: IncomingMessage;
   res: ServerResponse;
@@ -30,15 +31,14 @@ export async function serveRequest({
   siteAgent: Agent;
   siteIdleTimeoutMs: number;
   logger: Logger;
+  requestInProgress: boolean;
 }): Promise<void> {
   const startedAt = performance.now();
   const method = req.method ?? '';
   const requestTarget = req.url ?? '';
-  const clientLeftSignal = abortWhenClientLeaves(res);
-  const bodySampler = new BodySampler(req);
-
   const refusalReason = requestRefusalReason({
     connectHost,
+    requestInProgress,
     sni,
     method,
     requestTarget,
@@ -48,6 +48,29 @@ export async function serveRequest({
     hasUpgradeHeader: req.headers.upgrade !== undefined,
     hasBody: requestHasBody(req.headers),
   });
+
+  // An overlap closes the tunnel immediately; never drain or queue its body.
+  if (requestInProgress) {
+    logRequestOutcome(logger, {
+      result: 'refused',
+      status: undefined,
+      reason: refusalReason ?? undefined,
+      error: undefined,
+      responseBytes: 0,
+      method,
+      connectHost,
+      requestTarget,
+      durationMs: millisecondsSince(startedAt),
+      sni,
+      siteIpAddress,
+      headers: req.headersDistinct,
+      body: undefined,
+    });
+    return;
+  }
+
+  const clientLeftSignal = abortWhenClientLeaves(res);
+  const bodySampler = new BodySampler(req);
 
   const ending =
     refusalReason === null

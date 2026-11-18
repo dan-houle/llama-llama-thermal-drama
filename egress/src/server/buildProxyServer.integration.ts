@@ -6,7 +6,7 @@ import { once } from 'node:events';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import * as https from 'node:https';
 import { connect, createServer, type AddressInfo, type Socket } from 'node:net';
-import { duplexPair } from 'node:stream';
+import { duplexPair, type Duplex } from 'node:stream';
 import { connect as connectTls, type TLSSocket } from 'node:tls';
 import { setImmediate, setTimeout as delay } from 'node:timers/promises';
 import { pino } from 'pino';
@@ -700,27 +700,178 @@ test(
   },
 );
 
+test('closes on a same-chunk pipeline without queuing refusals', { timeout: 5000 }, async (t) => {
+  const { port, lines, proxy } = await startProxy(t, { maxConnections: 1 });
+  const before = siteRequests.length;
+  const tunnel = await openTunnel(port);
+  t.after(() => tunnel.destroy());
+  const closed = untilClosed(tunnel);
+  tunnel.write('GET /never-answers HTTP/1.1\r\nHost: registry.npmjs.org\r\n\r\n'.repeat(50));
+  await closed;
+
+  const refusal = await logLine(lines, 'request refused', t.signal);
+  assert.equal(refusal['reason'], 'another request is in progress');
+  assert.equal(refusal['status'], undefined);
+  assert.equal(refusal['body'], undefined);
+  const ending = await logLine(lines, 'tunnel failed', t.signal);
+  assert.equal(ending['error'], 'another request is in progress');
+  assert.equal(ending['requests'], 2);
+  await logLine(lines, 'request failed', t.signal);
+  assert.equal(lines.filter((line) => line['msg'] === 'request refused').length, 1);
+  assert.equal(siteRequests.length - before, 1);
+  assert.equal(await openConnections(proxy), 0);
+  await assertStillServing(port);
+});
+
 test(
-  'holds the request head limit while either of two requests sent back to back is in progress',
+  'forwards only the first of 50 requests while the site holds its response',
   { timeout: 5000 },
   async (t) => {
-    const { port, lines } = await startProxy(t, { timeouts: { requestHeadTimeoutMs: 200 } });
+    const responses: ServerResponse[] = [];
+    const sockets = new Set<Socket>();
+    await startControlledSite(t, (req, res) => {
+      sockets.add(req.socket);
+      responses.push(res);
+      res.on('error', () => {});
+    });
+    const { port, lines } = await startProxy(t, { maxConnections: 1 });
     const tunnel = await openTunnel(port);
+    t.after(() => tunnel.destroy());
+    tunnel.write('GET /first HTTP/1.1\r\nHost: registry.npmjs.org\r\n\r\n');
+    while (responses.length === 0) {
+      await setImmediate(undefined, { signal: t.signal });
+    }
+    const closed = untilClosed(tunnel);
+    tunnel.write('GET /overlap HTTP/1.1\r\nHost: registry.npmjs.org\r\n\r\n'.repeat(49));
+    await closed;
+    assert.equal(responses.length, 1);
+    await logLine(lines, 'request failed', t.signal);
+    for (const res of responses) res.end();
+    for (const socket of sockets) {
+      if (!socket.closed) await once(socket, 'close', { signal: t.signal });
+    }
+  },
+);
 
-    // The first is answered at once. The second is answered after the limit, and still completes.
+test(
+  'closes immediately on a stalled overlapping upload during a streaming response',
+  { timeout: 5000 },
+  async (t) => {
+    const { port, lines } = await startProxy(t);
+    const tunnel = await openTunnel(port);
+    t.after(() => tunnel.destroy());
+    tunnel.write('GET /never-finishes HTTP/1.1\r\nHost: registry.npmjs.org\r\n\r\n');
+    assert.match(await readHead(tunnel), /^HTTP\/1\.1 200 /);
+    let remaining = '';
+    tunnel.on('data', (chunk: Buffer) => {
+      remaining += chunk.toString();
+    });
+    const closed = untilClosed(tunnel);
     tunnel.write(
-      'GET /first HTTP/1.1\r\nHost: registry.npmjs.org\r\n\r\n' +
-        'GET /answers-late HTTP/1.1\r\nHost: registry.npmjs.org\r\nConnection: close\r\n\r\n',
+      'POST /upload HTTP/1.1\r\nHost: registry.npmjs.org\r\nContent-Length: 1000000\r\n\r\nx',
     );
-    await untilClosed(tunnel);
+    await closed;
+    const refusal = await logLine(lines, 'request refused', t.signal);
+    assert.equal(refusal['reason'], 'another request is in progress');
+    assert.equal(refusal['status'], undefined);
+    assert.doesNotMatch(remaining, /HTTP\/1\.1/);
+    await logLine(lines, 'request failed', t.signal);
+  },
+);
 
-    const tunnelLine = await logLine(lines, 'tunnel closed', t.signal);
-    assert.equal(tunnelLine['error'], undefined);
-    assert.equal(tunnelLine['requests'], 2);
-    assert.deepEqual(
-      lines.filter((line) => line['msg'] === 'request completed').map((line) => line['path']),
-      ['/first', '/answers-late'],
-    );
+test(
+  'holds admission after an early response until the upload arrives, then permits reuse',
+  { timeout: 5000 },
+  async (t) => {
+    await startControlledSite(t, (req, res) => {
+      req.resume();
+      res.writeHead(200, { 'Content-Length': 0 });
+      res.end();
+    });
+    const { port, lines } = await startProxy(t, { timeouts: { requestHeadTimeoutMs: 100 } });
+    const tunnel = await openTunnel(port, 'github.com');
+    t.after(() => tunnel.destroy());
+    tunnel.write(`${gitPost} HTTP/1.1\r\nHost: github.com\r\nContent-Length: 2\r\n\r\nx`);
+    assert.match(await readHead(tunnel), /^HTTP\/1\.1 200 /);
+    await delay(200, undefined, { signal: t.signal });
+    assert.equal(tunnel.destroyed, false);
+    tunnel.write('y');
+    await delay(20, undefined, { signal: t.signal });
+    const nextHead = readHead(tunnel);
+    tunnel.write(`${gitPost} HTTP/1.1\r\nHost: github.com\r\nContent-Length: 0\r\n\r\n`);
+    assert.match(await nextHead, /^HTTP\/1\.1 200 /);
+    tunnel.end();
+    await logLine(lines, 'tunnel closed', t.signal);
+    assert.equal(lines.filter((line) => line['msg'] === 'request completed').length, 2);
+  },
+);
+
+test(
+  'refuses a next request sent with the last upload bytes after an early response',
+  { timeout: 5000 },
+  async (t) => {
+    await startControlledSite(t, (req, res) => {
+      req.resume();
+      res.writeHead(200, { 'Content-Length': 0 });
+      res.end();
+    });
+    const { port, lines } = await startProxy(t);
+    const tunnel = await openTunnel(port, 'github.com');
+    t.after(() => tunnel.destroy());
+    tunnel.write(`${gitPost} HTTP/1.1\r\nHost: github.com\r\nContent-Length: 2\r\n\r\nx`);
+    await readHead(tunnel);
+    const closed = untilClosed(tunnel);
+    tunnel.write(`y${gitPost} HTTP/1.1\r\nHost: github.com\r\nContent-Length: 0\r\n\r\n`);
+    await closed;
+    const refusal = await logLine(lines, 'request refused', t.signal);
+    assert.equal(refusal['reason'], 'another request is in progress');
+  },
+);
+
+test('releases a failed tunnel and its connection slot', { timeout: 5000 }, async (t) => {
+  const { port, lines, proxy } = await startProxy(t, {
+    maxConnections: 1,
+    timeouts: { siteIdleTimeoutMs: 100, requestHeadTimeoutMs: 200 },
+  });
+  const tunnel = await openTunnel(port);
+  t.after(() => tunnel.destroy());
+  const closed = untilClosed(tunnel);
+  tunnel.write('GET /never-answers HTTP/1.1\r\nHost: registry.npmjs.org\r\n\r\n');
+  await closed;
+  const failure = await logLine(lines, 'request failed', t.signal);
+  assert.equal(failure['status'], 502);
+  const ending = await logLine(lines, 'tunnel closed', t.signal);
+  assert.equal(ending['requests'], 1);
+  assert.equal(await openConnections(proxy), 0);
+  await assertStillServing(port);
+});
+
+test(
+  'allows concurrent requests to the same domain in separate tunnels',
+  { timeout: 5000 },
+  async (t) => {
+    const responses: ServerResponse[] = [];
+    await startControlledSite(t, (_req, res) => {
+      responses.push(res);
+    });
+    const { port, lines } = await startProxy(t, { maxConnections: 2 });
+    const first = await openTunnel(port);
+    const second = await openTunnel(port);
+    t.after(() => {
+      first.destroy();
+      second.destroy();
+    });
+    const closed = Promise.all([untilClosed(first), untilClosed(second)]);
+    for (const tunnel of [first, second]) {
+      tunnel.write('GET /docs HTTP/1.1\r\nHost: registry.npmjs.org\r\nConnection: close\r\n\r\n');
+    }
+    while (responses.length < 2) {
+      await setImmediate(undefined, { signal: t.signal });
+    }
+    for (const res of responses) res.end('docs');
+    await closed;
+    await logLine(lines, 'request completed', t.signal);
+    assert.equal(lines.filter((line) => line['msg'] === 'request refused').length, 0);
   },
 );
 
@@ -1166,6 +1317,29 @@ test(
     assert.equal(echo['bodyBytes'], 10);
   },
 );
+
+// A site whose responses the test controls, with all sockets closed on cleanup.
+async function startControlledSite(
+  t: TestContext,
+  handler: (req: IncomingMessage, res: ServerResponse) => void,
+): Promise<void> {
+  const controlled = https.createServer(
+    { cert: siteCertificates.leafCert, key: siteCertificates.leafKey },
+    handler,
+  );
+  const sockets = new Set<Duplex>();
+  controlled.on('connection', (socket) => {
+    sockets.add(socket);
+    socket.on('close', () => sockets.delete(socket));
+  });
+  t.after(() => {
+    for (const socket of sockets) socket.destroy();
+    controlled.close();
+  });
+  controlled.listen(0, '127.0.0.1');
+  await once(controlled, 'listening');
+  redirectPort = (controlled.address() as AddressInfo).port;
+}
 
 // A proxy with its own log, so each test sees only its own lines. Its limits are the defaults
 // unless a test sets its own.

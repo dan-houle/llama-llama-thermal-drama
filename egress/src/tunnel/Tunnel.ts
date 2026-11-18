@@ -25,6 +25,7 @@ export class Tunnel {
   private readonly tunnelServer: Server;
   private tunnelError: Error | undefined;
   private requestCount = 0;
+  private requestInProgress = false;
 
   constructor({
     clientSocket,
@@ -56,7 +57,7 @@ export class Tunnel {
     this.clientWaitTimer = new ClientWaitTimer({
       handshakeTimeoutMs: timeouts.handshakeTimeoutMs,
       requestHeadTimeoutMs: timeouts.requestHeadTimeoutMs,
-      onTimeout: this.destroy,
+      onTimeout: (error) => this.destroy(error),
     });
 
     // A site that reads one request as two can affect only this tunnel.
@@ -120,9 +121,10 @@ export class Tunnel {
     });
   }
 
-  private destroy = (error: Error): void => {
+  private destroy(error: Error): void {
+    this.clientWaitTimer.stop();
     this.tlsSocket.destroy(error);
-  };
+  }
 
   private recordError(error: Error): void {
     // The first error is the cause; any later one is fallout from it.
@@ -132,17 +134,28 @@ export class Tunnel {
   }
 
   private onRequest(req: IncomingMessage, res: ServerResponse): void {
-    this.requestCount += 1;
-    this.clientWaitTimer.requestStarted();
+    // Destruction stops parsing; ignore any events already dispatched by Node.
+    if (this.tlsSocket.destroyed) {
+      return;
+    }
 
-    // In progress until the body arrives and the response ends, or either fails.
-    Promise.allSettled([finished(req), finished(res)]).then(() => {
-      this.clientWaitTimer.requestEnded();
-    });
+    this.requestCount += 1;
+    const requestInProgress = this.requestInProgress;
+    if (!requestInProgress) {
+      this.requestInProgress = true;
+      this.clientWaitTimer.requestStarted();
+
+      // Hold admission through both bodies, or release once on either failure.
+      Promise.all([finished(req, { cleanup: true }), finished(res, { cleanup: true })]).then(
+        () => this.onRequestEnded(),
+        () => this.onRequestEnded(),
+      );
+    }
 
     // serveRequest handles request failures; this catches only a bug in it.
     // The line stands in for the request's record.
     serveRequest({
+      requestInProgress,
       req,
       res,
       connectHost: this.connectHost,
@@ -158,6 +171,15 @@ export class Tunnel {
         'request handler failed',
       );
     });
+
+    if (requestInProgress) {
+      this.destroy(new Error('another request is in progress'));
+    }
+  }
+
+  private onRequestEnded(): void {
+    this.requestInProgress = false;
+    this.clientWaitTimer.requestEnded();
   }
 
   private onConnect(req: IncomingMessage, socket: Duplex): void {

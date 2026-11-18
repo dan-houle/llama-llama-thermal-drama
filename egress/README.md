@@ -126,9 +126,10 @@ A request outside a tunnel gets a `request refused` line with only its `method`,
 
 ## Limits
 
-Each is a setting in [`.env.example`](.env.example), shown here at its default:
+Configurable limits are listed in [`.env.example`](.env.example); their defaults are shown below:
 
-- **256 open connections** (`EGRESS_MAX_CONNECTIONS`). Node resets each connection past the cap as it arrives, and the proxy logs `connection dropped` (warn) with `maxConnections`. A tunnel counts until it closes. Requests sent back to back in one tunnel, without waiting for answers, all go to the site at once, so the cap doesn't bound requests in flight ([One request at a time per tunnel](https://github.com/dan-houle/llama-llama-thermal-drama/issues/45)).
+- **256 open connections** (`EGRESS_MAX_CONNECTIONS`). Node resets each connection past the cap as it arrives, and the proxy logs `connection dropped` (warn) with `maxConnections`. A tunnel counts until it closes.
+- **One request in flight per tunnel.** A request stays in flight until its body has arrived and its response has finished, or either fails. HTTP/1.1 request pipelining is unsupported: an overlapping request immediately closes the tunnel, aborting the first request too. Use sequential connection reuse or separate tunnels for concurrency. The overlap is logged as `request refused` with reason `another request is in progress`; check for this record when diagnosing client connection resets or retries. No HTTP refusal is sent, and its record has no HTTP status or body sample. The tunnel is logged as failed with the same error. Its request count includes the first request and the overlap; further bytes are discarded without request records. No refused bodies or responses are queued. Together with the connection cap, this bounds simultaneously forwarded requests.
 - **10 seconds for the TLS handshake** (`EGRESS_HANDSHAKE_SECONDS`), from the CONNECT's `200`. The tunnel fails with `TLS handshake took over 10 s`.
 - **1 minute for a request's head in a tunnel** (`EGRESS_REQUEST_HEAD_SECONDS`), from the end of the TLS handshake or when the tunnel's last request ends, while no request is in progress. The tunnel fails with `no request head within 60 s`.
 - **10 minutes with nothing moving in a tunnel** (`EGRESS_TUNNEL_IDLE_SECONDS`). The tunnel fails with `tunnel idle for 600 s`. Between requests, the request-head limit above normally ends the wait sooner. The tunnel's internal HTTP server has Node's separate keep-alive timeout disabled, so it doesn't shorten that wait.
