@@ -1,0 +1,50 @@
+name: Enhancement
+description: New or changed behavior.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Title the issue with the change, such as "Validate `GATEWAY_LOG_FILE` at startup".
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: The parts of the repo it touches.
+      multiple: true
+      options:
+        - agent
+        - egress
+        - gateway
+        - model
+        - cli
+        - Not sure
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What's missing or costly today, and why it matters. Describe the problem before any solution.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: The change to make. Leave it empty if that's still open.
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives
+      description: Other ways to solve it, and why not them.
+  - type: textarea
+    id: costs
+    attributes:
+      label: Costs and risks
+      description: What it costs to build and run, and any principle in `docs/principles.md` it relaxes.
+  - type: textarea
+    id: open-questions
+    attributes:
+      label: Open questions
+      description: What to settle before or while building it.

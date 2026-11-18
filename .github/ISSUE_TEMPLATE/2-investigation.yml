@@ -1,0 +1,72 @@
+name: Investigation
+description: Behavior seen but not yet understood, often in Claude Code or llama.cpp rather than our code.
+labels: [investigation]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Title the issue with what was seen, such as "Context checkpoints come in clusters of three per request".
+
+        Logs here hold prompts, code and request headers. Paste only the lines that matter, with keys, tokens and private content removed.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: The parts of the repo it touches.
+      multiple: true
+      options:
+        - agent
+        - egress
+        - gateway
+        - model
+        - cli
+        - Not sure
+    validations:
+      required: true
+  - type: textarea
+    id: observed
+    attributes:
+      label: What was seen
+      description: What happened, how often, and what it costs, such as seconds of prefill or a failed turn.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence
+      description: Measurements or log lines that show it.
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How to see it again
+      description: The steps, and how reliably they show it. If there's no way yet, say so.
+    validations:
+      required: true
+  - type: textarea
+    id: versions
+    attributes:
+      label: Versions
+      description: Fill in the ones that matter. Behavior in Claude Code and llama.cpp often changes between versions.
+      value: |
+        - Commit (`git rev-parse --short HEAD`):
+        - Node (`node -v`):
+        - Claude Code (`claude --version`):
+        - Model:
+        - llama.cpp build (`llama-server --version`):
+        - Docker Engine (`docker version --format '{{.Server.Version}}'`):
+    validations:
+      required: true
+  - type: textarea
+    id: next-step
+    attributes:
+      label: Next step
+      description: The question to answer next, and how to answer it.
+    validations:
+      required: true
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Before you submit
+      options:
+        - label: I removed keys, tokens and private prompt or code content from this issue.
+          required: true
