@@ -23,7 +23,7 @@ llama download -hf ggml-org/Qwen3.8-Flash-Next-GGUF:IQ4_NL --no-mmproj  # 102.0 
 llama download -hf ggml-org/Qwen3.8-Flash-Next-GGUF:Q8_0 --no-mmproj    # 162.6 GB
 ```
 
-`serve.sh` runs the Q4_K_M and IQ4_NL builds, as listed in the table at the top. The Q8_0 builds need a change to `serve.sh` before they can be served (`docs/backlog.md`, "Server sizing"). Flash-Next at Q8_0 is larger than a 128 GB Mac's memory.
+`serve.sh` runs the Q4_K_M and IQ4_NL builds, as listed in the table at the top. The Q8_0 builds need a change to `serve.sh` before they can be served ([#66](https://github.com/dan-houle/llama-llama-thermal-drama/issues/66)). Flash-Next at Q8_0 is larger than a 128 GB Mac's memory.
 
 ## Run
 
@@ -148,7 +148,7 @@ Each `selected slot` line shows `f_sim` (share of the new prompt that matches th
 LC_ALL=C sed -E 's/\x1b\[[0-9;]*m//g' "$run/server.log" | grep -a -E 'selected slot|saving prompt|better prompt|cache state|context checkpoint|prompt eval time'
 ```
 
-`serve.sh` explains `--slot-prompt-similarity 0.5`. Measured 2026-11-06 with one slot and qwen3.8: a 29k-token conversation returning after a short request from another session took 40 s at the default 0.1, which processed 23k tokens again, and 78 ms at 0.5, restored from RAM. That was a synthetic test; a real session the same day wasn't restored (see `docs/backlog.md`). A turn that more than doubles a conversation keeps its cache, so only the new tokens are processed. Measured 2026-11-03 with two slots and two sessions: at the default 0.1, a returning 34k-token session was processed again in full when switching slots would have kept 92% of the other session's cache; at 0.5 it was restored from RAM and each session kept its own slot. A new session still takes an occupied slot (~0.1 s to save the other to RAM), and a turn that more than doubles a conversation moves it to the other slot and is processed in full.
+`serve.sh` explains `--slot-prompt-similarity 0.5`. Measured 2026-11-06 with one slot and qwen3.8: a 29k-token conversation returning after a short request from another session took 40 s at the default 0.1, which processed 23k tokens again, and 78 ms at 0.5, restored from RAM. That was a synthetic test; a real session the same day wasn't restored (see [#63](https://github.com/dan-houle/llama-llama-thermal-drama/issues/63)). A turn that more than doubles a conversation keeps its cache, so only the new tokens are processed. Measured 2026-11-03 with two slots and two sessions: at the default 0.1, a returning 34k-token session was processed again in full when switching slots would have kept 92% of the other session's cache; at 0.5 it was restored from RAM and each session kept its own slot. A new session still takes an occupied slot (~0.1 s to save the other to RAM), and a turn that more than doubles a conversation moves it to the other slot and is processed in full.
 
 `serve.sh` also turns off llama.cpp's default `--cache-idle-slots`, which copies every other idle slot that changed into the RAM cache before each request starts. With one slot there's nothing to copy. Measured 2026-11-13 with two slots, two sessions and qwen3.8-flash: the copy delayed requests by 783 ms for a 27k-token slot and 561 ms for a 31k-token one. With it off, that wait stayed under 2 ms. Then a third session took one session's slot, saving that session to RAM in 694 ms. When the two sessions came back, each took a slot, saving its occupant and restoring itself from RAM in 776 ms and 127 ms, and processed only 75 and 14 new tokens.
 

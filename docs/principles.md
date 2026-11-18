@@ -1,6 +1,6 @@
 # Principles
 
-These are the target principles of the project. Wherever a principle is aspirational or has known gaps it will be clearly stated here and have a documented item in the [backlog](./backlog.md).
+These are the target principles of the project. Wherever a principle is aspirational or has known gaps it will be clearly stated here and have a documented item in [GitHub issues](https://github.com/dan-houle/llama-llama-thermal-drama/issues).
 
 ## Privacy and Transparency
 

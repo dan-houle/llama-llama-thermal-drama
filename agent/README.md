@@ -49,8 +49,8 @@ The read-only `.git` means the agent can read history but can't commit, stage, s
 Project edits don't ask, so nothing shows you writes to files the Mac runs as they happen, and gitignored ones such as `.env` and `node_modules` don't appear in `git diff` afterwards either. With `--dangerously-skip-permissions`, the same goes for the shared config dir.
 
 - **Everything in the directory is readable**, including `.env` files, `.npmrc`, `.envrc`, `.git/config` and history, and can end up in the model's context and the logs. Keep production keys out of local env files, and start the sandbox only in directories whose contents you'd show the model.
-- **Files the Mac runs**, beyond the overlays. In this repo: `sandbox.sh`, `model/serve.sh`, `monitor.sh`, `compose.yaml` and `compose.base.yaml`; a `.env` or `compose.override.yaml` beside them, plus `gateway/.env` and `egress/.env`, which `docker compose up` loads (gitignored, so `git diff` won't show them); and the gateway's, the proxy's and the guards' images, rebuilt from `gateway/`, `egress/` and `guard/` at each start, the proxy's allowlist and the guards' rules included. In any project: `package.json` scripts, `.pnpmfile.cjs`, `.yarnrc.yml`, Makefiles, and `node_modules`, which `git diff` doesn't show. Accepted: run tests in the container, review diffs before anything runs on the Mac, and treat `node_modules` as untrusted after a session (`npm ci` restores it). Installs in the container also write Linux builds of native modules, which the Mac can't load, so run `npm ci` before using the project on the Mac.
-- **The shared config dir.** Every session can read and change every other project's transcripts and prompt history, including file contents read there. `settings.json`, `rules/` and `CLAUDE.md` are read-only, but the rest of `~/.claude-sandbox` isn't, including `.claude.json`, `skills`, `agents` and `commands`. Never point a Claude Code outside the container at `~/.claude-sandbox`. Accepted in `docs/backlog.md`.
+- **Files the Mac runs**, beyond the overlays. In this repo: `sandbox.sh`, `model/serve.sh`, `compose.yaml` and `compose.base.yaml`; a `.env` or `compose.override.yaml` beside them, plus `gateway/.env` and `egress/.env`, which `docker compose up` loads (gitignored, so `git diff` won't show them); and the gateway's, the proxy's and the guards' images, rebuilt from `gateway/`, `egress/` and `guard/` at each start, the proxy's allowlist and the guards' rules included. In any project: `package.json` scripts, `.pnpmfile.cjs`, `.yarnrc.yml`, Makefiles, and `node_modules`, which `git diff` doesn't show. Accepted: run tests in the container, review diffs before anything runs on the Mac, and treat `node_modules` as untrusted after a session (`npm ci` restores it). Installs in the container also write Linux builds of native modules, which the Mac can't load, so run `npm ci` before using the project on the Mac.
+- **The shared config dir.** Every session can read and change every other project's transcripts and prompt history, including file contents read there. `settings.json`, `rules/` and `CLAUDE.md` are read-only, but the rest of `~/.claude-sandbox` isn't, including `.claude.json`, `skills`, `agents` and `commands`. Never point a Claude Code outside the container at `~/.claude-sandbox`. Accepted in [#29](https://github.com/dan-houle/llama-llama-thermal-drama/issues/29).
 - **Approved commands run what the agent wrote.** Edits don't ask, so `npm test` runs whatever `package.json` and the tests say by then, and that code can write to the shared config dir without the prompt a direct write gets. Check the diff before approving a command that runs project code.
 
 ### Updates
@@ -87,27 +87,9 @@ JSON can't hold comments, so the groups are explained here, in file order.
 
 ## Sizing
 
-`compose.yaml` caps the agent at 8 CPUs and 8 GB, and the gateway and the egress proxy at 1 CPU and 1 GB each. The gateway's numbers were measured before it moved to Fastify, and not since, and the proxy's not at all; the agent's are a starting point, to raise only if real work needs it. To find out, run this from the repo root in its own terminal while you work, and press Ctrl-C when you're done:
+`compose.yaml` caps the agent at 8 CPUs and 8 GB, and the gateway and the egress proxy at 1 CPU and 1 GB each. The gateway's numbers were measured before it moved to Fastify, and not since, and the proxy's not at all; the agent's are a starting point, to raise only if real work needs it. To find out, watch `docker stats` while you work: it shows each container's memory, CPU and process count against its limits.
 
-```sh
-./monitor.sh
-```
-
-Every 5 seconds (`INTERVAL` changes it) it writes a row per container, including each agent session, to `logs/monitor/<timestamp>.csv`. Ctrl-C prints each container's peaks:
-
-| Column               | What it means                                                                          | Raise the limit if                      |
-| -------------------- | -------------------------------------------------------------------------------------- | --------------------------------------- |
-| `peak_mib`           | Highest memory use, including file cache the kernel can drop                           | Not on this alone                       |
-| `used_mib`           | Highest sampled memory that can't be dropped: process memory plus `tmpfs_mib`          | It stays near the limit                 |
-| `tmpfs_mib`          | Highest sampled use of `/tmp` and `/home/agent`, which counts against the memory limit | It leaves too little for processes      |
-| `cpu_avg`, `cpu_max` | Cores used, on average and in the busiest sample                                       | `throttled_s` says so                   |
-| `pids`               | Highest count of processes and threads                                                 | It nears 1024 for the agent             |
-| `throttled_s`        | Seconds the container waited on its CPU limit                                          | It grows during work you're waiting for |
-| `ooms`               | Processes killed for hitting the memory limit                                          | It's above 0                            |
-
-`peak_mib`, `pids`, `throttled_s` and `ooms` are exact, since they come from counters that run for the container's whole life; the others are sampled. The last line is what Docker's VM holds on the Mac, which is what competes with the model. It doesn't follow the containers, because the VM keeps memory they've given back.
-
-A Node build that fails with `JavaScript heap out of memory` in the sandbox but not on the Mac won't show in `ooms`. Node sets its heap limit from the container's: 2,240 MiB for any limit from 4 GB to 14 GB, and 4,288 MiB from 15 GB, the same as on the Mac.
+A Node build that fails with `JavaScript heap out of memory` in the sandbox but not on the Mac hit Node's heap limit, not the container's. Node sets its heap limit from the container's: 2,240 MiB for any limit from 4 GB to 14 GB, and 4,288 MiB from 15 GB, the same as on the Mac.
 
 ## Verify
 

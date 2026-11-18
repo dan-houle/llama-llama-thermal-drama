@@ -55,7 +55,7 @@ flowchart LR
 | [`agent/`](agent/README.md)     | Coding agent described in (3) above.                                                                      |
 | [`egress/`](egress/README.md)   | Egress proxy described in (4) above.                                                                      |
 | [`guard/`](guard/)              | Firewall rules for the gateway's and the egress proxy's ways out.                                         |
-| [`docs/`](docs/)                | Docs, open issues, backlog.                                                                               |
+| [`docs/`](docs/)                | Docs.                                                                                                     |
 | `logs/`                         | `.gitignore`-d log output. These logs will contain your prompts, code, and anything else the agent reads. |
 
 ## Using Claude Code without Anthropic

@@ -12,7 +12,7 @@ The rules that follow:
 - Every way out logs, and a denied request leaves a record.
 - A client that ignores the proxy settings has no other route, so it fails rather than leaks.
 
-The shared config dir and the project directory as a way back onto the Mac are separate problems, tracked in the [backlog](backlog.md).
+The [shared config dir](https://github.com/dan-houle/llama-llama-thermal-drama/issues/29) and [the project directory as a way back onto the Mac](https://github.com/dan-houle/llama-llama-thermal-drama/issues/28) are separate problems, tracked in the backlog.
 
 ## Design
 
@@ -106,7 +106,7 @@ Run checks 1 to 5 in a session, approving each command, and 6 to 8 on the Mac.
 ## Decisions
 
 1. **TypeScript, on Node's own TLS and HTTP code.** It's the same stack as the gateway, with the same two runtime dependencies, pino and TypeBox, and it runs on the Mac without Docker. mitmproxy was built and dropped: it added 41 packages and the repo's first Python, and much of its addon worked around defaults that fail open. What it gives up is mitmproxy's HTTP/2 and WebSockets, if the web tools ever need them.
-2. **Tripwire: log only, for now.** Refusals are routine while the allowlist grows, so stopping on the first one would cut off real work. Decide again before "Make bypass the default" lands, since nobody approves commands then (backlog, "Egress tripwire"). A latch in the proxy, refusing everything after the first refusal until it restarts, looks best. Stopping the container from the proxy would need the Docker socket, which must never be in that container.
+2. **Tripwire: log only, for now.** Refusals are routine while the allowlist grows, so stopping on the first one would cut off real work. Decide again before "Make bypass the default" lands, since nobody approves commands then ([Egress tripwire](https://github.com/dan-houle/llama-llama-thermal-drama/issues/41)). A latch in the proxy, refusing everything after the first refusal until it restarts, looks best. Stopping the container from the proxy would need the Docker socket, which must never be in that container.
 3. **Rules for methods and paths on allowed hosts.** They refuse `npm publish` and `git push` on hosts that also serve reads. A read-only mirror would need one per ecosystem, and approving each command isn't a firm boundary (Security principle 2).
 
 Later: a second layer that checks names, and the web search and fetch tools, which reopen response-body logging and HTTP/2.

@@ -41,7 +41,7 @@ How the TypeScript packages here are written. Each is a pnpm workspace package t
 - Node runs the `.ts` files directly by stripping types, so only erasable syntax is allowed: no enums, namespaces or parameter properties. Imports name the `.ts` file.
 - `tsconfig.json` extends `@tsconfig/strictest`. Override a setting only with a comment that says why.
 - `pnpm build` compiles to `dist/`, beside `src/`, so paths from the code to the repo stay the same. Images run that output, and tests and mocks stay out of their build context.
-- TypeScript stays on 6.0 until typescript-eslint supports a newer version (`docs/backlog.md`).
+- TypeScript stays on 6.0 until typescript-eslint supports a newer version ([#50](https://github.com/dan-houle/llama-llama-thermal-drama/issues/50)).
 
 ## Checks
 

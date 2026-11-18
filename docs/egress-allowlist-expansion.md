@@ -144,7 +144,7 @@ With the tool left out, WebFetch can't run. If it were in the tool list as thing
 - `agent/managed-settings.json`: `"skipWebFetchPreflight": true`, so no hostname goes to Anthropic, which fits Security principle 2.
 - `sandbox.md`: say WebFetch is there and when to use it, and how its refusals look (below).
 - `agent/README.md`: the new setting, and the prompt size from its check 6.
-- `docs/backlog.md` and `egress-control.md`, which list the web search and fetch tools as later work and tie HTTP/2 to them. WebFetch's axios `GET` goes through `HTTPS_PROXY` as HTTP/1.1, which the proxy already parses, so HTTP/2 doesn't seem to matter for it. That's from reading the code; the logs of a first fetch will show it.
+- `egress-control.md`, which lists the web search and fetch tools as later work and ties HTTP/2 to them. WebFetch's axios `GET` goes through `HTTPS_PROXY` as HTTP/1.1, which the proxy already parses, so HTTP/2 doesn't seem to matter for it. That's from reading the code; the logs of a first fetch will show it.
 
 ### Costs
 
