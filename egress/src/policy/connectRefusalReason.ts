@@ -1,5 +1,5 @@
 import type { ParsedConnectTarget } from '../tunnel/types/ParsedConnectTarget.ts';
-import type { Allowlist } from './types/Allowlist.ts';
+import type { Allowlist } from './AllowlistSchema.ts';
 
 // Why a CONNECT is refused, or null to open the tunnel.
 export function connectRefusalReason({

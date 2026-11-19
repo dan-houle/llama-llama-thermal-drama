@@ -1,7 +1,7 @@
 import type { Socket } from 'node:net';
 import type { SecureContext } from 'node:tls';
 import type { Logger } from 'pino';
-import type { Allowlist } from '../../policy/types/Allowlist.ts';
+import type { Allowlist } from '../../policy/AllowlistSchema.ts';
 import type { Timeouts } from './Timeouts.ts';
 
 export type TunnelOptions = {

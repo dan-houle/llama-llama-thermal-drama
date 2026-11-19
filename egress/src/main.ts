@@ -7,8 +7,8 @@ import type { Certificates } from './certs/types/Certificates.ts';
 import type { Config } from './config/ConfigSchema.ts';
 import { resolveConfig } from './config/resolveConfig.ts';
 import { buildLoggerOptions } from './log/buildLoggerOptions.ts';
+import type { Allowlist } from './policy/AllowlistSchema.ts';
 import { parseAllowlist } from './policy/parseAllowlist.ts';
-import type { Allowlist } from './policy/types/Allowlist.ts';
 import { buildProxyServer } from './server/buildProxyServer.ts';
 import { errorMessage } from './util/errorMessage.ts';
 

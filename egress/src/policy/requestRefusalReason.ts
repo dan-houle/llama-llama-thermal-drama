@@ -1,4 +1,4 @@
-import type { Allowlist } from './types/Allowlist.ts';
+import type { Allowlist } from './AllowlistSchema.ts';
 
 // Why a request in a tunnel is refused, or null to send it. A CDN picks the site from the SNI and
 // Host, and a server from an absolute URL in the request line, so each name must be the CONNECT
