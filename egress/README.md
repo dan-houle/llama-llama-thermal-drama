@@ -130,7 +130,7 @@ The example allows:
 | `raw.githubusercontent.com` | GET, HEAD                                                                                          | Single files from public repos                                                               |
 | `api.github.com`            | GET, HEAD                                                                                          | Issues, pull requests and comments, at GitHub's unauthenticated limit of 60 requests an hour |
 
-npm's audit `POST` is refused, which npm doesn't report, so the sandbox turns audits off. Hosts are added to the example by hand after review, from the refusals in the log and the agent's `Egress blocked:` lines. PyPI waits until the image has a Python package tool, and `nodejs.org` and `codeload.github.com` until something needs them.
+npm's audit `POST` is refused, which npm doesn't report, so the sandbox turns audits off. Hosts are added to the example by hand after review, from the refusals in the log and the agent's `Egress blocked:` lines. PyPI waits until the image has a Python package tool, and `nodejs.org` and `codeload.github.com` until something needs them. [`docs/egress-allowlist-hosts.md`](../docs/egress-allowlist-hosts.md) lists other hosts worth allowing, the rule each needs, and hosts never to allow.
 
 A change takes effect when the proxy next starts: the next `pnpm start`, or `docker compose restart egress`. The agent learns the hosts from its rules file, so keep `~/.claude-sandbox/rules/sandbox.md` in step with your allowlist. [`agent/claude-sandbox.example/rules/sandbox.md`](../agent/claude-sandbox.example/rules/sandbox.md) matches the example.
 
