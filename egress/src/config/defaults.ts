@@ -16,7 +16,9 @@ export const defaults: Config = {
   // nodejs/node's history.
   EGRESS_SITE_IDLE_SECONDS: 120,
   EGRESS_LOG_LEVEL: 'info',
-  // The repo's logs folder and the package's certs folder, from src/config/ or dist/config/.
+  // The repo's logs folder and the package's certs and allowlists folders, from src/config/ or
+  // dist/config/.
   EGRESS_LOG_FILE: fileURLToPath(new URL('../../../logs/egress/egress.jsonl', import.meta.url)),
   EGRESS_CA_CERT: fileURLToPath(new URL('../../certs/ca.pem', import.meta.url)),
+  EGRESS_ALLOWLIST_FILE: fileURLToPath(new URL('../../allowlists/allowlist.yaml', import.meta.url)),
 };

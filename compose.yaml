@@ -132,6 +132,9 @@ services:
     volumes:
       - ./logs/egress:/app/logs/egress
       - ./egress/certs:/app/egress/certs
+      # Each user's allowlists. EGRESS_ALLOWLIST_FILE, set in egress/.env or
+      # left at allowlists/allowlist.yaml, must name a file in this folder.
+      - ./egress/allowlists:/app/egress/allowlists:ro
     # openssl makes the keys in /tmp at each start, and read_only leaves no
     # other place to write them. The CA's key is deleted right after.
     tmpfs:
