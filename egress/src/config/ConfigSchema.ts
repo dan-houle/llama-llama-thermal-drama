@@ -36,6 +36,7 @@ export const ConfigSchema = Type.Object({
   EGRESS_TUNNEL_IDLE_SECONDS: Type.Optional(Seconds),
   EGRESS_SITE_IDLE_SECONDS: Type.Optional(Seconds),
   EGRESS_LOG_LEVEL: Type.Optional(LogLevel),
+  EGRESS_STDOUT_LOG_LEVEL: Type.Optional(LogLevel),
   EGRESS_LOG_FILE: Type.Optional(Type.String({ minLength: 1 })),
   EGRESS_CA_CERT: Type.Optional(Type.String({ minLength: 1 })),
   EGRESS_ALLOWLIST_FILE: Type.Optional(Type.String({ minLength: 1 })),

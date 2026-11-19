@@ -31,10 +31,12 @@ try {
 }
 
 const logger = new Logger({
-  level: config.EGRESS_LOG_LEVEL,
   destinations: [
-    process.stdout,
-    createWriteStream(config.EGRESS_LOG_FILE, { fd: logFileDescriptor }),
+    { stream: process.stdout, level: config.EGRESS_STDOUT_LOG_LEVEL },
+    {
+      stream: createWriteStream(config.EGRESS_LOG_FILE, { fd: logFileDescriptor }),
+      level: config.EGRESS_LOG_LEVEL,
+    },
   ],
 });
 

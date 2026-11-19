@@ -152,7 +152,7 @@ To run `pnpm start` alongside the container, give it a port and a log file of it
 
 ## Logs
 
-Each line is JSON, to stdout and to `EGRESS_LOG_FILE`: `level` as a number (`10` trace, `20` debug, `30` info, `40` warn, `50` error, `60` fatal), `time` in UTC, the fields below in the order listed, then `msg`. `EGRESS_LOG_LEVEL` sets how much is kept: at `warn` only refusals and failures, and at `error` no records at all.
+Each line is JSON, to stdout and to `EGRESS_LOG_FILE`: `level` as a number (`10` trace, `20` debug, `30` info, `40` warn, `50` error, `60` fatal), `time` in UTC, the fields below in the order listed, then `msg`. `EGRESS_LOG_LEVEL` sets how much the file keeps: at `warn` only refusals and failures, and at `error` no records at all. `EGRESS_STDOUT_LOG_LEVEL` does the same for stdout, which Docker keeps a copy of under compose: at `warn`, completed requests, with their headers and body samples, stay out of Docker's logs.
 
 At start the proxy logs `listening` with its `host`, `port`, `caCert` and `allowlistFile`.
 
@@ -224,7 +224,7 @@ The idle limits count bytes either way, so a download, upload or clone that keep
 
 `serveRequest` constructs a `BodySampler` before the body is read and calls `snapshot()` when logging the outcome. The sampler keeps the first 64 KiB and the size and hash of all bytes received so far. Taking a snapshot leaves it able to receive more bytes and be sampled again. Request orchestration and forwarding remain async functions; the classes own state coordinated across events.
 
-`Logger` writes each line as JSON to stdout and the log file without waiting for either to finish. It redacts the credential headers, describes an `err` by its type, message, stack and own properties, and writes `[Circular]` for an object inside itself, such as a TLS error's certificate chain. Each exit in `main.ts` awaits its `flush()` first, since `process.exit` drops lines still queued.
+`Logger` writes each line as JSON to stdout and the log file, each at its own level, without waiting for either to finish. It redacts the credential headers, describes an `err` by its type, message, stack and own properties, and writes `[Circular]` for an object inside itself, such as a TLS error's certificate chain. Each exit in `main.ts` awaits its `flush()` first, since `process.exit` drops lines still queued.
 
 The proxy's runtime dependencies have none of their own, now just `typebox` and `yaml`. Every request's headers and body sample pass through the proxy, and it can reach the web, so a compromised package could send them out, and each package means another publisher to trust. That's why the logger is the proxy's own: pino brings 12 packages, and LogTape, which brings none, reports a failed write to its own meta logger and carries on, where a failed write must stop the proxy.
 

@@ -1460,7 +1460,7 @@ async function startProxy(
       callback();
     },
   });
-  const logger = new Logger({ level: 'trace', destinations: [collector] });
+  const logger = new Logger({ destinations: [{ stream: collector, level: 'trace' }] });
   const proxy = buildProxyServer({
     logger,
     leafCert: proxyCertificates.leafCert,

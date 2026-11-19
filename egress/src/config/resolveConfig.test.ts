@@ -18,6 +18,7 @@ test('reads each variable', () => {
       EGRESS_TUNNEL_IDLE_SECONDS: '3600',
       EGRESS_SITE_IDLE_SECONDS: '30',
       EGRESS_LOG_LEVEL: 'debug',
+      EGRESS_STDOUT_LOG_LEVEL: 'warn',
       EGRESS_LOG_FILE: '/var/log/egress.jsonl',
       EGRESS_CA_CERT: '/certs/ca.pem',
       EGRESS_ALLOWLIST_FILE: 'allowlists/strict.yaml',
@@ -31,6 +32,7 @@ test('reads each variable', () => {
       EGRESS_TUNNEL_IDLE_SECONDS: 3600,
       EGRESS_SITE_IDLE_SECONDS: 30,
       EGRESS_LOG_LEVEL: 'debug',
+      EGRESS_STDOUT_LOG_LEVEL: 'warn',
       EGRESS_LOG_FILE: '/var/log/egress.jsonl',
       EGRESS_CA_CERT: '/certs/ca.pem',
       EGRESS_ALLOWLIST_FILE: 'allowlists/strict.yaml',
@@ -86,12 +88,14 @@ test("refuses invalid values, including ports TypeBox's own conversion would acc
   ]) {
     assert.throws(() => resolveConfig({ [name]: '' }), new RegExp(`^Error: ${name} must `));
   }
-  for (const level of ['', 'warning', 'INFO']) {
-    assert.throws(
-      () => resolveConfig({ EGRESS_LOG_LEVEL: level }),
-      /^Error: EGRESS_LOG_LEVEL must /,
-      JSON.stringify(level),
-    );
+  for (const name of ['EGRESS_LOG_LEVEL', 'EGRESS_STDOUT_LOG_LEVEL']) {
+    for (const level of ['', 'warning', 'INFO']) {
+      assert.throws(
+        () => resolveConfig({ [name]: level }),
+        new RegExp(`^Error: ${name} must `),
+        `${name}=${JSON.stringify(level)}`,
+      );
+    }
   }
 });
 
