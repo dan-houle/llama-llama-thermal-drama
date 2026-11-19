@@ -3,7 +3,7 @@ import type { Socket } from 'node:net';
 import type { SecureContext } from 'node:tls';
 import type { Logger } from 'pino';
 import { logTunnelOutcome } from '../log/logTunnelOutcome.ts';
-import type { Allowlist } from '../policy/AllowlistSchema.ts';
+import type { Allowlist } from '../policy/types/Allowlist.ts';
 import { millisecondsSince } from '../util/millisecondsSince.ts';
 import { checkConnect } from './checkConnect.ts';
 import { sendProxyAnswerOnSocket } from './sendProxyAnswerOnSocket.ts';

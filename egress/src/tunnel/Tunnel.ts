@@ -5,7 +5,7 @@ import type { Duplex } from 'node:stream';
 import { finished } from 'node:stream/promises';
 import { TLSSocket } from 'node:tls';
 import type { Logger } from 'pino';
-import type { Allowlist } from '../policy/AllowlistSchema.ts';
+import type { Allowlist } from '../policy/types/Allowlist.ts';
 import { refuseConnectInTunnel } from '../request/refuseConnectInTunnel.ts';
 import { refuseOverlappingRequest } from '../request/refuseOverlappingRequest.ts';
 import { serveRequest } from '../request/serveRequest.ts';

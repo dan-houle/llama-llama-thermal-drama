@@ -1,6 +1,6 @@
 import { addressRefusalReason } from '../policy/addressRefusalReason.ts';
-import type { Allowlist } from '../policy/AllowlistSchema.ts';
 import { connectRefusalReason } from '../policy/connectRefusalReason.ts';
+import type { Allowlist } from '../policy/types/Allowlist.ts';
 import { errorMessage } from '../util/errorMessage.ts';
 import { lookupIpv4Addresses } from './lookupIpv4Addresses.ts';
 import { parseConnectTarget } from './parseConnectTarget.ts';
