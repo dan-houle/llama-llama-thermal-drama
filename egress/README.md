@@ -27,10 +27,11 @@ sequenceDiagram
         C->>T: TLS handshake, with the proxy's certificate
         loop each request in the tunnel
             C->>T: request
+            Note over T: a request sent while another is in progress<br/>closes the tunnel, unanswered
             T->>R: serveRequest: the request,<br/>decrypted and parsed
             R->>P: requestRefusalReason: are its SNI, Host,<br/>method and path allowed?
             alt refused
-                R-->>C: 403 with the reason, then the connection closes
+                R-->>C: 403, or 501 for a transfer coding,<br/>with the reason, then the connection closes
             else allowed
                 R->>X: sendToSite: a new HTTPS request to the address<br/>the tunnel checked, without credential headers
                 X-->>R: response
@@ -56,7 +57,9 @@ Inside a tunnel, a request gets a `403` unless:
 - if it's a GET or HEAD, it has no body, since a site may ignore a GET's framing and read the body as another request. `Content-Length: 0` counts as none.
 - one of the host's rules allows its method and path ("Allowlist").
 
-Before answering, a refusal reads the request's whole body, so the client gets the `403` before the connection closes.
+A request those checks allow still gets a `501` if it has any `Transfer-Encoding` but `chunked`, such as `gzip, chunked`. Node's parser removes only the chunk framing, so the body would still carry the other codings, and the framing the proxy sends wouldn't declare them. `Content-Encoding: gzip` passes through unchanged.
+
+Before answering, a refusal reads the request's whole body, so the client gets the refusal before the connection closes.
 
 Any request outside a tunnel, such as plain HTTP sent to the proxy, gets a `403` saying `only HTTPS is allowed`. The proxy's own answers start with `ltd-egress:` and say why, so a client can tell them from a site's, and the proxy closes the connection after each.
 
@@ -103,14 +106,14 @@ A request in a tunnel gets one line once its response has ended, or once it has 
 
 - `request completed` (info), or `request refused` or `request failed` (warn)
 - `method`; `host`, the CONNECT host; and `path`, the request line's target with its query
-- `status`: the site's; `403` for a refusal; or `502` when the proxy couldn't reach the site or didn't trust its certificate. None if the client left first.
+- `status`: the site's; `403` or `501` for a refusal ("Checks"); or `502` when the proxy couldn't reach the site or didn't trust its certificate. None if the client left first.
 - `reason` for a refusal, and `error` when something failed: `the client left`, `the connection to the site was idle for 120 s` ("Limits"), or the error from the site or the connection to it
 - `durationMs`, and `responseBytes`: the response body, as the site sent it
 - `sni`: the name in the client's TLS handshake, if it sent one, and `address`: the address the tunnel checked, where the request went
 - `headers`: every header the client sent, by lowercase name, each with every value sent. The four credential headers show as `[Redacted]`, but a credential in a path, query or body is logged as sent.
 - `body`: for a request with a body, refused or not, its `size` and `sha256`, and its first 64 KiB as `text` when that's UTF-8 or as `base64` otherwise, with `truncated` saying whether the body was longer
 
-A refusal's `reason` is `SNI doesn't match the tunnel`, `request line must be a plain path`, `needs exactly one Host header`, `Host doesn't match the tunnel`, `upgrades not allowed`, `GET and HEAD can't have a body`, `method or path not allowed` or `CONNECT not allowed in a tunnel`.
+A refusal's `reason` is `SNI doesn't match the tunnel`, `request line must be a plain path`, `needs exactly one Host header`, `Host doesn't match the tunnel`, `upgrades not allowed`, `GET and HEAD can't have a body`, `method or path not allowed`, `unsupported transfer coding`, `CONNECT not allowed in a tunnel` or `another request is in progress` ("Limits").
 
 A tunnel gets one line once it has closed:
 
@@ -126,12 +129,13 @@ A request outside a tunnel gets a `request refused` line with only its `method`,
 
 ## Limits
 
-Each is a setting in [`.env.example`](.env.example), shown here at its default:
+Configurable limits are listed in [`.env.example`](.env.example); their defaults are shown below:
 
-- **256 open connections** (`EGRESS_MAX_CONNECTIONS`). Node resets each connection past the cap as it arrives, and the proxy logs `connection dropped` (warn) with `maxConnections`. A tunnel counts until it closes. Requests sent back to back in one tunnel, without waiting for answers, all go to the site at once, so the cap doesn't bound requests in flight ([One request at a time per tunnel](https://github.com/dan-houle/llama-llama-thermal-drama/issues/45)).
+- **256 open connections** (`EGRESS_MAX_CONNECTIONS`). Node resets each connection past the cap as it arrives, and the proxy logs `connection dropped` (warn) with `maxConnections`. A tunnel counts until it closes.
+- **One request at a time per tunnel.** A request is in progress until its body has arrived and its response has finished, or either fails. A request or CONNECT sent before then, as HTTP/1.1 pipelining does, closes the tunnel unanswered, so the first request fails too. That includes a request sent in the same bytes as the end of the previous request's body, even if the site has already answered. It's logged as `request refused` with reason `another request is in progress` and no status or body, and the tunnel as failed with that error; requests behind it in the same bytes get no line. With the connection cap, this bounds the requests forwarded at once.
 - **10 seconds for the TLS handshake** (`EGRESS_HANDSHAKE_SECONDS`), from the CONNECT's `200`. The tunnel fails with `TLS handshake took over 10 s`.
-- **1 minute for a request's head in a tunnel** (`EGRESS_REQUEST_HEAD_SECONDS`), from when the tunnel opens or its last request ends, while no request is in progress. The tunnel fails with `no request head within 60 s`.
-- **10 minutes with nothing moving in a tunnel** (`EGRESS_TUNNEL_IDLE_SECONDS`). The tunnel fails with `tunnel idle for 600 s`. Between requests, Node's keep-alive limit closes a tunnel sooner, about 6 seconds after its last response, as `tunnel closed`.
+- **1 minute for a request's head in a tunnel** (`EGRESS_REQUEST_HEAD_SECONDS`), from the end of the TLS handshake or when the tunnel's last request ends, while no request is in progress. The tunnel fails with `no request head within 60 s`.
+- **10 minutes with nothing moving in a tunnel** (`EGRESS_TUNNEL_IDLE_SECONDS`). The tunnel fails with `tunnel idle for 600 s`. Between requests, the request-head limit above normally ends the wait sooner. The tunnel's internal HTTP server has Node's separate keep-alive timeout disabled, so it doesn't shorten that wait.
 - **2 minutes with nothing moving on a request's connection to its site** (`EGRESS_SITE_IDLE_SECONDS`). Before the response the client gets a `502`, and partway through its response is cut off. Either way the request fails with `the connection to the site was idle for 120 s`. Keep this below the tunnel's limit, so a stalled request is ended by this one and its line says why.
 
 The idle limits count bytes either way, so a download, upload or clone that keeps moving is never cut off. Request bodies have no cap: they stream, and only a sample is kept. Outside a tunnel, Node answers `408`, with no line, to a connection that hasn't sent a whole request head within 60 seconds.
@@ -139,8 +143,8 @@ The idle limits count bytes either way, so a download, upload or clone that keep
 ## Failures
 
 - **Bytes Node's HTTP parser rejects** get its `400`, or `431` for headers over 16 KiB, and no request line. In a tunnel, the tunnel's line is `tunnel failed` with the parse error; outside one, nothing is logged. That includes framing two parsers could read differently, such as `Content-Length` with `Transfer-Encoding`, two lengths, or a folded header.
-- **A body Node finds bad partway through,** such as a `Transfer-Encoding` that isn't `chunked` or a broken chunk, gets its `400` once the proxy has the request. The site never gets that request whole. Its line is `request failed` with `the client left`, and the tunnel's line names the parse error.
-- **Framing Node accepts** goes out as framing of its own: chunked, without the client's codings or chunk extensions, or the `Content-Length` Node read, so `010` goes out as `10`.
+- **A body Node finds bad partway through,** such as a broken chunk, gets its `400` once the proxy has the request. The site never gets that request whole. Its line is `request failed` with `the client left`, and the tunnel's line names the parse error. A `Transfer-Encoding` Node can't read, such as `gzip` alone, gets the same `400`, but its line is `request refused` with `unsupported transfer coding`.
+- **Framing Node accepts** goes out as framing of its own: `chunked` in lowercase, without chunk extensions, or the `Content-Length` Node read, so `010` goes out as `10`.
 - **A bug in the proxy's own handling** closes the connection and logs `tunnel handler failed` with the CONNECT target, or `request handler failed` with the request's `method`, `host` and `path`, at error level, in place of the usual line.
 - **A setting that isn't valid** stops the proxy at start, before it opens anything, with a line on stderr that names the variable but not its value, such as `ltd-egress: EGRESS_PORT must be a port from 1 to 65535`.
 - **A log file that can't be opened at start** stops the proxy before it listens, with `ltd-egress: cannot open EGRESS_LOG_FILE:` and the cause on stderr. So do the certificates failing and the port being taken, logged as `cannot make the certificates` and `cannot listen`.
@@ -149,16 +153,20 @@ The idle limits count bytes either way, so a download, upload or clone that keep
 
 ## Code
 
-| Path           | What's in it                                                                                                                                      |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/main.ts`  | Startup: config, logger, certificates, listener                                                                                                   |
-| `src/config/`  | Defaults, and `resolveConfig` to read the variables over them                                                                                     |
-| `src/certs/`   | `issueCertificates`, the CA and leaf made at each start                                                                                           |
-| `src/server/`  | `buildProxyServer`, the listener; `refuseRequestOutsideTunnel`; `sendProxyAnswer`                                                                 |
-| `src/tunnel/`  | `serveConnect`, one CONNECT from start to its log line; `checkConnect`, its checks; and `runTunnel`, the tunnel it opens                          |
-| `src/request/` | `serveRequest`, one request in a tunnel from start to its log line; its refusals; and `sendToSite`, the new request, with its options and headers |
-| `src/policy/`  | The allowlist; the credential headers; and `connectRefusalReason`, `addressRefusalReason` and `requestRefusalReason`, the checks under "Checks"   |
-| `src/log/`     | The logger's options, the tunnel's and request's lines, and the body sample                                                                       |
-| `src/util/`    | Small helpers for errors, timing and a client that leaves                                                                                         |
+| Path           | What's in it                                                                                                                                                       |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `src/main.ts`  | Startup: config, logger, certificates, listener                                                                                                                    |
+| `src/config/`  | Defaults, and `resolveConfig` to read the variables over them                                                                                                      |
+| `src/certs/`   | `issueCertificates`, the CA and leaf made at each start                                                                                                            |
+| `src/server/`  | `buildProxyServer`, the listener; `refuseRequestOutsideTunnel`; `sendProxyAnswer`                                                                                  |
+| `src/tunnel/`  | `serveConnect`, one CONNECT from start to its log line; `checkConnect`, its checks; `Tunnel`, the tunnel it opens; and `ClientWaitTimer`, its waits for the client |
+| `src/request/` | `serveRequest`, one request in a tunnel from start to its log line; its refusals; and `sendToSite`, the new request, with its options and headers                  |
+| `src/policy/`  | The allowlist; the credential headers; and `connectRefusalReason`, `addressRefusalReason` and `requestRefusalReason`, the checks under "Checks"                    |
+| `src/log/`     | The logger's options, the tunnel's and request's lines, and `BodySampler`, the request body sample                                                                 |
+| `src/util/`    | Small helpers for errors, timing and a client that leaves                                                                                                          |
+
+`serveConnect` checks a CONNECT, then constructs a `Tunnel` and awaits its `run()` method. Each instance owns the client-facing TLS socket, HTTP parser, timer, site connection pool and outcome state for that connection. The client can send multiple requests through the same tunnel by reusing its TLS connection; an accepted CONNECT on another connection creates another instance, even for the same host. When the TLS socket closes, `run()` stops the timer, destroys the site connection pool and returns the outcome for `serveConnect` to log.
+
+`serveRequest` constructs a `BodySampler` before the body is read and calls `snapshot()` when logging the outcome. The sampler keeps the first 64 KiB and the size and hash of all bytes received so far. Taking a snapshot leaves it able to receive more bytes and be sampled again. Request orchestration and forwarding remain async functions; the classes own state coordinated across events.
 
 The proxy's own answers to clients, through `sendProxyAnswer` and `sendProxyAnswerOnSocket`, and its plain-text messages on stderr start with `ltd-egress:`. JSON log lines have no prefix, since the stream or file they're in already says where they came from.

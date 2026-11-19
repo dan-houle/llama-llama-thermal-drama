@@ -1,23 +1,25 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { PassThrough } from 'node:stream';
+import { PassThrough, Writable } from 'node:stream';
 import { finished } from 'node:stream/promises';
-import { startBodySample } from './startBodySample.ts';
+import { BodySampler } from './BodySampler.ts';
 import type { BodySample } from './types/BodySample.ts';
 
 const sampleBytes = 64 * 1024;
 
-// Streams the chunks through startBodySample and describes the body once it has ended.
+// Samples the chunks, discards the body as refuseRequest does, and describes it
+// once it has ended.
 async function sampleOf(chunks: Buffer[]): Promise<BodySample | undefined> {
   const body = new PassThrough();
-  const getBodySample = startBodySample(body);
+  const bodySampler = new BodySampler(body);
+  body.resume();
   for (const chunk of chunks) {
     body.write(chunk);
   }
   body.end();
   await finished(body);
-  return getBodySample();
+  return bodySampler.snapshot();
 }
 
 function sha256(data: Buffer): string {
@@ -80,16 +82,41 @@ test('describes no body as undefined', async () => {
 
 test('describes what has arrived so far, as often as asked', async () => {
   const body = new PassThrough();
-  const getBodySample = startBodySample(body);
+  const bodySampler = new BodySampler(body);
+  body.resume();
   body.write('abc');
   await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(getBodySample()?.size, 3);
+  assert.equal(bodySampler.snapshot()?.size, 3);
   body.end('def');
   await finished(body);
-  assert.deepEqual(getBodySample(), {
+  assert.deepEqual(bodySampler.snapshot(), {
     size: 6,
     sha256: sha256(Buffer.from('abcdef')),
     truncated: false,
     text: 'abcdef',
   });
 });
+
+test(
+  'leaves the body paused, so a reader that starts a tick later still gets every chunk',
+  { timeout: 5000 },
+  async () => {
+    const body = new PassThrough();
+    const bodySampler = new BodySampler(body);
+    body.end('0014command=ls-refs\n');
+    await new Promise((resolve) => setImmediate(resolve));
+
+    const read: Buffer[] = [];
+    const reader = new Writable({
+      write(chunk: Buffer, _encoding, callback) {
+        read.push(chunk);
+        callback();
+      },
+    });
+    body.pipe(reader);
+    await finished(reader);
+
+    assert.equal(Buffer.concat(read).toString(), '0014command=ls-refs\n');
+    assert.equal(bodySampler.snapshot()?.text, '0014command=ls-refs\n');
+  },
+);

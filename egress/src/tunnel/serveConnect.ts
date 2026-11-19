@@ -5,13 +5,13 @@ import type { Logger } from 'pino';
 import { logTunnelOutcome } from '../log/logTunnelOutcome.ts';
 import { millisecondsSince } from '../util/millisecondsSince.ts';
 import { checkConnect } from './checkConnect.ts';
-import { runTunnel } from './runTunnel.ts';
 import { sendProxyAnswerOnSocket } from './sendProxyAnswerOnSocket.ts';
+import { Tunnel } from './Tunnel.ts';
 import type { Timeouts } from './types/Timeouts.ts';
 import type { TunnelEnding } from './types/TunnelEnding.ts';
 
-// Checks a CONNECT, then answers it with the reason it gets no tunnel, or runs its tunnel. Logs it
-// once it has ended.
+// Checks a CONNECT, then answers it with the reason it gets no tunnel, or with a 200 and runs its
+// tunnel. Logs it once it has ended.
 export async function serveConnect({
   req,
   clientSocket,
@@ -69,7 +69,9 @@ export async function serveConnect({
       requestCount: 0,
     };
   } else {
-    ending = await runTunnel({
+    // No headers or body: the client's TLS handshake follows the empty line.
+    clientSocket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+    const tunnel = new Tunnel({
       clientSocket,
       head,
       connectHost: checkResult.connectHost,
@@ -78,6 +80,7 @@ export async function serveConnect({
       timeouts,
       logger,
     });
+    ending = await tunnel.run();
   }
 
   logTunnelOutcome(logger, { ...ending, connectTarget, durationMs: millisecondsSince(startedAt) });

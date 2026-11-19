@@ -4,8 +4,8 @@ import { request, type Agent } from 'node:https';
 import { finished } from 'node:stream/promises';
 import type { Logger } from 'pino';
 import { sendProxyAnswer } from '../server/sendProxyAnswer.ts';
-import { errorMessage } from '../util/errorMessage.ts';
 import { buildSiteRequestOptions } from './buildSiteRequestOptions.ts';
+import { siteFailureMessage } from './siteFailureMessage.ts';
 import type { RequestEnding } from './types/RequestEnding.ts';
 import { withoutHopByHopHeaders } from './withoutHopByHopHeaders.ts';
 
@@ -33,7 +33,6 @@ export async function sendToSite({
   // Partway through a response, Node reports an idle site only as an abort, so this flag lets the
   // line say why.
   let siteIdleTimedOut = false;
-  const siteIdleMessage = `the connection to the site was idle for ${siteIdleTimeoutMs / 1000} s`;
 
   let siteResponse: IncomingMessage;
   try {
@@ -79,11 +78,7 @@ export async function sendToSite({
       result: 'failed',
       status: clientLeft ? undefined : 502,
       reason: undefined,
-      error: clientLeft
-        ? 'the client left'
-        : siteIdleTimedOut
-          ? siteIdleMessage
-          : errorMessage(error),
+      error: siteFailureMessage({ clientLeft, siteIdleTimedOut, siteIdleTimeoutMs, error }),
       responseBytes: 0,
     };
   }
@@ -110,11 +105,7 @@ export async function sendToSite({
       result: 'failed',
       status,
       reason: undefined,
-      error: clientLeft
-        ? 'the client left'
-        : siteIdleTimedOut
-          ? siteIdleMessage
-          : errorMessage(error),
+      error: siteFailureMessage({ clientLeft, siteIdleTimedOut, siteIdleTimeoutMs, error }),
       responseBytes,
     };
   }
