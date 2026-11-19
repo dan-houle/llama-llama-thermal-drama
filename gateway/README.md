@@ -164,7 +164,7 @@ tokens() { curl -s -o /dev/null -w '%{http_code}\n' localhost:4283/anthropic/v1/
 
 6. The unit tests pass: `pnpm test`.
 
-7. The container is locked down. Expect `node`, `true`, `[ALL]` and `container:` with the guard's ID, then that ID, `[CAP_NET_ADMIN]` and a binding to `127.0.0.1` only, then `Read-only file system`, a `CapEff` of all zeros, and a listener on `127.0.0.1:4283` only. `docs/egress-control.md`'s Verify checks what the guard's rules let through.
+7. The container is locked down. Expect `node`, `true`, `[ALL]` and `container:` with the guard's ID, then that ID, `[CAP_NET_ADMIN]` and a binding to `127.0.0.1` only, then `Read-only file system`, a `CapEff` of all zeros, and a listener on `127.0.0.1:4283` only. `egress/README.md`'s Verify checks what the guard's rules let through.
 
    ```sh
    docker inspect ltd-gateway --format '{{.Config.User}} {{.HostConfig.ReadonlyRootfs}} {{.HostConfig.CapDrop}} {{.HostConfig.NetworkMode}}'
