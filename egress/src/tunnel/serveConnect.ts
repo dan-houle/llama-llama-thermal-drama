@@ -3,6 +3,7 @@ import type { Socket } from 'node:net';
 import type { SecureContext } from 'node:tls';
 import type { Logger } from 'pino';
 import { logTunnelOutcome } from '../log/logTunnelOutcome.ts';
+import type { Allowlist } from '../policy/types/Allowlist.ts';
 import { millisecondsSince } from '../util/millisecondsSince.ts';
 import { checkConnect } from './checkConnect.ts';
 import { sendProxyAnswerOnSocket } from './sendProxyAnswerOnSocket.ts';
@@ -18,6 +19,7 @@ export async function serveConnect({
   head,
   secureContext,
   timeouts,
+  allowlist,
   logger,
 }: {
   req: IncomingMessage;
@@ -25,6 +27,7 @@ export async function serveConnect({
   head: Buffer;
   secureContext: SecureContext;
   timeouts: Timeouts;
+  allowlist: Allowlist;
   logger: Logger;
 }): Promise<void> {
   const startedAt = performance.now();
@@ -36,7 +39,7 @@ export async function serveConnect({
     logger.trace({ connect: connectTarget, err }, 'client socket error');
   });
 
-  const checkResult = await checkConnect(connectTarget);
+  const checkResult = await checkConnect({ connectTarget, allowlist });
 
   let ending: TunnelEnding;
   if (checkResult.result === 'refused') {
@@ -78,6 +81,7 @@ export async function serveConnect({
       siteIpAddress: checkResult.siteIpAddress,
       secureContext,
       timeouts,
+      allowlist,
       logger,
     });
     ending = await tunnel.run();

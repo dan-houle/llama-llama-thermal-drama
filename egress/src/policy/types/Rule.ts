@@ -2,6 +2,6 @@
 // the pattern.
 export type Rule = {
   methods: string[];
-  // ^ and $ at the ends, any | inside a group so both anchors apply, and no flags.
+  // Anchored at both ends, with no flags.
   pathPattern: RegExp;
 };

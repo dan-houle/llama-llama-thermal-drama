@@ -60,7 +60,7 @@ flowchart LR
 
 ## Using Claude Code without Anthropic
 
-Despite being maintained by Anthropic, Claude Code can be configured to point at local models and have all telemetry disabled, which is what [`agent/managed-settings.json`](agent/managed-settings.json) does. Furthermore, we don't have to trust that these configurations do what Anthropic says, because the agent has no direct route to the internet. Its only way out is the [egress proxy](egress/README.md), which allows a short list of hosts that doesn't include Anthropic's domains, and logs every request. You can confirm this with the [network checks](docs/egress-control.md#verify).
+Despite being maintained by Anthropic, Claude Code can be configured to point at local models and have all telemetry disabled, which is what [`agent/managed-settings.json`](agent/managed-settings.json) does. Furthermore, we don't have to trust that these configurations do what Anthropic says, because the agent has no direct route to the internet. Its only way out is the [egress proxy](egress/README.md), which allows a short list of hosts that doesn't include Anthropic's domains, and logs every request. You can confirm this with the [network checks](egress/README.md#verify).
 
 ## AI Disclaimer
 
@@ -103,12 +103,13 @@ I (Dan) will also do my best to write docs and comments mostly by hand so you do
    UPSTREAM_API_KEY=KEY_FROM_FILE
    ```
 
-4. Copy the sample settings and sandbox rules into the agent's config directory. [`agent/claude-sandbox.example/`](agent/claude-sandbox.example/README.md) describes each file; the rules tell the agent what it can reach on the network.
+4. Copy the sample settings and sandbox rules into the agent's config directory, and the example allowlist to `egress/allowlists/allowlist.yaml`. [`agent/claude-sandbox.example/`](agent/claude-sandbox.example/README.md) describes each file. The rules tell the agent what it can reach on the network, and the allowlist is what the egress proxy lets through ([`egress/README.md`](egress/README.md), "Allowlist"), so keep the two in step.
 
    ```sh
    mkdir -p ~/.claude-sandbox/rules
    cp -n agent/claude-sandbox.example/settings.json ~/.claude-sandbox/
    cp agent/claude-sandbox.example/rules/sandbox.md ~/.claude-sandbox/rules/
+   cp -n egress/allowlists/allowlist.example.yaml egress/allowlists/allowlist.yaml
    ```
 
 5. In Docker Desktop, under Settings, Resources, File sharing, share: this repo, any project directories that you'd like the agent to work in, and `~/.claude-sandbox`. Docker Desktop adds `/Users` and several other directories by default, choose your own adventure but it's probably a good idea to delete the defaults and only share exactly what you need.
@@ -137,6 +138,6 @@ You should see a Claude Code session open. It will ask whether you trust the dir
 
 The first response after llama-server starts will be significantly slower than subsequent prompts, because the model has to process the whole prompt, including several thousand tokens of system prompts, tool definitions, and project instructions. On the next prompt, even though the whole session is sent to `llama-server` again, it uses its prompt cache and only processes the new tokens. A new agent session benefits from this too, since it shares much of its prompt with earlier sessions. If every prompt is very slow, there could be something wrong with your cache configuration causing `llama-server` to reprocess prompts every time. See the [model README](./model/README.md) for debug steps and how to benchmark different models.
 
-The agent can only reach the gateway and the [egress proxy](egress/README.md). The proxy allows package installs from npm and reads from public GitHub repos over HTTPS, and refuses and logs any other HTTPS request. Plain HTTP has no way out at all. When something is blocked, the agent says so on a line starting `Egress blocked:` (see the [sample rules](agent/claude-sandbox.example/README.md)).
+The agent can only reach the gateway and the [egress proxy](egress/README.md). With the example allowlist, the proxy allows package installs from npm and reads from public GitHub repos over HTTPS, and refuses and logs any other HTTPS request. Plain HTTP has no way out at all. When something is blocked, the agent says so on a line starting `Egress blocked:` (see the [sample rules](agent/claude-sandbox.example/README.md)).
 
 Each directory's README covers its options, logs and checks.

@@ -1,4 +1,4 @@
-import { allowlist } from './allowlist.ts';
+import type { Allowlist } from './types/Allowlist.ts';
 
 // Why a request in a tunnel is refused, or null to send it. A CDN picks the site from the SNI and
 // Host, and a server from an absolute URL in the request line, so each name must be the CONNECT
@@ -12,6 +12,7 @@ export function requestRefusalReason({
   hostHeaders,
   hasUpgradeHeader,
   hasBody,
+  allowlist,
 }: {
   connectHost: string;
   sni: string | undefined;
@@ -20,6 +21,7 @@ export function requestRefusalReason({
   hostHeaders: string[];
   hasUpgradeHeader: boolean;
   hasBody: boolean; // whether the head says a body follows
+  allowlist: Allowlist;
 }): string | null {
   if (sni !== connectHost) {
     return "SNI doesn't match the tunnel";

@@ -1,0 +1,27 @@
+# The egress proxy's allowlist. Copy this file to allowlist.yaml in this folder
+# and edit the copy, which git ignores.
+#
+# A request is allowed when a rule lists its host, exactly, and its method, and
+# the rule's pathPattern, a JavaScript regular expression, matches its whole
+# path and query. Single quotes keep each backslash as written.
+#
+# The agent learns the hosts from its rules file, so keep
+# ~/.claude-sandbox/rules/sandbox.md in step with this file.
+
+rules:
+  # Installs, single files from public repos, and issues, pull requests and
+  # other API reads. npm publish is a PUT, so it's refused.
+  - hosts: [registry.npmjs.org, raw.githubusercontent.com, api.github.com]
+    methods: [GET, HEAD]
+    pathPattern: '/.*'
+
+  # The two requests of git clone and git fetch. git push uses
+  # git-receive-pack, so it's refused. An owner can't start with a dot, so it
+  # can't be "..". A repository can, as .github does, and a ".." there only
+  # shortens the path to /git-upload-pack or /info/refs, both reads.
+  - hosts: [github.com]
+    methods: [GET]
+    pathPattern: '/[\w-][\w.-]*/[\w.-]+/info/refs\?service=git-upload-pack'
+  - hosts: [github.com]
+    methods: [POST]
+    pathPattern: '/[\w-][\w.-]*/[\w.-]+/git-upload-pack'

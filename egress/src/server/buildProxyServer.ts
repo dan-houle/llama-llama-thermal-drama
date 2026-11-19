@@ -2,6 +2,7 @@ import { createServer, type Server } from 'node:http';
 import type { Socket } from 'node:net';
 import { createSecureContext } from 'node:tls';
 import type { Logger } from 'pino';
+import type { Allowlist } from '../policy/types/Allowlist.ts';
 import { serveConnect } from '../tunnel/serveConnect.ts';
 import type { Timeouts } from '../tunnel/types/Timeouts.ts';
 import { refuseRequestOutsideTunnel } from './refuseRequestOutsideTunnel.ts';
@@ -12,12 +13,14 @@ export function buildProxyServer({
   leafKey,
   maxConnections,
   timeouts,
+  allowlist,
 }: {
   logger: Logger;
   leafCert: string;
   leafKey: string;
   maxConnections: number;
   timeouts: Timeouts;
+  allowlist: Allowlist;
 }): Server {
   // One for every tunnel, since the leaf names every allowed host.
   const secureContext = createSecureContext({ cert: leafCert, key: leafKey });
@@ -46,6 +49,7 @@ export function buildProxyServer({
       head,
       secureContext,
       timeouts,
+      allowlist,
       logger,
     }).catch((err: unknown) => {
       socket.destroy();

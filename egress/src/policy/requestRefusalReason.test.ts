@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { exampleAllowlist } from './exampleAllowlist.mock.ts';
 import { requestRefusalReason } from './requestRefusalReason.ts';
 
 const allowed = {
@@ -10,6 +11,7 @@ const allowed = {
   hostHeaders: ['registry.npmjs.org'],
   hasUpgradeHeader: false,
   hasBody: false,
+  allowlist: exampleAllowlist,
 };
 
 // A request whose names all match a tunnel to host.
@@ -22,6 +24,7 @@ function requestTo(host: string, method: string, requestTarget: string) {
     hostHeaders: [host],
     hasUpgradeHeader: false,
     hasBody: false,
+    allowlist: exampleAllowlist,
   };
 }
 
@@ -203,6 +206,20 @@ test('refuses git push, pages and path tricks on github.com', () => {
 test('refuses everything in a tunnel to a host with no rules', () => {
   assert.equal(
     requestRefusalReason(requestTo('discord.com', 'GET', '/')),
+    'method or path not allowed',
+  );
+});
+
+test('checks the rules of the allowlist it is given', () => {
+  const allowlist = new Map([
+    ['registry.npmjs.org', [{ methods: ['PUT'], pathPattern: /^(?:\/lodash)$/ }]],
+  ]);
+  assert.equal(
+    requestRefusalReason({ ...requestTo('registry.npmjs.org', 'PUT', '/lodash'), allowlist }),
+    null,
+  );
+  assert.equal(
+    requestRefusalReason({ ...requestTo('registry.npmjs.org', 'GET', '/lodash'), allowlist }),
     'method or path not allowed',
   );
 });
