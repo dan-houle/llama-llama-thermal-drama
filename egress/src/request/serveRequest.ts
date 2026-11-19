@@ -4,6 +4,7 @@ import type { Logger } from 'pino';
 import { BodySampler } from '../log/BodySampler.ts';
 import { logRequestOutcome } from '../log/logRequestOutcome.ts';
 import { requestRefusalReason } from '../policy/requestRefusalReason.ts';
+import type { Allowlist } from '../policy/types/Allowlist.ts';
 import { abortWhenClientLeaves } from '../util/abortWhenClientLeaves.ts';
 import { millisecondsSince } from '../util/millisecondsSince.ts';
 import { hasSupportedTransferEncoding } from './hasSupportedTransferEncoding.ts';
@@ -22,6 +23,7 @@ export async function serveRequest({
   sni,
   siteAgent,
   siteIdleTimeoutMs,
+  allowlist,
   logger,
 }: {
   req: IncomingMessage;
@@ -31,6 +33,7 @@ export async function serveRequest({
   sni: string | undefined;
   siteAgent: Agent;
   siteIdleTimeoutMs: number;
+  allowlist: Allowlist;
   logger: Logger;
 }): Promise<void> {
   const startedAt = performance.now();
@@ -49,6 +52,7 @@ export async function serveRequest({
     // Node's server passes an upgrade here, since nothing listens for 'upgrade'.
     hasUpgradeHeader: req.headers.upgrade !== undefined,
     hasBody: requestHasBody(req.headers),
+    allowlist,
   });
 
   let ending: RequestEnding;
