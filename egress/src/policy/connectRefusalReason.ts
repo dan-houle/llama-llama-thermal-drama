@@ -1,8 +1,14 @@
 import type { ParsedConnectTarget } from '../tunnel/types/ParsedConnectTarget.ts';
-import { allowlist } from './allowlist.ts';
+import type { Allowlist } from './types/Allowlist.ts';
 
 // Why a CONNECT is refused, or null to open the tunnel.
-export function connectRefusalReason(parsedConnectTarget: ParsedConnectTarget): string | null {
+export function connectRefusalReason({
+  parsedConnectTarget,
+  allowlist,
+}: {
+  parsedConnectTarget: ParsedConnectTarget;
+  allowlist: Allowlist;
+}): string | null {
   if (parsedConnectTarget.port !== 443) {
     return 'port not allowed';
   }
