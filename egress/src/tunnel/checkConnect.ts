@@ -1,5 +1,6 @@
 import { addressRefusalReason } from '../policy/addressRefusalReason.ts';
 import { connectRefusalReason } from '../policy/connectRefusalReason.ts';
+import type { Allowlist } from '../policy/types/Allowlist.ts';
 import { errorMessage } from '../util/errorMessage.ts';
 import { lookupIpv4Addresses } from './lookupIpv4Addresses.ts';
 import { parseConnectTarget } from './parseConnectTarget.ts';
@@ -7,7 +8,13 @@ import type { ConnectCheckResult } from './types/ConnectCheckResult.ts';
 
 // Decides a CONNECT from its target: the host must be allowed, on port 443, and resolve to public
 // addresses only.
-export async function checkConnect(connectTarget: string): Promise<ConnectCheckResult> {
+export async function checkConnect({
+  connectTarget,
+  allowlist,
+}: {
+  connectTarget: string;
+  allowlist: Allowlist;
+}): Promise<ConnectCheckResult> {
   const parsedConnectTarget = parseConnectTarget(connectTarget);
   if (parsedConnectTarget === null) {
     const clientMessage = 'CONNECT target must be host:port';
@@ -15,7 +22,7 @@ export async function checkConnect(connectTarget: string): Promise<ConnectCheckR
   }
 
   // Before the lookup, so a refused name never reaches a DNS resolver.
-  const targetRefusalReason = connectRefusalReason(parsedConnectTarget);
+  const targetRefusalReason = connectRefusalReason({ parsedConnectTarget, allowlist });
   if (targetRefusalReason !== null) {
     return { result: 'refused', reason: targetRefusalReason };
   }

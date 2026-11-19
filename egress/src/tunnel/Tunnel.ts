@@ -5,6 +5,7 @@ import type { Duplex } from 'node:stream';
 import { finished } from 'node:stream/promises';
 import { TLSSocket } from 'node:tls';
 import type { Logger } from 'pino';
+import type { Allowlist } from '../policy/types/Allowlist.ts';
 import { refuseConnectInTunnel } from '../request/refuseConnectInTunnel.ts';
 import { refuseOverlappingRequest } from '../request/refuseOverlappingRequest.ts';
 import { serveRequest } from '../request/serveRequest.ts';
@@ -19,6 +20,7 @@ export class Tunnel {
   private readonly connectHost: string;
   private readonly siteIpAddress: string;
   private readonly timeouts: Timeouts;
+  private readonly allowlist: Allowlist;
   private readonly logger: Logger;
   private readonly tlsSocket: TLSSocket;
   private readonly clientWaitTimer: ClientWaitTimer;
@@ -35,12 +37,14 @@ export class Tunnel {
     siteIpAddress,
     secureContext,
     timeouts,
+    allowlist,
     logger,
   }: TunnelOptions) {
     this.clientSocket = clientSocket;
     this.connectHost = connectHost;
     this.siteIpAddress = siteIpAddress;
     this.timeouts = timeouts;
+    this.allowlist = allowlist;
     this.logger = logger;
 
     // Bytes sent right behind the CONNECT must reach the TLS socket first.
@@ -165,6 +169,7 @@ export class Tunnel {
       sni: this.sni(),
       siteAgent: this.siteAgent,
       siteIdleTimeoutMs: this.timeouts.siteIdleTimeoutMs,
+      allowlist: this.allowlist,
       logger: this.logger,
     }).catch((err: unknown) => {
       res.destroy();
