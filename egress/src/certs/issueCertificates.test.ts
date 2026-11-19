@@ -25,6 +25,13 @@ test('signs a leaf for exactly the given hosts with a new CA', () => {
   }
 });
 
+test('signs a leaf with no names when there are no hosts', () => {
+  const { caCert, leafCert } = issueCertificates([]);
+  const leaf = new X509Certificate(leafCert);
+  assert.ok(leaf.verify(new X509Certificate(caCert).publicKey));
+  assert.equal(leaf.subjectAltName, undefined);
+});
+
 test("returns the leaf's own key", () => {
   const { leafCert, leafKey } = issueCertificates(hosts);
   assert.ok(new X509Certificate(leafCert).checkPrivateKey(createPrivateKey(leafKey)));

@@ -21,13 +21,19 @@ subjectKeyIdentifier = hash
 // Made with openssl, since Node can't make certificates. The CA's key is deleted with the working
 // directory, so even a compromised proxy can't issue a certificate for another name.
 export function issueCertificates(hosts: string[]): Certificates {
-  const leafExtensions = `basicConstraints = critical, CA:FALSE
+  let leafExtensions = `basicConstraints = critical, CA:FALSE
 keyUsage = critical, digitalSignature
 extendedKeyUsage = serverAuth
-subjectAltName = ${hosts.map((host) => `DNS:${host}`).join(', ')}
 subjectKeyIdentifier = hash
 authorityKeyIdentifier = keyid
 `;
+
+  // openssl refuses an empty subjectAltName. With no hosts every CONNECT is refused, so a leaf
+  // without names is never used.
+  if (hosts.length > 0) {
+    leafExtensions += `subjectAltName = ${hosts.map((host) => `DNS:${host}`).join(', ')}\n`;
+  }
+
   // Random, so a client that remembers serials never sees the same one from two CAs.
   const leafSerial = `0x${randomBytes(16).toString('hex')}`;
 
