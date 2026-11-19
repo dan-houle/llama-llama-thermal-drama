@@ -88,7 +88,7 @@ A request is allowed when a rule lists its host and its method, and the rule's p
 - A method is one Node's HTTP parser accepts, in capitals.
 - `pathPattern` is a JavaScript regular expression that must match the request line's whole target, query included, as if it began with `^` and ended with `$`. So `/.*` allows any path and query, and a pattern with no `\?…` part refuses any request with a query. Single quotes keep each backslash as written; in double quotes YAML reads it as an escape.
 - A pattern runs against paths the agent chooses, so one that backtracks badly could stall the proxy and every tunnel with it, though nothing gets out while it's stalled. Keep patterns simple.
-- The file is checked against a schema at start, unknown keys included, and a file that's missing or not valid stops the proxy ("Failures").
+- Unknown keys are refused. A file that's missing or not valid stops the proxy at start ("Failures").
 
 The example allows:
 
@@ -177,17 +177,17 @@ The idle limits count bytes either way, so a download, upload or clone that keep
 
 ## Code
 
-| Path           | What's in it                                                                                                                                                                                         |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/main.ts`  | Startup: config, logger, certificates, listener                                                                                                                                                      |
-| `src/config/`  | Defaults, and `resolveConfig` to read the variables over them                                                                                                                                        |
-| `src/certs/`   | `issueCertificates`, the CA and leaf made at each start                                                                                                                                              |
-| `src/server/`  | `buildProxyServer`, the listener; `refuseRequestOutsideTunnel`; `sendProxyAnswer`                                                                                                                    |
-| `src/tunnel/`  | `serveConnect`, one CONNECT from start to its log line; `checkConnect`, its checks; `Tunnel`, the tunnel it opens; and `ClientWaitTimer`, its waits for the client                                   |
-| `src/request/` | `serveRequest`, one request in a tunnel from start to its log line; its refusals; and `sendToSite`, the new request, with its options and headers                                                    |
-| `src/policy/`  | The allowlist file's schema, `parseAllowlist` and `buildAllowlist`; the credential headers; and `connectRefusalReason`, `addressRefusalReason` and `requestRefusalReason`, the checks under "Checks" |
-| `src/log/`     | The logger's options, the tunnel's and request's lines, and `BodySampler`, the request body sample                                                                                                   |
-| `src/util/`    | Small helpers for errors, timing and a client that leaves                                                                                                                                            |
+| Path           | What's in it                                                                                                                                                       |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `src/main.ts`  | Startup: config, logger, certificates, listener                                                                                                                    |
+| `src/config/`  | Defaults, and `resolveConfig` to read the variables over them                                                                                                      |
+| `src/certs/`   | `issueCertificates`, the CA and leaf made at each start                                                                                                            |
+| `src/server/`  | `buildProxyServer`, the listener; `refuseRequestOutsideTunnel`; `sendProxyAnswer`                                                                                  |
+| `src/tunnel/`  | `serveConnect`, one CONNECT from start to its log line; `checkConnect`, its checks; `Tunnel`, the tunnel it opens; and `ClientWaitTimer`, its waits for the client |
+| `src/request/` | `serveRequest`, one request in a tunnel from start to its log line; its refusals; and `sendToSite`, the new request, with its options and headers                  |
+| `src/policy/`  | `parseAllowlist` and its schema; the credential headers; and `connectRefusalReason`, `addressRefusalReason` and `requestRefusalReason`, the checks under "Checks"  |
+| `src/log/`     | The logger's options, the tunnel's and request's lines, and `BodySampler`, the request body sample                                                                 |
+| `src/util/`    | Small helpers for errors, timing and a client that leaves                                                                                                          |
 
 `serveConnect` checks a CONNECT, then constructs a `Tunnel` and awaits its `run()` method. Each instance owns the client-facing TLS socket, HTTP parser, timer, site connection pool and outcome state for that connection. The client can send multiple requests through the same tunnel by reusing its TLS connection; an accepted CONNECT on another connection creates another instance, even for the same host. When the TLS socket closes, `run()` stops the timer, destroys the site connection pool and returns the outcome for `serveConnect` to log.
 

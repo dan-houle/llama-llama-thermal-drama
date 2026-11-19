@@ -1,7 +1,7 @@
 import type { Allowlist } from './types/Allowlist.ts';
 
-// allowlists/allowlist.example.yaml as parseAllowlist reads it. parseAllowlist's test checks the two
-// match, so the tests of the checks cover the rules users copy.
+// allowlists/allowlist.example.yaml as parseAllowlist reads it. parseAllowlist.test.ts keeps the
+// two equal, so the checks' tests cover the rules users copy.
 const readAnyPath = { methods: ['GET', 'HEAD'], pathPattern: /^(?:\/.*)$/ };
 
 export const exampleAllowlist: Allowlist = new Map([

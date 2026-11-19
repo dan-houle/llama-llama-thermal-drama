@@ -279,7 +279,7 @@ Compared with this plan's documentation and CVE hosts:
 
 ## Proposed order
 
-1. **Docs and CVE hosts.** `allowlist.example.yaml`, with one shared rule for the hosts that allow `GET` and `HEAD` of any path, and `www.w3.org`'s `/TR/` rule. Then its tests, `egress/README.md`'s "Allowlist" section, and `sandbox.md`.
+1. **Docs and CVE hosts.** `allowlist.example.yaml`, with one shared rule for the hosts that allow `GET` and `HEAD` of any path, and `www.w3.org`'s `/TR/` rule. Then `exampleAllowlist.mock.ts` and the tests, `egress/README.md`'s "Allowlist" section, and `sandbox.md`.
 2. **GitLab and Codeberg,** with the credential and query changes and their tests.
 3. **WebFetch,** if chosen.
 4. **Registries,** each when a tool for it is in the image, with a discovery run.

@@ -103,7 +103,7 @@ I (Dan) will also do my best to write docs and comments mostly by hand so you do
    UPSTREAM_API_KEY=KEY_FROM_FILE
    ```
 
-4. Copy the sample settings and sandbox rules into the agent's config directory, and the example allowlist to your own. [`agent/claude-sandbox.example/`](agent/claude-sandbox.example/README.md) describes each file; the rules tell the agent what it can reach on the network. The allowlist is what the egress proxy lets through ([`egress/README.md`](egress/README.md), "Allowlist"), so when you change one, change the other to match.
+4. Copy the sample settings and sandbox rules into the agent's config directory, and the example allowlist to `egress/allowlists/allowlist.yaml`. [`agent/claude-sandbox.example/`](agent/claude-sandbox.example/README.md) describes each file. The rules tell the agent what it can reach on the network, and the allowlist is what the egress proxy lets through ([`egress/README.md`](egress/README.md), "Allowlist"), so keep the two in step.
 
    ```sh
    mkdir -p ~/.claude-sandbox/rules
