@@ -17,7 +17,7 @@ const Port = integerBetween(1, 65535, 'a port');
 const Seconds = integerBetween(1, 3600, 'a number of seconds');
 const ConnectionCount = integerBetween(1, 4096, 'a number');
 
-// pino's levels.
+// The Logger's levels.
 const LogLevel = Type.Union([
   Type.Literal('trace'),
   Type.Literal('debug'),

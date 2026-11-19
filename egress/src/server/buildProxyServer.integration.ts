@@ -6,12 +6,12 @@ import { once } from 'node:events';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import * as https from 'node:https';
 import { connect, createServer, type AddressInfo, type Socket } from 'node:net';
-import { duplexPair, type Duplex } from 'node:stream';
+import { duplexPair, Writable, type Duplex } from 'node:stream';
 import { connect as connectTls, type TLSSocket } from 'node:tls';
 import { setImmediate, setTimeout as delay } from 'node:timers/promises';
 import { gzipSync } from 'node:zlib';
-import { pino } from 'pino';
 import { issueCertificates } from '../certs/issueCertificates.ts';
+import { Logger } from '../log/Logger.ts';
 import { connectRefusalReason } from '../policy/connectRefusalReason.ts';
 import { exampleAllowlist } from '../policy/exampleAllowlist.mock.ts';
 import { requestRefusalReason } from '../policy/requestRefusalReason.ts';
@@ -1453,10 +1453,14 @@ async function startProxy(
   limits: { maxConnections?: number; timeouts?: Partial<Timeouts> } = {},
 ): Promise<{ port: number; lines: Record<string, unknown>[]; proxy: Server }> {
   const lines: Record<string, unknown>[] = [];
-  const logger = pino(
-    { level: 'trace', base: null },
-    { write: (line: string) => lines.push(JSON.parse(line) as Record<string, unknown>) },
-  );
+  // The logger writes each line as one chunk.
+  const collector = new Writable({
+    write(chunk: Buffer, _encoding, callback) {
+      lines.push(JSON.parse(chunk.toString()) as Record<string, unknown>);
+      callback();
+    },
+  });
+  const logger = new Logger({ level: 'trace', destinations: [collector] });
   const proxy = buildProxyServer({
     logger,
     leafCert: proxyCertificates.leafCert,

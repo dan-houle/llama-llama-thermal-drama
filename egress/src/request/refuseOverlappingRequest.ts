@@ -1,5 +1,5 @@
 import type { IncomingMessage } from 'node:http';
-import type { Logger } from 'pino';
+import type { Logger } from '../log/Logger.ts';
 import { logRequestOutcome } from '../log/logRequestOutcome.ts';
 
 const REASON = 'another request is in progress';

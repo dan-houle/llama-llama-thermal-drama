@@ -2,7 +2,7 @@ import { once } from 'node:events';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { request, type Agent } from 'node:https';
 import { finished } from 'node:stream/promises';
-import type { Logger } from 'pino';
+import type { Logger } from '../log/Logger.ts';
 import { sendProxyAnswer } from '../server/sendProxyAnswer.ts';
 import { buildSiteRequestOptions } from './buildSiteRequestOptions.ts';
 import { siteFailureMessage } from './siteFailureMessage.ts';

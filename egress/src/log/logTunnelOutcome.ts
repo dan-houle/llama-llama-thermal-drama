@@ -1,5 +1,5 @@
-import type { Logger } from 'pino';
 import type { TunnelOutcome } from '../tunnel/types/TunnelOutcome.ts';
+import type { Logger } from './Logger.ts';
 
 export function logTunnelOutcome(logger: Logger, outcome: TunnelOutcome): void {
   const message = `tunnel ${outcome.result}`;

@@ -1,7 +1,7 @@
 import type { IncomingMessage } from 'node:http';
 import type { Socket } from 'node:net';
 import type { SecureContext } from 'node:tls';
-import type { Logger } from 'pino';
+import type { Logger } from '../log/Logger.ts';
 import { logTunnelOutcome } from '../log/logTunnelOutcome.ts';
 import type { Allowlist } from '../policy/types/Allowlist.ts';
 import { millisecondsSince } from '../util/millisecondsSince.ts';

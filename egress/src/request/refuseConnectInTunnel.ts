@@ -1,6 +1,6 @@
 import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
-import type { Logger } from 'pino';
+import type { Logger } from '../log/Logger.ts';
 import { logRequestOutcome } from '../log/logRequestOutcome.ts';
 import { sendProxyAnswerOnSocket } from '../tunnel/sendProxyAnswerOnSocket.ts';
 
