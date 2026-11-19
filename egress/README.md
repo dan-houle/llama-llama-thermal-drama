@@ -123,7 +123,7 @@ To run `pnpm start` alongside the container, give it a port and a log file of it
 
 Each line is JSON, to stdout and to `EGRESS_LOG_FILE`: `level` and `time`, the fields below in the order listed, then `msg`. `EGRESS_LOG_LEVEL` sets how much is kept: at `warn` only refusals and failures, and at `error` no records at all.
 
-At start the proxy logs `listening` with its `host`, `port` and `caCert`, and the `allowlist` it enforces: each host with its rules, each pattern as compiled, such as `^(?:\/.*)$`.
+At start the proxy logs `listening` with its `host`, `port`, `caCert` and `allowlistFile`.
 
 A request in a tunnel gets one line once its response has ended, or once it has been refused:
 
