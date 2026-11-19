@@ -4,7 +4,7 @@ A proposal, drafted 2026-11-15 and not yet agreed. Nothing here is built. It wid
 
 ## Where things stand
 
-- The allowlist, `egress/src/policy/allowlist.ts`, names hosts exactly and gives each host rules for methods and paths. The proxy's certificate names each host too. A bare domain such as `google.com` covers only that exact name, and there are no wildcards.
+- The allowlist, a YAML file each user copies from `egress/allowlists/allowlist.example.yaml`, names hosts exactly, and each rule gives methods and a path pattern for the hosts it lists. The proxy's certificate names each host too. A bare domain such as `google.com` covers only that exact name, and there are no wildcards.
 - The threat model's test (`egress-control.md`) is whether an attacker can read what is sent to a destination. On a docs site its owner runs, only the owner reads the logs, so a `GET` there passes. The exceptions are hosts that fetch a URL named in a request, and hosts that show their users who read their content, such as download counts. `egress-control.md` already lists the second as a slow leak.
 - PyPI, `nodejs.org` and `codeload.github.com` wait until something needs them (`egress/README.md`, "Allowlist").
 - Credential headers are removed from every request. The list is `egress/src/policy/credentialHeaders.ts`: `authorization`, `proxy-authorization`, `cookie` and `x-api-key`.
@@ -279,7 +279,7 @@ Compared with this plan's documentation and CVE hosts:
 
 ## Proposed order
 
-1. **Docs and CVE hosts.** `allowlist.ts`, with one shared rule for the hosts that allow `GET` and `HEAD` of any path, and `www.w3.org`'s `/TR/` rule. Then its tests, `egress/README.md`'s "Allowlist" section, and `sandbox.md`.
+1. **Docs and CVE hosts.** `allowlist.example.yaml`, with one shared rule for the hosts that allow `GET` and `HEAD` of any path, and `www.w3.org`'s `/TR/` rule. Then its tests, `egress/README.md`'s "Allowlist" section, and `sandbox.md`.
 2. **GitLab and Codeberg,** with the credential and query changes and their tests.
 3. **WebFetch,** if chosen.
 4. **Registries,** each when a tool for it is in the image, with a discovery run.

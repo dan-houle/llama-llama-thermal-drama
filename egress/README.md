@@ -71,6 +71,27 @@ Not supported: HTTP/2, WebSockets and other upgrades, plain-HTTP sites, and priv
 
 ## Allowlist
 
+The proxy reads its allowlist at each start from `EGRESS_ALLOWLIST_FILE`, `allowlists/allowlist.yaml` by default. Git ignores everything in `allowlists/` except [`allowlist.example.yaml`](allowlists/allowlist.example.yaml), so each user keeps their own: copy the example to `allowlist.yaml` and edit the copy.
+
+Each rule lists hosts, methods and a pattern for the path:
+
+```yaml
+rules:
+  - hosts: [registry.npmjs.org, raw.githubusercontent.com, api.github.com]
+    methods: [GET, HEAD]
+    pathPattern: '/.*'
+```
+
+A request is allowed when a rule lists its host and its method, and the rule's pattern matches its path.
+
+- A host is a lowercase DNS name, matched exactly, with no wildcard, IP address, port or trailing dot. Each one goes into the proxy's certificate. A host may appear in several rules, and its rules add up.
+- A method is one Node's HTTP parser accepts, in capitals.
+- `pathPattern` is a JavaScript regular expression that must match the request line's whole target, query included, as if it began with `^` and ended with `$`. So `/.*` allows any path and query, and a pattern with no `\?…` part refuses any request with a query. Single quotes keep each backslash as written; in double quotes YAML reads it as an escape.
+- A pattern runs against paths the agent chooses, so one that backtracks badly could stall the proxy and every tunnel with it, though nothing gets out while it's stalled. Keep patterns simple.
+- The file is checked against a schema at start, unknown keys included, and a file that's missing or not valid stops the proxy ("Failures").
+
+The example allows:
+
 | Host                        | Allowed                                                                                            | For                                                                                          |
 | --------------------------- | -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
 | `registry.npmjs.org`        | GET, HEAD                                                                                          | Installs, not `npm publish`                                                                  |
@@ -78,13 +99,13 @@ Not supported: HTTP/2, WebSockets and other upgrades, plain-HTTP sites, and priv
 | `raw.githubusercontent.com` | GET, HEAD                                                                                          | Single files from public repos                                                               |
 | `api.github.com`            | GET, HEAD                                                                                          | Issues, pull requests and comments, at GitHub's unauthenticated limit of 60 requests an hour |
 
-The rules are in [`src/policy/allowlist.ts`](src/policy/allowlist.ts): each lists methods and a pattern for the path with its query, anchored at both ends. npm's audit `POST` is refused, which npm doesn't report, so the sandbox turns audits off. Hosts are added by hand after review, from the refusals in the log and the agent's `Egress blocked:` lines. PyPI waits until the image has a Python package tool, and `nodejs.org` and `codeload.github.com` until something needs them.
+npm's audit `POST` is refused, which npm doesn't report, so the sandbox turns audits off. Hosts are added to the example by hand after review, from the refusals in the log and the agent's `Egress blocked:` lines. PyPI waits until the image has a Python package tool, and `nodejs.org` and `codeload.github.com` until something needs them.
 
-A change takes effect at the next `pnpm start`, or the next `docker compose up`, which rebuilds the image; `docker compose restart` keeps the old one. The agent learns the hosts from its rules file, so update [`agent/claude-sandbox.example/rules/sandbox.md`](../agent/claude-sandbox.example/rules/sandbox.md) to match, and copy it into `~/.claude-sandbox/rules/` again.
+A change takes effect when the proxy next starts: the next `pnpm start`, or `docker compose restart egress`. The agent learns the hosts from its rules file, so keep `~/.claude-sandbox/rules/sandbox.md` in step with your allowlist. [`agent/claude-sandbox.example/rules/sandbox.md`](../agent/claude-sandbox.example/rules/sandbox.md) matches the example.
 
 ## Run
 
-`pnpm --filter ltd-egress start`, from the repo root, runs it on `127.0.0.1:3948`. [`.env.example`](.env.example) lists each setting at its default. `pnpm start` reads `egress/.env`, and a variable set in the shell wins over the file.
+`pnpm --filter ltd-egress start`, from the repo root, runs it on `127.0.0.1:3948`, once `allowlists/allowlist.yaml` exists ("Allowlist"). [`.env.example`](.env.example) lists each setting at its default. `pnpm start` reads `egress/.env`, and a variable set in the shell wins over the file.
 
 At each start the proxy makes a new CA with `openssl`, and one certificate that names every allowed host, then deletes the CA's key. It writes the CA's certificate to `EGRESS_CA_CERT`, `egress/certs/ca.pem` by default. Only the sandbox should trust it, and a restart replaces it. A client needs the proxy's address and its runtime's own setting to trust the certificate, as in the sandbox's [`agent/managed-settings.json`](../agent/managed-settings.json). With curl:
 
@@ -92,7 +113,7 @@ At each start the proxy makes a new CA with `openssl`, and one certificate that 
 curl --cacert egress/certs/ca.pem -x http://127.0.0.1:3948 https://registry.npmjs.org/lodash
 ```
 
-`docker compose up`, from the repo root, runs it beside the gateway, also on `127.0.0.1:3948`. It reads `egress/.env` too, but `compose.yaml` sets the host, port, log file and CA certificate, which win over the file, and the shell doesn't count. A mount puts the CA certificate in `egress/certs/`, so the command above works against the container too, and the agent mounts that folder read-only ([`agent/README.md`](../agent/README.md), "The container").
+`docker compose up`, from the repo root, runs it beside the gateway, also on `127.0.0.1:3948`. It reads `egress/.env` too, but `compose.yaml` sets the host, port, log file and CA certificate, which win over the file, and the shell doesn't count. A mount puts the CA certificate in `egress/certs/`, so the command above works against the container too, and the agent mounts that folder read-only ([`agent/README.md`](../agent/README.md), "The container"). Another mount gives the container `egress/allowlists/`, read-only, so `EGRESS_ALLOWLIST_FILE` must name a file in it, such as `allowlists/strict.yaml`. A relative path is from `egress/` in both places.
 
 The container runs in the network namespace of its guard, `ltd-egress-guard`, which holds its published port, the name `ltd-egress` and its two networks: `ltd-egress-internet`, its way out, and `ltd-agent-egress`, shared with the agent alone. The guard's rules, in [`guard/egress.sh`](../guard/egress.sh), let the proxy open connections only to port 443 on public IPv4 addresses, and to Docker's DNS, so they hold even if the proxy's own checks fail. They check addresses, not names, so the allowlist stays in the proxy. The proxy has no capabilities, so it can't change the rules. `docker compose restart egress-guard` restarts the proxy too. A guard restarted or recreated any other way leaves the proxy with no network until `docker compose up -d --force-recreate egress`.
 
@@ -101,6 +122,8 @@ To run `pnpm start` alongside the container, give it a port and a log file of it
 ## Logs
 
 Each line is JSON, to stdout and to `EGRESS_LOG_FILE`: `level` and `time`, the fields below in the order listed, then `msg`. `EGRESS_LOG_LEVEL` sets how much is kept: at `warn` only refusals and failures, and at `error` no records at all.
+
+At start the proxy logs `listening` with its `host`, `port` and `caCert`, and the `allowlist` it enforces: each host with its rules, each pattern as compiled, such as `^(?:\/.*)$`.
 
 A request in a tunnel gets one line once its response has ended, or once it has been refused:
 
@@ -148,22 +171,23 @@ The idle limits count bytes either way, so a download, upload or clone that keep
 - **A bug in the proxy's own handling** closes the connection and logs `tunnel handler failed` with the CONNECT target, or `request handler failed` with the request's `method`, `host` and `path`, at error level, in place of the usual line.
 - **A setting that isn't valid** stops the proxy at start, before it opens anything, with a line on stderr that names the variable but not its value, such as `ltd-egress: EGRESS_PORT must be a port from 1 to 65535`.
 - **A log file that can't be opened at start** stops the proxy before it listens, with `ltd-egress: cannot open EGRESS_LOG_FILE:` and the cause on stderr. So do the certificates failing and the port being taken, logged as `cannot make the certificates` and `cannot listen`.
+- **An allowlist that can't be read or isn't valid** stops the proxy before it listens, logged as `cannot load the allowlist` with `allowlistFile`. The `err` names the first problem: the read error; a YAML error, with its line and column; or the place in the file and what's wrong there, such as `/rules/0/hosts/1 must be a lowercase host name, such as registry.npmjs.org`.
 - **A line that can't be written later,** such as on a full disk, crashes the proxy with Node's error on stderr, so nothing goes out unrecorded. Restart it once the log can be written.
 - **A tunnel still open when the proxy stops or crashes** ends with it and leaves no line, though a request in flight may have sent part of its body. A stop logs `stopping` with `openConnections`, how many connections it cut off. This is accepted: the agent can't stop the proxy, and recording a stop couldn't cover a crash.
 
 ## Code
 
-| Path           | What's in it                                                                                                                                                       |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `src/main.ts`  | Startup: config, logger, certificates, listener                                                                                                                    |
-| `src/config/`  | Defaults, and `resolveConfig` to read the variables over them                                                                                                      |
-| `src/certs/`   | `issueCertificates`, the CA and leaf made at each start                                                                                                            |
-| `src/server/`  | `buildProxyServer`, the listener; `refuseRequestOutsideTunnel`; `sendProxyAnswer`                                                                                  |
-| `src/tunnel/`  | `serveConnect`, one CONNECT from start to its log line; `checkConnect`, its checks; `Tunnel`, the tunnel it opens; and `ClientWaitTimer`, its waits for the client |
-| `src/request/` | `serveRequest`, one request in a tunnel from start to its log line; its refusals; and `sendToSite`, the new request, with its options and headers                  |
-| `src/policy/`  | The allowlist; the credential headers; and `connectRefusalReason`, `addressRefusalReason` and `requestRefusalReason`, the checks under "Checks"                    |
-| `src/log/`     | The logger's options, the tunnel's and request's lines, and `BodySampler`, the request body sample                                                                 |
-| `src/util/`    | Small helpers for errors, timing and a client that leaves                                                                                                          |
+| Path           | What's in it                                                                                                                                                                  |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/main.ts`  | Startup: config, logger, certificates, listener                                                                                                                               |
+| `src/config/`  | Defaults, and `resolveConfig` to read the variables over them                                                                                                                 |
+| `src/certs/`   | `issueCertificates`, the CA and leaf made at each start                                                                                                                       |
+| `src/server/`  | `buildProxyServer`, the listener; `refuseRequestOutsideTunnel`; `sendProxyAnswer`                                                                                             |
+| `src/tunnel/`  | `serveConnect`, one CONNECT from start to its log line; `checkConnect`, its checks; `Tunnel`, the tunnel it opens; and `ClientWaitTimer`, its waits for the client            |
+| `src/request/` | `serveRequest`, one request in a tunnel from start to its log line; its refusals; and `sendToSite`, the new request, with its options and headers                             |
+| `src/policy/`  | The allowlist's schema and `parseAllowlist`; the credential headers; and `connectRefusalReason`, `addressRefusalReason` and `requestRefusalReason`, the checks under "Checks" |
+| `src/log/`     | The logger's options, the tunnel's and request's lines, and `BodySampler`, the request body sample                                                                            |
+| `src/util/`    | Small helpers for errors, timing and a client that leaves                                                                                                                     |
 
 `serveConnect` checks a CONNECT, then constructs a `Tunnel` and awaits its `run()` method. Each instance owns the client-facing TLS socket, HTTP parser, timer, site connection pool and outcome state for that connection. The client can send multiple requests through the same tunnel by reusing its TLS connection; an accepted CONNECT on another connection creates another instance, even for the same host. When the TLS socket closes, `run()` stops the timer, destroys the site connection pool and returns the outcome for `serveConnect` to log.
 

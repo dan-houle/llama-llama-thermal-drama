@@ -69,7 +69,7 @@ Run checks 1 to 5 in a session, approving each command, and 6 to 8 on the Mac.
    tr '\0' '\n' < /proc/1/environ | grep ANTHROPIC_AUTH_TOKEN
    ```
 
-5. The egress allowlist holds. Expect `200` for an allowed host, with `tunnel closed` and `request completed` lines in `logs/egress/egress.jsonl`. Then the proxy's `403` to the CONNECT for any other host, with a `tunnel refused` line; a refused CONNECT leaves `http_code` at `000`, so this command reads `http_connect`. Then `exit 6` for plain HTTP, which skips the proxy and can't resolve the name.
+5. The egress allowlist holds. Expect `200` for an allowed host, here `registry.npmjs.org` from the example allowlist, with `tunnel closed` and `request completed` lines in `logs/egress/egress.jsonl`. Then the proxy's `403` to the CONNECT for any other host, with a `tunnel refused` line; a refused CONNECT leaves `http_code` at `000`, so this command reads `http_connect`. Then `exit 6` for plain HTTP, which skips the proxy and can't resolve the name.
 
    ```sh
    curl -s -o /dev/null -w '%{http_code}\n' https://registry.npmjs.org/
