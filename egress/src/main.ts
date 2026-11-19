@@ -1,12 +1,11 @@
 import { once } from 'node:events';
-import { closeSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
+import { createWriteStream, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { pino } from 'pino';
 import { issueCertificates } from './certs/issueCertificates.ts';
 import type { Certificates } from './certs/types/Certificates.ts';
 import type { Config } from './config/ConfigSchema.ts';
 import { resolveConfig } from './config/resolveConfig.ts';
-import { buildLoggerOptions } from './log/buildLoggerOptions.ts';
+import { Logger } from './log/Logger.ts';
 import { parseAllowlist } from './policy/parseAllowlist.ts';
 import type { Allowlist } from './policy/types/Allowlist.ts';
 import { buildProxyServer } from './server/buildProxyServer.ts';
@@ -22,26 +21,30 @@ try {
 }
 
 // try to open the log file at startup so the process crashes early instead of after listening
+let logFileDescriptor: number;
 try {
   mkdirSync(dirname(config.EGRESS_LOG_FILE), { recursive: true });
-  closeSync(openSync(config.EGRESS_LOG_FILE, 'a'));
+  logFileDescriptor = openSync(config.EGRESS_LOG_FILE, 'a');
 } catch (err) {
   console.error(`ltd-egress: cannot open EGRESS_LOG_FILE: ${errorMessage(err)}`);
   process.exit(1);
 }
 
-const logger = pino(
-  buildLoggerOptions({
-    level: config.EGRESS_LOG_LEVEL,
-    file: config.EGRESS_LOG_FILE,
-  }),
-);
+const logger = new Logger({
+  level: config.EGRESS_LOG_LEVEL,
+  destinations: [
+    process.stdout,
+    createWriteStream(config.EGRESS_LOG_FILE, { fd: logFileDescriptor }),
+  ],
+});
 
+// Each exit waits for the log, since process.exit drops lines still queued.
 let allowlist: Allowlist;
 try {
   allowlist = parseAllowlist(readFileSync(config.EGRESS_ALLOWLIST_FILE, 'utf8'));
 } catch (err) {
   logger.fatal({ allowlistFile: config.EGRESS_ALLOWLIST_FILE, err }, 'cannot load the allowlist');
+  await logger.flush();
   process.exit(1);
 }
 
@@ -52,6 +55,7 @@ try {
   writeFileSync(config.EGRESS_CA_CERT, certificates.caCert);
 } catch (err) {
   logger.fatal({ err }, 'cannot make the certificates');
+  await logger.flush();
   process.exit(1);
 }
 
@@ -77,6 +81,7 @@ try {
   await once(server, 'listening');
 } catch (err) {
   logger.fatal({ err }, 'cannot listen');
+  await logger.flush();
   process.exit(1);
 }
 
@@ -91,10 +96,10 @@ logger.info(
 );
 
 // Open tunnels end with the process, unlogged, so the line says how many connections were open.
-// pino writes out its log on exit.
 function stop(signal: NodeJS.Signals): void {
-  server.getConnections((_error, openConnections) => {
+  server.getConnections(async (_error, openConnections) => {
     logger.info({ signal, openConnections }, 'stopping');
+    await logger.flush();
     process.exit(0);
   });
 }
