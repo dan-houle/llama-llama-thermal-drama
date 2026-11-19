@@ -1,5 +1,5 @@
 import { once } from 'node:events';
-import { closeSync, mkdirSync, openSync, writeFileSync } from 'node:fs';
+import { closeSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { pino } from 'pino';
 import { issueCertificates } from './certs/issueCertificates.ts';
@@ -7,7 +7,8 @@ import type { Certificates } from './certs/types/Certificates.ts';
 import type { Config } from './config/ConfigSchema.ts';
 import { resolveConfig } from './config/resolveConfig.ts';
 import { buildLoggerOptions } from './log/buildLoggerOptions.ts';
-import { allowlist } from './policy/allowlist.ts';
+import { parseAllowlist } from './policy/parseAllowlist.ts';
+import type { Allowlist } from './policy/types/Allowlist.ts';
 import { buildProxyServer } from './server/buildProxyServer.ts';
 import { errorMessage } from './util/errorMessage.ts';
 
@@ -15,8 +16,8 @@ import { errorMessage } from './util/errorMessage.ts';
 let config: Config;
 try {
   config = resolveConfig(process.env);
-} catch (error) {
-  console.error(`ltd-egress: ${errorMessage(error)}`);
+} catch (err) {
+  console.error(`ltd-egress: ${errorMessage(err)}`);
   process.exit(1);
 }
 
@@ -24,8 +25,8 @@ try {
 try {
   mkdirSync(dirname(config.EGRESS_LOG_FILE), { recursive: true });
   closeSync(openSync(config.EGRESS_LOG_FILE, 'a'));
-} catch (error) {
-  console.error(`ltd-egress: cannot open EGRESS_LOG_FILE: ${errorMessage(error)}`);
+} catch (err) {
+  console.error(`ltd-egress: cannot open EGRESS_LOG_FILE: ${errorMessage(err)}`);
   process.exit(1);
 }
 
@@ -35,6 +36,14 @@ const logger = pino(
     file: config.EGRESS_LOG_FILE,
   }),
 );
+
+let allowlist: Allowlist;
+try {
+  allowlist = parseAllowlist(readFileSync(config.EGRESS_ALLOWLIST_FILE, 'utf8'));
+} catch (err) {
+  logger.fatal({ allowlistFile: config.EGRESS_ALLOWLIST_FILE, err }, 'cannot load the allowlist');
+  process.exit(1);
+}
 
 let certificates: Certificates;
 try {
@@ -57,6 +66,7 @@ const server = buildProxyServer({
     tunnelIdleTimeoutMs: config.EGRESS_TUNNEL_IDLE_SECONDS * 1000,
     siteIdleTimeoutMs: config.EGRESS_SITE_IDLE_SECONDS * 1000,
   },
+  allowlist,
 });
 
 process.once('SIGINT', stop);
@@ -69,8 +79,14 @@ try {
   logger.fatal({ err }, 'cannot listen');
   process.exit(1);
 }
+
 logger.info(
-  { host: config.EGRESS_HOST, port: config.EGRESS_PORT, caCert: config.EGRESS_CA_CERT },
+  {
+    host: config.EGRESS_HOST,
+    port: config.EGRESS_PORT,
+    caCert: config.EGRESS_CA_CERT,
+    allowlistFile: config.EGRESS_ALLOWLIST_FILE,
+  },
   'listening',
 );
 
