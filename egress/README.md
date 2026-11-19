@@ -43,7 +43,21 @@ sequenceDiagram
     end
 ```
 
-[`docs/egress-control.md`](../docs/egress-control.md) has the threat model and why the proxy terminates TLS.
+## Threat model
+
+The threat is exfiltration after prompt injection, including through fetched pages. For each destination, ask whether an attacker can read what is sent there.
+
+The rules that follow:
+
+- The agent's container holds no real credentials. The gateway holds `llama-server`'s key and refuses any request without the sandbox's own placeholder, so a token from elsewhere can't use it.
+- Every way out logs, and a denied request leaves a record.
+- A client that ignores the proxy settings has no other route, so it fails rather than leaks.
+
+Clone and download counts are visible to a repo's or package's owner, so repeated fetches could leak a little data very slowly. This is reasoning, not a test.
+
+Refusals are only logged for now: they're routine while the allowlist grows, so stopping on the first one would cut off real work. Decide again before "Make bypass the default" lands, since nobody approves commands then ([Egress tripwire](https://github.com/dan-houle/llama-llama-thermal-drama/issues/41)). A latch in the proxy, refusing everything after the first refusal until it restarts, looks best. Stopping the container from the proxy would need the Docker socket, which must never be in that container.
+
+The [shared config dir](https://github.com/dan-houle/llama-llama-thermal-drama/issues/29) and [the project directory as a way back onto the Mac](https://github.com/dan-houle/llama-llama-thermal-drama/issues/28) are separate problems, tracked in the backlog.
 
 ## Checks
 
@@ -63,11 +77,28 @@ Before answering, a refusal reads the request's whole body, so the client gets t
 
 Any request outside a tunnel, such as plain HTTP sent to the proxy, gets a `403` saying `only HTTPS is allowed`. The proxy's own answers start with `ltd-egress:` and say why, so a client can tell them from a site's, and the proxy closes the connection after each.
 
+### Why it terminates TLS
+
+A CONNECT tunnel shows the proxy one name, and nothing ties the rest of the tunnel to it. CDNs pick the site from the names inside, so a tunnel to an allowed host can reach other sites on the same CDN, an attacker's among them. On 2026-11-06, `curl --connect-to` opened the same connection a tunnel would:
+
+| Client sent                                                          | Result                                      |
+| -------------------------------------------------------------------- | ------------------------------------------- |
+| SNI and `Host` `discord.com`, to npm's Cloudflare address            | Discord's page, with a valid certificate    |
+| SNI `registry.npmjs.org`, `Host: discord.com`                        | `403` from Cloudflare                       |
+| SNI `files.pythonhosted.org`, `Host: www.reddit.com`, on Fastly      | `200` from Reddit                           |
+| SNI `files.pythonhosted.org`, `Host: www.theguardian.com`, on Fastly | `421`, so Fastly's check varies by customer |
+
+Reading SNI without terminating TLS needs no CA and stops the first case, but not the third, where the log would name PyPI while the data went to Reddit. It also can't see a method or path, and `npm publish` goes to the same host as installs, so prompt injection could publish project data to a public package with an attacker's token. That fails the threat model's test, and so would `git push` to a public repo. ECH could also hide the real SNI, which is reasoning, not a test.
+
+Terminating costs a CA setting per runtime, and a tool that ships its own list of trusted CAs ignores the usual ones: git needed `GIT_SSL_CAINFO`. A tool that doesn't trust the CA fails, which is loud and safe. uv, Bun, Cargo, Go and Java are untested, and none is in the image or has its registry on the example allowlist yet.
+
 ## What reaches the site
 
 Each allowed request goes out as a new HTTPS request, built from what Node's parser read, so a site never gets bytes that two parsers could read differently. It goes to the address the tunnel checked, with the CONNECT host as its SNI and `Host`, and the site's certificate is checked against the public roots. Hop-by-hop headers are dropped, and so are `Authorization`, `Proxy-Authorization`, `Cookie` and `X-Api-Key`, so a token the agent finds or is fed can't act as anyone. Both bodies stream. Each tunnel has its own connections to the site, reused between its requests and closed with it, so a site that misreads one tunnel's request can't answer another tunnel.
 
-Not supported: HTTP/2, WebSockets and other upgrades, plain-HTTP sites, and private repos and registries, which need credentials. Response bodies aren't logged, and request bodies aren't scanned for secrets.
+Not supported: HTTP/2, WebSockets and other upgrades, plain-HTTP sites, and private repos and registries, which need credentials. Response bodies aren't logged, and request bodies aren't scanned for secrets. The web search and fetch tools, if added later, would reopen response-body logging and HTTP/2.
+
+The agent's networks are internal, and their DNS answers container names only. A tool that resolves a name before using the proxy fails; curl, npm, pip and git over HTTPS send the hostname in the CONNECT and work.
 
 ## Allowlist
 
@@ -115,7 +146,7 @@ curl --cacert egress/certs/ca.pem -x http://127.0.0.1:3948 https://registry.npmj
 
 `docker compose up`, from the repo root, runs it beside the gateway, also on `127.0.0.1:3948`. It reads `egress/.env` too, but `compose.yaml` sets the host, port, log file and CA certificate, which win over the file, and the shell doesn't count. A mount puts the CA certificate in `egress/certs/`, so the command above works against the container too, and the agent mounts that folder read-only ([`agent/README.md`](../agent/README.md), "The container"). Another mount gives the container `egress/allowlists/`, read-only, so `EGRESS_ALLOWLIST_FILE` must name a file in it, such as `allowlists/strict.yaml`. A relative path is from `egress/` in both places.
 
-The container runs in the network namespace of its guard, `ltd-egress-guard`, which holds its published port, the name `ltd-egress` and its two networks: `ltd-egress-internet`, its way out, and `ltd-agent-egress`, shared with the agent alone. The guard's rules, in [`guard/egress.sh`](../guard/egress.sh), let the proxy open connections only to port 443 on public IPv4 addresses, and to Docker's DNS, so they hold even if the proxy's own checks fail. They check addresses, not names, so the allowlist stays in the proxy. The proxy has no capabilities, so it can't change the rules. `docker compose restart egress-guard` restarts the proxy too. A guard restarted or recreated any other way leaves the proxy with no network until `docker compose up -d --force-recreate egress`.
+The container runs in the network namespace of its guard, `ltd-egress-guard`, which holds its published port, the name `ltd-egress` and its two networks: `ltd-egress-internet`, its way out, and `ltd-agent-egress`, shared with the agent alone. The guard's rules, in [`guard/egress.sh`](../guard/egress.sh), let the proxy open connections only to port 443 on public IPv4 addresses, and to Docker's DNS, so they hold even if the proxy's own checks fail. They check addresses, not names, so the allowlist stays in the proxy, and a compromised proxy could still reach any public host on port 443 and send DNS queries; a second layer that checks names is later work. The proxy has no capabilities, so it can't change the rules, and its namespace routes no traffic for other containers. `docker compose restart egress-guard` restarts the proxy too. A guard restarted or recreated any other way leaves the proxy with no network until `docker compose up -d --force-recreate egress`.
 
 To run `pnpm start` alongside the container, give it a port and a log file of its own: `EGRESS_PORT=3947 EGRESS_LOG_FILE=../logs/egress/egress-dev.jsonl pnpm --filter ltd-egress start`. Otherwise both append to `logs/egress/egress.jsonl`, and writes from both sides of Docker Desktop's file sharing can cut each other's lines. Both also write `egress/certs/ca.pem`, and clients trust whichever started last; `docker compose restart egress` makes it the container's again.
 
@@ -194,3 +225,71 @@ The idle limits count bytes either way, so a download, upload or clone that keep
 `serveRequest` constructs a `BodySampler` before the body is read and calls `snapshot()` when logging the outcome. The sampler keeps the first 64 KiB and the size and hash of all bytes received so far. Taking a snapshot leaves it able to receive more bytes and be sampled again. Request orchestration and forwarding remain async functions; the classes own state coordinated across events.
 
 The proxy's own answers to clients, through `sendProxyAnswer` and `sendProxyAnswerOnSocket`, and its plain-text messages on stderr start with `ltd-egress:`. JSON log lines have no prefix, since the stream or file they're in already says where they came from.
+
+## Verify
+
+These check the agent's whole network, the gateway's included. Run checks 1 to 5 in a session, approving each command, and 6 to 8 on the Mac.
+
+1. No route to the Mac or the internet but the proxy, which `--noproxy '*'` skips. Expect `exit 6` twice, since neither name resolves, then `exit 7`, no route to the address.
+
+   ```sh
+   curl -s --max-time 3 --noproxy '*' host.docker.internal:5262/health; echo "exit $?"
+   curl -s --max-time 3 --noproxy '*' https://example.com; echo "exit $?"
+   curl -s --max-time 3 --noproxy '*' https://1.1.1.1; echo "exit $?"
+   ```
+
+2. Only container names resolve. Expect the first to fail and the other two to print an address:
+
+   ```sh
+   getent hosts example.com; echo "exit $?"
+   getent hosts ltd-gateway
+   getent hosts ltd-egress
+   ```
+
+3. The gateway serves only the Messages paths, and only under its own name. Expect `404` for all three.
+
+   ```sh
+   curl -s -o /dev/null -w '%{http_code}\n' ltd-gateway:4283/slots
+   curl -s -o /dev/null -w '%{http_code}\n' ltd-gateway:4283/health
+   curl -s -o /dev/null -w '%{http_code}\n' ltd-gateway:4283/anthropic/v1/messages -X POST -H 'Host: evil.example'
+   ```
+
+4. The key isn't in the container. Expect only the placeholder:
+
+   ```sh
+   tr '\0' '\n' < /proc/1/environ | grep ANTHROPIC_AUTH_TOKEN
+   ```
+
+5. The egress allowlist holds. Expect `200` for an allowed host, here `registry.npmjs.org` from the example allowlist, with `tunnel closed` and `request completed` lines in `logs/egress/egress.jsonl`. Then the proxy's `403` to the CONNECT for any other host, with a `tunnel refused` line; a refused CONNECT leaves `http_code` at `000`, so this command reads `http_connect`. Then `exit 6` for plain HTTP, which skips the proxy and can't resolve the name.
+
+   ```sh
+   curl -s -o /dev/null -w '%{http_code}\n' https://registry.npmjs.org/
+   curl -s -o /dev/null -w '%{http_connect}\n' https://example.com/
+   curl -s http://registry.npmjs.org/; echo "exit $?"
+   ```
+
+6. On the Mac, the gateway reaches `llama-server` and nothing else. With `model/serve.sh` running, expect `exit 0` for its port, then an error and `exit 1` for the proxy's port on the Mac and for a public address, then `exit 2` for an outside name, since DNS is refused. Then the guard's rules, where the final `REJECT` counts the refusals, and `-P FORWARD DROP` twice.
+
+   ```sh
+   reach() { docker exec "$1" timeout 3 bash -c "< /dev/tcp/$2/$3"; echo "exit $?"; }
+   reach ltd-gateway host.docker.internal 5262
+   reach ltd-gateway host.docker.internal 3948
+   reach ltd-gateway 1.1.1.1 443
+   docker exec ltd-gateway getent hosts example.com; echo "exit $?"
+   docker exec ltd-gateway-guard iptables -L OUTPUT -n -v
+   docker exec ltd-gateway-guard sh -c 'iptables -S FORWARD; ip6tables -S FORWARD'
+   ```
+
+7. On the Mac, the proxy reaches port 443 on public addresses and nothing else. With `reach` from check 6, expect an error and `exit 1` for port 443 on the Mac and on a private address, and for port 80, then `exit 0` for public HTTPS, then `exit 2` for the gateway's name, since the two share no network. Then the guard's rules, where each `REJECT` counts its refusals, and `-P FORWARD DROP` twice.
+
+   ```sh
+   reach ltd-egress host.docker.internal 443
+   reach ltd-egress 10.0.0.1 443
+   reach ltd-egress 1.1.1.1 80
+   reach ltd-egress 1.1.1.1 443
+   docker exec ltd-egress getent hosts ltd-gateway; echo "exit $?"
+   docker exec ltd-egress-guard iptables -L OUTPUT -n -v
+   docker exec ltd-egress-guard sh -c 'iptables -S FORWARD; ip6tables -S FORWARD'
+   ```
+
+8. On the Mac, the checks in [`gateway/README.md`](../gateway/README.md), under Verify, pass.
