@@ -13,6 +13,7 @@ import { gzipSync } from 'node:zlib';
 import { pino } from 'pino';
 import { issueCertificates } from '../certs/issueCertificates.ts';
 import { connectRefusalReason } from '../policy/connectRefusalReason.ts';
+import { exampleAllowlist } from '../policy/exampleAllowlist.mock.ts';
 import { requestRefusalReason } from '../policy/requestRefusalReason.ts';
 import type { Timeouts } from '../tunnel/types/Timeouts.ts';
 
@@ -54,11 +55,11 @@ mock.module('node:https', {
 let throwingCheck: 'connectRefusalReason' | 'requestRefusalReason' | undefined;
 mock.module('../policy/connectRefusalReason.ts', {
   exports: {
-    connectRefusalReason: (target: Parameters<typeof connectRefusalReason>[0]) => {
+    connectRefusalReason: (...args: Parameters<typeof connectRefusalReason>) => {
       if (throwingCheck === 'connectRefusalReason') {
         throw new Error('connectRefusalReason threw');
       }
-      return connectRefusalReason(target);
+      return connectRefusalReason(...args);
     },
   },
 });
@@ -1468,6 +1469,7 @@ async function startProxy(
       requestHeadTimeoutMs: 60_000,
       ...limits.timeouts,
     },
+    allowlist: exampleAllowlist,
   });
   proxy.listen(0, '127.0.0.1');
   await once(proxy, 'listening');
