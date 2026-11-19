@@ -38,7 +38,7 @@ const RuleInFile = Type.Object(
 
 // An allowlist file, as YAML gives it.
 export const AllowlistSchema = Type.Object(
-  { rules: Type.Array(RuleInFile, { minItems: 1 }) },
+  { rules: Type.Array(RuleInFile) },
   { additionalProperties: false },
 );
 

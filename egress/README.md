@@ -82,7 +82,7 @@ rules:
     pathPattern: '/.*'
 ```
 
-A request is allowed when a rule lists its host and its method, and the rule's pattern matches its path.
+A request is allowed when a rule lists its host and its method, and the rule's pattern matches its path. `rules: []` allows nothing.
 
 - A host is a lowercase DNS name, matched exactly, with no wildcard, IP address, port or trailing dot. Each one goes into the proxy's certificate. A host may appear in several rules, and its rules add up.
 - A method is one Node's HTTP parser accepts, in capitals.
