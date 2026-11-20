@@ -1,4 +1,4 @@
-import type { BodySample } from '../../log/types/BodySample.ts';
+import type { BodySample } from './BodySample.ts';
 import type { RequestEnding } from './RequestEnding.ts';
 
 export type RequestOutcome = RequestEnding & {

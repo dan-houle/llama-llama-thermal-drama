@@ -183,7 +183,7 @@ test('throws once a destination has 16 MiB queued, and gives the line to none', 
   assert.equal(healthy.lines.length, 17);
 });
 
-test("leaves a destination's errors unhandled, so a failed write crashes the proxy", () => {
+test("leaves a destination's errors unhandled, so a failed write crashes the process", () => {
   const { stream } = collector();
   const logger = new Logger({ destinations: [{ stream, level: 'info', format: formatJsonLine }] });
 

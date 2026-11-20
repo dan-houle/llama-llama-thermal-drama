@@ -11,7 +11,7 @@ import type { LogRecord } from './types/LogRecord.ts';
 const MAX_QUEUED_BYTES = 16 * 1024 * 1024;
 
 // Writes in the background. A stream's 'error' event is left unhandled, so a failed write crashes
-// the proxy.
+// the process.
 export class Logger {
   private readonly destinations: LogDestination[];
   private readonly sanitizeFields: FieldSanitizer = (fields) => fields;

@@ -1,8 +1,8 @@
 import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import type { Logger } from '../log/Logger.ts';
-import { logRequestOutcome } from '../log/logRequestOutcome.ts';
 import { sendProxyAnswerOnSocket } from '../tunnel/sendProxyAnswerOnSocket.ts';
+import { logRequestOutcome } from './logRequestOutcome.ts';
 
 const REASON = 'CONNECT not allowed in a tunnel';
 
