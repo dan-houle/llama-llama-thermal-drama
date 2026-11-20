@@ -1,13 +1,13 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Agent } from 'node:https';
-import type { Logger } from 'pino';
-import { BodySampler } from '../log/BodySampler.ts';
-import { logRequestOutcome } from '../log/logRequestOutcome.ts';
+import type { Logger } from '../log/Logger.ts';
 import { requestRefusalReason } from '../policy/requestRefusalReason.ts';
 import type { Allowlist } from '../policy/types/Allowlist.ts';
 import { abortWhenClientLeaves } from '../util/abortWhenClientLeaves.ts';
 import { millisecondsSince } from '../util/millisecondsSince.ts';
+import { BodySampler } from './BodySampler.ts';
 import { hasSupportedTransferEncoding } from './hasSupportedTransferEncoding.ts';
+import { logRequestOutcome } from './logRequestOutcome.ts';
 import { refuseRequest } from './refuseRequest.ts';
 import { requestHasBody } from './requestHasBody.ts';
 import { sendToSite } from './sendToSite.ts';

@@ -17,7 +17,7 @@ const Port = integerBetween(1, 65535, 'a port');
 const Seconds = integerBetween(1, 3600, 'a number of seconds');
 const ConnectionCount = integerBetween(1, 4096, 'a number');
 
-// pino's levels.
+// The Logger's levels.
 const LogLevel = Type.Union([
   Type.Literal('trace'),
   Type.Literal('debug'),
@@ -36,6 +36,7 @@ export const ConfigSchema = Type.Object({
   EGRESS_TUNNEL_IDLE_SECONDS: Type.Optional(Seconds),
   EGRESS_SITE_IDLE_SECONDS: Type.Optional(Seconds),
   EGRESS_LOG_LEVEL: Type.Optional(LogLevel),
+  EGRESS_STDOUT_LOG_LEVEL: Type.Optional(LogLevel),
   EGRESS_LOG_FILE: Type.Optional(Type.String({ minLength: 1 })),
   EGRESS_CA_CERT: Type.Optional(Type.String({ minLength: 1 })),
   EGRESS_ALLOWLIST_FILE: Type.Optional(Type.String({ minLength: 1 })),

@@ -19,9 +19,6 @@ importers:
 
   egress:
     dependencies:
-      pino:
-        specifier: ~10.4.0
-        version: 10.4.0
       typebox:
         specifier: ~1.4.6
         version: 1.4.7

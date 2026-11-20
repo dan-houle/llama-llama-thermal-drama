@@ -1,5 +1,5 @@
-import type { Logger } from 'pino';
-import type { RequestOutcome } from '../request/types/RequestOutcome.ts';
+import type { Logger } from '../log/Logger.ts';
+import type { RequestOutcome } from './types/RequestOutcome.ts';
 
 export function logRequestOutcome(logger: Logger, outcome: RequestOutcome): void {
   const message = `request ${outcome.result}`;

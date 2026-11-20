@@ -1,7 +1,7 @@
 import { createServer, type Server } from 'node:http';
 import type { Socket } from 'node:net';
 import { createSecureContext } from 'node:tls';
-import type { Logger } from 'pino';
+import type { Logger } from '../log/Logger.ts';
 import type { Allowlist } from '../policy/types/Allowlist.ts';
 import { serveConnect } from '../tunnel/serveConnect.ts';
 import type { Timeouts } from '../tunnel/types/Timeouts.ts';
