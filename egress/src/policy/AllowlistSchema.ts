@@ -36,7 +36,7 @@ const RuleInFile = Type.Object(
   { additionalProperties: false },
 );
 
-// An allowlist file, as YAML gives it.
+// An allowlist file, as JSON gives it.
 export const AllowlistSchema = Type.Object(
   { rules: Type.Array(RuleInFile) },
   { additionalProperties: false },
