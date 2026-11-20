@@ -3,10 +3,13 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "node --env-file-if-exists=.env src/main.ts",
+    "start": "pnpm generate-allowlist-json && pnpm start:proxy",
+    "start:proxy": "node --env-file-if-exists=.env src/main.ts",
+    "generate-allowlist-json": "node tools/generate-allowlist-json/main.ts",
     "build": "tsc",
-    "check": "tsc --noEmit",
-    "test": "node --test --experimental-test-module-mocks 'src/**/*.test.ts'",
+    "check": "tsc --noEmit && tsc -p tools",
+    "test": "node --test --experimental-test-module-mocks 'src/**/*.test.ts' 'tools/**/*.test.ts'",
+    "test:update-snapshots": "node --test --experimental-test-module-mocks --test-update-snapshots 'src/**/*.test.ts' 'tools/**/*.test.ts'",
     "test:integration": "node --test --experimental-test-module-mocks 'src/**/*.integration.ts'",
     "lint": "eslint .",
     "format": "prettier --write .",
@@ -20,10 +23,10 @@
     "eslint": "~10.15.0",
     "prettier": "~3.10.1",
     "typescript": "~6.0.3",
-    "typescript-eslint": "~8.72.1"
+    "typescript-eslint": "~8.72.1",
+    "yaml": "~2.9.1"
   },
   "dependencies": {
-    "typebox": "~1.4.6",
-    "yaml": "~2.9.1"
+    "typebox": "~1.4.6"
   }
 }
