@@ -1,0 +1,40 @@
+exports[`reads an empty list of rules 1`] = `
+{
+  "rules": []
+}
+`;
+
+exports[`reads block and flow lists, with comments 1`] = `
+{
+  "rules": [
+    {
+      "hosts": [
+        "registry.npmjs.org",
+        "api.github.com"
+      ],
+      "methods": [
+        "GET",
+        "HEAD"
+      ],
+      "pathPattern": "/.*"
+    },
+    {
+      "hosts": [
+        "github.com"
+      ],
+      "methods": [
+        "POST"
+      ],
+      "pathPattern": "/[\\\\w-][\\\\w.-]*/[\\\\w.-]+/git-upload-pack"
+    }
+  ]
+}
+`;
+
+exports[`reads patterns in single quotes, double quotes and none 1`] = `
+{
+  "singleQuoted": "/refs\\\\?service=x",
+  "doubleQuoted": "/refs\\\\?service=x",
+  "plain": "/refs"
+}
+`;
