@@ -1,0 +1,10 @@
+{
+  // Type-checks the tools, which run from source before the proxy starts, so `pnpm build` leaves
+  // them out. They import nothing from src/, so the root is this folder.
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "noEmit": true
+  },
+  "include": ["**/*.ts"]
+}
