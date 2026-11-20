@@ -11,8 +11,11 @@ import { connect as connectTls, type TLSSocket } from 'node:tls';
 import { setImmediate, setTimeout as delay } from 'node:timers/promises';
 import { gzipSync } from 'node:zlib';
 import { issueCertificates } from '../certs/issueCertificates.ts';
+import { formatJsonLine } from '../log/formatJsonLine.ts';
 import { Logger } from '../log/Logger.ts';
+import { redactKeys } from '../log/redactKeys.ts';
 import { connectRefusalReason } from '../policy/connectRefusalReason.ts';
+import { credentialHeaders } from '../policy/credentialHeaders.ts';
 import { exampleAllowlist } from '../policy/exampleAllowlist.mock.ts';
 import { requestRefusalReason } from '../policy/requestRefusalReason.ts';
 import type { Timeouts } from '../tunnel/types/Timeouts.ts';
@@ -1460,7 +1463,10 @@ async function startProxy(
       callback();
     },
   });
-  const logger = new Logger({ destinations: [{ stream: collector, level: 'trace' }] });
+  const logger = new Logger({
+    destinations: [{ stream: collector, level: 'trace', format: formatJsonLine }],
+    sanitizeFields: (fields) => redactKeys({ fields, keys: credentialHeaders }),
+  });
   const proxy = buildProxyServer({
     logger,
     leafCert: proxyCertificates.leafCert,
