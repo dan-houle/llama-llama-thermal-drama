@@ -23,7 +23,7 @@ test('redacts the value of each key, at any depth, and keeps the rest', () => {
   });
   assert.deepEqual(redacted['site'], [{ headers: { cookie: '[Redacted]' } }]);
   assert.ok(!JSON.stringify(redacted).includes('secret'));
-  // A copy: the fields still hold what was sent.
+  // The input is unchanged.
   assert.deepEqual(fields.headers.cookie, ['session=secret-3', 'other=secret-4']);
 });
 

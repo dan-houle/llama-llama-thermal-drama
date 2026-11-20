@@ -7,13 +7,11 @@ import type { LoggerOptions } from './types/LoggerOptions.ts';
 import type { LogLevel } from './types/LogLevel.ts';
 import type { LogRecord } from './types/LogRecord.ts';
 
-// Lines queue past a stream's high-water mark. A destination with this much queued has stopped
-// keeping up, so logging throws and stops the proxy: memory stays bounded and no line is dropped.
+// Past this much queued, logging throws, so memory stays bounded and no line is dropped.
 const MAX_QUEUED_BYTES = 16 * 1024 * 1024;
 
-// Writes each record to every destination whose level it meets, as a line that destination
-// formats, without waiting for it to be written. A stream's 'error' event is left unhandled, so a
-// failed write crashes the proxy.
+// Writes in the background. A stream's 'error' event is left unhandled, so a failed write crashes
+// the proxy.
 export class Logger {
   private readonly destinations: LogDestination[];
   private readonly sanitizeFields: FieldSanitizer = (fields) => fields;
@@ -57,14 +55,14 @@ export class Logger {
       return;
     }
 
-    // Checked before any stream gets the line, so each one gets it or none does.
+    // Checked before any write, so each stream gets the line or none does.
     if (destinations.some((destination) => destination.stream.writableLength > MAX_QUEUED_BYTES)) {
       throw new Error(`a log destination has over ${MAX_QUEUED_BYTES / 1024 / 1024} MiB queued`);
     }
 
     const record = this.buildLogRecord(level, fields, message);
 
-    // Formatted before any is written, so a formatter that throws leaves every stream without it.
+    // All formatted first, so a formatter that throws leaves every stream without the line.
     const writes = destinations.map((destination) => ({
       stream: destination.stream,
       line: destination.format(record),
@@ -75,7 +73,6 @@ export class Logger {
     }
   }
 
-  // The destinations that take a record at this level.
   private resolveDestinationsForLevel(level: LogLevel): LogDestination[] {
     return this.destinations.filter(
       (destination) => logLevelNumbers[level] >= logLevelNumbers[destination.level],
@@ -98,16 +95,14 @@ export class Logger {
     };
   }
 
-  // Resolves once every stream has written each line logged before the call. Await it before
-  // process.exit, which drops whatever is still queued.
+  // Await before process.exit, which drops queued lines.
   async flush(): Promise<void> {
     const flushes = this.destinations.map((destination) => flushStream(destination.stream));
     await Promise.all(flushes);
   }
 }
 
-// Resolves once the stream has written everything queued before the call. A stream writes in
-// order, so an empty write calls back after every line before it.
+// A stream writes in order, so an empty write calls back once every earlier line is written.
 function flushStream(stream: Writable): Promise<void> {
   return new Promise((resolve, reject) => {
     stream.write('', (error) => {

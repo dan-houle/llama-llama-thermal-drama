@@ -1,5 +1,4 @@
-// A copy of the fields with "[Redacted]" for the value of each key in keys, at any depth. The fields
-// are plain data from toLoggable, so the walk meets no cycles.
+// The fields must be plain data from toLoggable, so the walk meets no cycles.
 export function redactKeys({
   fields,
   keys,

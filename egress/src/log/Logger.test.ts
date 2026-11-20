@@ -5,8 +5,7 @@ import { formatJsonLine } from './formatJsonLine.ts';
 import { Logger } from './Logger.ts';
 import type { LogRecord } from './types/LogRecord.ts';
 
-// A destination that keeps each line, calling back after delayMs, or never once stuck. flush()
-// writes an empty chunk, which isn't a line.
+// Keeps each line; calls back after delayMs, or never when stuck. Skips flush()'s empty chunk.
 function collector({ delayMs = 0, stuck = false } = {}) {
   const lines: Record<string, unknown>[] = [];
   const stream = new Writable({
@@ -179,7 +178,7 @@ test('throws once a destination has 16 MiB queued, and gives the line to none', 
 
   assert.throws(() => logger.info({ body }, 'request completed'), /over 16 MiB queued/);
   assert.equal(healthy.lines.length, 16);
-  // A line below the stuck destination's level doesn't go to it, so it still goes out.
+  // Below the stuck destination's level, so it skips that one.
   logger.trace({}, 'site request error');
   assert.equal(healthy.lines.length, 17);
 });

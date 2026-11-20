@@ -1,14 +1,11 @@
 import type { LogRecord } from './types/LogRecord.ts';
 
-// Control characters, including the escape that starts a terminal sequence, and Unicode's line and
-// paragraph separators, so a value from a client or a site can't drive the terminal or split a line.
+// So a value from a client or site can't drive the terminal or split the line.
 const UNSAFE_CHARACTERS = /[\p{Cc}\u2028\u2029]/gu;
 
-// The time, level and message, then each field that holds a string, number or boolean as
-// key=value. Objects and arrays, such as headers, a body sample or an error, are left out, so the
-// line stays short and carries little of what a client sent. A plain word is written as is, and
-// any other value as JSON, so a value with spaces, quotes or an equals sign can't be read as
-// another field.
+// Objects and arrays, such as headers or a body sample, are left out, keeping the line short and
+// most client data out of the terminal. A value that isn't a plain word is written as JSON, so it
+// can't pass for another field.
 export function formatConsoleLine({ level, time, message, fields }: LogRecord): string {
   const parts = [time.toISOString(), level.toUpperCase().padEnd(5), message];
 

@@ -1,7 +1,5 @@
-// A copy of a record's fields as plain data, which any formatter can write as it likes: a bigint as
-// a string, a function or symbol as undefined, an Error by its type, message, stack and own
-// properties, a value with toJSON() as what that returns, and "[Circular]" for an object inside
-// itself, such as a TLS error's certificate, whose self-signed root is its own issuer.
+// The fields as plain data that any formatter can write. Cycles are real: a TLS error's
+// self-signed certificate is its own issuer.
 export function toLoggable(fields: Record<string, unknown>): Record<string, unknown> {
   return toLoggableObject(fields, [fields]);
 }
@@ -16,7 +14,7 @@ function toLoggableObject(object: object, ancestors: object[]): Record<string, u
   return copy;
 }
 
-// ancestors are the objects that hold value, from the fields down.
+// ancestors: the objects that hold value.
 function toLoggableValue(value: unknown, ancestors: object[]): unknown {
   if (typeof value === 'bigint') {
     return value.toString();
@@ -44,12 +42,11 @@ function toLoggableValue(value: unknown, ancestors: object[]): unknown {
     return value.map((item) => toLoggableValue(item, inside));
   }
 
-  // inside holds the error itself, so a property that refers back to it is caught.
+  // inside holds the original error, so a reference back to it is caught.
   return toLoggableObject(value instanceof Error ? describeError(value) : value, inside);
 }
 
 function describeError(err: Error): Record<string, unknown> {
-  // Such as a system error's code and syscall.
   const ownProperties: Record<string, unknown> = { ...err };
   return { type: err.constructor.name, message: err.message, stack: err.stack, ...ownProperties };
 }

@@ -50,7 +50,6 @@ const logger = new Logger({
   sanitizeFields: (fields) => redactKeys({ fields, keys: credentialHeaders }),
 });
 
-// Each exit waits for the log, since process.exit drops lines still queued.
 let allowlist: Allowlist;
 try {
   allowlist = parseAllowlist(readFileSync(config.EGRESS_ALLOWLIST_FILE, 'utf8'));
