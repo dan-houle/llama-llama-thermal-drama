@@ -23,6 +23,3 @@ minimumReleaseAgeIgnoreMissingTime: false
 # `pnpm run` and `pnpm exec` fail when node_modules doesn't match the
 # lockfile
 verifyDepsBeforeRun: error
-
-overrides:
-  minimatch@>=7.0.0 <11.0.1: ^11.0.1
