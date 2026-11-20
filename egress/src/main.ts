@@ -5,7 +5,11 @@ import { issueCertificates } from './certs/issueCertificates.ts';
 import type { Certificates } from './certs/types/Certificates.ts';
 import type { Config } from './config/ConfigSchema.ts';
 import { resolveConfig } from './config/resolveConfig.ts';
+import { formatConsoleLine } from './log/formatConsoleLine.ts';
+import { formatJsonLine } from './log/formatJsonLine.ts';
 import { Logger } from './log/Logger.ts';
+import { redactKeys } from './log/redactKeys.ts';
+import { credentialHeaders } from './policy/credentialHeaders.ts';
 import { parseAllowlist } from './policy/parseAllowlist.ts';
 import type { Allowlist } from './policy/types/Allowlist.ts';
 import { buildProxyServer } from './server/buildProxyServer.ts';
@@ -32,12 +36,18 @@ try {
 
 const logger = new Logger({
   destinations: [
-    { stream: process.stdout, level: config.EGRESS_STDOUT_LOG_LEVEL },
+    {
+      stream: process.stdout,
+      level: config.EGRESS_STDOUT_LOG_LEVEL,
+      format: formatConsoleLine,
+    },
     {
       stream: createWriteStream(config.EGRESS_LOG_FILE, { fd: logFileDescriptor }),
       level: config.EGRESS_LOG_LEVEL,
+      format: formatJsonLine,
     },
   ],
+  sanitizeFields: (fields) => redactKeys({ fields, keys: credentialHeaders }),
 });
 
 // Each exit waits for the log, since process.exit drops lines still queued.
