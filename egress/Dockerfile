@@ -8,16 +8,23 @@
 FROM node:24-trixie-slim AS build
 RUN npm install --global --no-audit --no-fund pnpm@12.22.0
 WORKDIR /build
+
 # The install comes before the source, so a source edit reuses it.
 COPY --parents package.json pnpm-lock.yaml pnpm-workspace.yaml egress/package.json ./
 RUN --mount=type=cache,id=ltd-pnpm-store,target=/pnpm-store,sharing=locked \
     pnpm install --frozen-lockfile --filter ltd-egress --store-dir /pnpm-store
+
 # The runtime dependencies alone, as plain files that need no pnpm store, for
 # the final image.
 RUN --mount=type=cache,id=ltd-pnpm-store,target=/pnpm-store,sharing=locked \
     pnpm --filter ltd-egress --prod deploy --store-dir /pnpm-store /deploy
 COPY --parents egress/tsconfig.json egress/src/ ./
 RUN pnpm --filter ltd-egress build
+
+# Each allowlists/*.yaml becomes JSON here, by a tool that uses yaml, a dev
+# dependency, so the final image has no YAML parser.
+COPY --parents egress/tools/ egress/allowlists/ ./
+RUN pnpm --filter ltd-egress generate-allowlist-json
 
 FROM node:24-trixie-slim
 
@@ -31,6 +38,7 @@ WORKDIR /app/egress
 COPY egress/package.json ./
 COPY --from=build /deploy/node_modules/ node_modules/
 COPY --from=build /build/egress/dist/ dist/
+COPY --from=build /build/egress/allowlists/*.json allowlists/
 
 # Strip setuid and setgid bits, so nothing can gain privileges, even without
 # no-new-privileges.

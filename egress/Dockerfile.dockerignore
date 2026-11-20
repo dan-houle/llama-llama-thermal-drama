@@ -7,6 +7,10 @@
 !egress/package.json
 !egress/tsconfig.json
 !egress/src/
+!egress/tools/
+!egress/allowlists/*.yaml
 egress/src/**/*.test.ts
 egress/src/**/*.integration.ts
 egress/src/**/*.mock.ts
+egress/tools/**/*.test.ts
+egress/tools/**/*.snapshot
