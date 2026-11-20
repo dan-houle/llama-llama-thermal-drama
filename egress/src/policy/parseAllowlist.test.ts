@@ -1,63 +1,39 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { exampleAllowlist } from './exampleAllowlist.mock.ts';
 import { parseAllowlist } from './parseAllowlist.ts';
 
 const validRule = { hosts: ['docs.example.com'], methods: ['GET'], pathPattern: '/.*' };
 
-// JSON is YAML too, so a test can write a file as a plain value.
 function parseValue(value: unknown) {
   return parseAllowlist(JSON.stringify(value));
 }
 
-test('reads the example file as the allowlist the other tests use', () => {
-  const yaml = readFileSync(
-    new URL('../../allowlists/allowlist.example.yaml', import.meta.url),
-    'utf8',
+test('builds the allowlist from the JSON', () => {
+  assert.deepEqual(
+    parseValue({ rules: [validRule] }),
+    new Map([['docs.example.com', [{ methods: ['GET'], pathPattern: /^(?:\/.*)$/ }]]]),
   );
-  assert.deepEqual(parseAllowlist(yaml), exampleAllowlist);
 });
 
-test('keeps backslashes as written in a single-quoted pattern', () => {
-  const allowlist = parseAllowlist(
-    [
-      'rules:',
-      '  - hosts: [docs.example.com]',
-      '    methods: [GET]',
-      "    pathPattern: '/refs\\?service=x'",
-    ].join('\n'),
-  );
-  const [rule] = allowlist.get('docs.example.com') ?? [];
-  assert.ok(rule);
-  assert.equal(rule.pathPattern.test('/refs?service=x'), true);
-  assert.equal(rule.pathPattern.test('/refservice=x'), false);
+test('reads an empty list of rules as an allowlist that allows nothing', () => {
+  assert.deepEqual(parseAllowlist('{ "rules": [] }'), new Map());
 });
 
-test("refuses YAML that doesn't parse cleanly, saying where", () => {
-  for (const [yaml, message] of [
-    ['rules:\n  - hosts: [a.example.com\n', /^Error: Flow sequence .* at line 3, column 1/],
-    ['rules: []\nrules: []\n', /^Error: Map keys must be unique at line 2, column 1/],
-    ['rules: []\n---\nrules: []\n', /^Error: Source contains multiple documents/],
-    ['rules: !custom []\n', /^Error: Unresolved tag: !custom at line 1, column 8/],
-  ] as const) {
-    assert.throws(() => parseAllowlist(yaml), message, JSON.stringify(yaml));
+test("refuses JSON that doesn't parse, such as a YAML file named by mistake", () => {
+  for (const json of ['', '{ "rules": [ }', 'rules: []\n']) {
+    assert.throws(() => parseAllowlist(json), SyntaxError, JSON.stringify(json));
   }
 });
 
 test('refuses a file without a list of rules', () => {
-  assert.throws(() => parseAllowlist(''), { message: 'the allowlist must be object' });
   for (const [value, message] of [
+    [null, 'the allowlist must be object'],
     [[validRule], 'the allowlist must be object'],
     [{}, 'the allowlist must have required properties rules'],
     [{ rules: validRule }, '/rules must be array'],
   ] as const) {
     assert.throws(() => parseValue(value), { message }, JSON.stringify(value));
   }
-});
-
-test('reads an empty list of rules as an allowlist that allows nothing', () => {
-  assert.deepEqual(parseAllowlist('rules: []\n'), new Map());
 });
 
 test('refuses a key the schema does not name', () => {
