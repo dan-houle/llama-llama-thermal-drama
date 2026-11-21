@@ -6,6 +6,7 @@ How the TypeScript packages here are written. Each is a pnpm workspace package t
 
 - Code and tests live in `src/`, in a folder per feature or component, such as `src/guards/` or `src/log/`.
 - The entry point is `src/main.ts`. It reads the configuration, builds the objects and starts them. Nothing else reads `process.env`.
+- Tools that run before the program live in `tools/`, each in a folder named after its `package.json` script, with its entry point in `main.ts`, such as egress's `tools/generate-allowlist-json/`. They run from source: `check` type-checks them with `tools/tsconfig.json`, and `pnpm build` leaves them out.
 - Configuration lives in `src/config/`: the defaults in `defaults.ts`, and a pure function that reads environment variables over them and checks them. In `gateway`, `resolveConfig(env)` checks them against `ConfigSchema.ts` and throws on the first invalid variable, naming it but not its value. A value someone might tune belongs there. A fixed rule, such as which paths access control allows, stays with the code it defines.
 - Each file holds one class or one exported function, plus any local helpers only it uses.
 - Class files are named after the class, in PascalCase, and function files after the function (`rejectUnknownHosts.ts`).
@@ -31,6 +32,7 @@ How the TypeScript packages here are written. Each is a pnpm workspace package t
 ## Tests and mocks
 
 - A test sits beside the file it covers, as `<name>.test.ts`, and runs under `node --test` without opening a connection.
+- A snapshot test's snapshots sit beside it as `<name>.test.ts.snapshot`. In `egress`, `pnpm test:update-snapshots` rewrites them after a deliberate change.
 - A test replaces each module the file under test imports that would need a real connection with node:test's `mock.module`, then imports that file. Pure functions it calls stay real. The `test` script turns `mock.module` on with `--experimental-test-module-mocks`.
 - A stand-in sits beside what it replaces, as `<name>.mock.ts`, and a type or helper only tests use ends in `.mock.ts` too. None of them goes into an image.
 

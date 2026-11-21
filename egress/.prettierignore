@@ -1,2 +1,4 @@
 # tsc's output, from pnpm build.
 dist/
+# generate-allowlist-json's output.
+allowlists/*.json

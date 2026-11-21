@@ -21,5 +21,5 @@ export const defaults: Config = {
   // dist/config/.
   EGRESS_LOG_FILE: fileURLToPath(new URL('../../../logs/egress/egress.jsonl', import.meta.url)),
   EGRESS_CA_CERT: fileURLToPath(new URL('../../certs/ca.pem', import.meta.url)),
-  EGRESS_ALLOWLIST_FILE: fileURLToPath(new URL('../../allowlists/allowlist.yaml', import.meta.url)),
+  EGRESS_ALLOWLIST_FILE: fileURLToPath(new URL('../../allowlists/allowlist.json', import.meta.url)),
 };

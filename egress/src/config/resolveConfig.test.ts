@@ -21,7 +21,7 @@ test('reads each variable', () => {
       EGRESS_STDOUT_LOG_LEVEL: 'warn',
       EGRESS_LOG_FILE: '/var/log/egress.jsonl',
       EGRESS_CA_CERT: '/certs/ca.pem',
-      EGRESS_ALLOWLIST_FILE: 'allowlists/strict.yaml',
+      EGRESS_ALLOWLIST_FILE: 'allowlists/strict.json',
     }),
     {
       EGRESS_HOST: '0.0.0.0',
@@ -35,7 +35,7 @@ test('reads each variable', () => {
       EGRESS_STDOUT_LOG_LEVEL: 'warn',
       EGRESS_LOG_FILE: '/var/log/egress.jsonl',
       EGRESS_CA_CERT: '/certs/ca.pem',
-      EGRESS_ALLOWLIST_FILE: 'allowlists/strict.yaml',
+      EGRESS_ALLOWLIST_FILE: 'allowlists/strict.json',
     },
   );
 });

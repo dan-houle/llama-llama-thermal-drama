@@ -1,0 +1,10 @@
+{
+  // Only type-checks the tools, which run from source. They import nothing from src/, so the
+  // root is this folder.
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "noEmit": true
+  },
+  "include": ["**/*.ts"]
+}
