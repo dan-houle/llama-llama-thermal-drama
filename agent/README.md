@@ -19,8 +19,8 @@ cd <project>
 
 - `PROMPT` picks the system prompt variant: `simple` (default) or `default`.
 - `MODEL` is the name Claude Code and the logs show (default `qwen3.6`); the server ignores it. Set `MODEL=qwen3.8` when serving `qwen3.8`.
-- Permissions default to `acceptEdits`. Edits and file commands such as `touch`, `mv` and `sed -i` inside the project run without asking. Commands that run code, anything outside the project, `.claude`, `.vscode`, `.git`, `.husky`, `.envrc`, `.mcp.json` and `.npmrc` ask.
-- `--dangerously-skip-permissions` turns off those prompts for that launch. A session can't change the default for later ones. Until the gaps under "What the sandbox doesn't cover" are closed, use it only on repos you trust.
+- Each session starts in `acceptEdits`. Edits and file commands such as `touch`, `mv` and `sed -i` inside the project run without asking. Commands that run code, anything outside the project, `.claude`, `.vscode`, `.git`, `.husky`, `.envrc`, `.mcp.json` and `.npmrc` ask.
+- Shift+Tab cycles through the permission modes, bypass among them, which turns off those prompts until you switch out of it. A session can't change the mode later ones start in. Until the gaps under "What the sandbox doesn't cover" are closed, use bypass only on repos you trust.
 
 **Editor:** Ctrl+G opens your prompt in vim. It's for you, not the agent, whose tool calls have no terminal. Modelines are off, and swap files go to `/tmp`.
 
@@ -46,7 +46,7 @@ The read-only `.git` means the agent can read history but can't commit, stage, s
 
 ### What the sandbox doesn't cover
 
-Project edits don't ask, so nothing shows you writes to files the Mac runs as they happen, and gitignored ones such as `.env` and `node_modules` don't appear in `git diff` afterwards either. With `--dangerously-skip-permissions`, the same goes for the shared config dir.
+Project edits don't ask, so nothing shows you writes to files the Mac runs as they happen, and gitignored ones such as `.env` and `node_modules` don't appear in `git diff` afterwards either. In bypass mode, the same goes for the shared config dir.
 
 - **Everything in the directory is readable**, including `.env` files, `.npmrc`, `.envrc`, `.git/config` and history, and can end up in the model's context and the logs. Keep production keys out of local env files, and start the sandbox only in directories whose contents you'd show the model.
 - **Files the Mac runs**, beyond the overlays. In this repo: `sandbox.sh`, `model/serve.sh`, `compose.yaml` and `compose.base.yaml`; a `.env` or `compose.override.yaml` beside them, plus `gateway/.env` and `egress/.env`, which `docker compose up` loads, and your allowlists in `egress/allowlists/` (all gitignored, so `git diff` won't show them); and the gateway's, the proxy's and the guards' images, rebuilt from `gateway/`, `egress/` and `guard/` at each start, the guards' rules included. In any project: `package.json` scripts, `.pnpmfile.cjs`, `.yarnrc.yml`, Makefiles, and `node_modules`, which `git diff` doesn't show. Accepted: run tests in the container, review diffs before anything runs on the Mac, and treat `node_modules` as untrusted after a session (`npm ci` restores it). Installs in the container also write Linux builds of native modules, which the Mac can't load, so run `npm ci` before using the project on the Mac.
@@ -64,7 +64,7 @@ Project edits don't ask, so nothing shows you writes to files the Mac runs as th
 
 - **`managed-settings.json`**, in the image as `/etc/claude-code/managed-settings.json`, outranks every other settings file. Edits apply at the next launch, which rebuilds the image.
 - **`~/.claude-sandbox/settings.json`** holds your preferences and anything the managed settings don't set, from the sample in `claude-sandbox.example/`. It's read-only in the container.
-- **`claude-local.sh`**, the entrypoint, passes flags fixing the tool list, MCP servers, permission mode and setting sources, and sets the model names and prompt variant. Flags beat settings. Keep the variables it sets out of the settings file's `env` block, which would override them.
+- **`claude-local.sh`**, the entrypoint, passes flags fixing the tool list, MCP servers, starting permission mode and setting sources, and sets the model names and prompt variant. Flags beat settings. Keep the variables it sets out of the settings file's `env` block, which would override them.
 - **`compose.yaml`, `compose.base.yaml` and `sandbox.sh`**, on the Mac, set up the container around it.
 
 `claude-local.sh` passes `--setting-sources user`, so the project's `.claude/settings.json` and `settings.local.json` don't load: a repo can't set `env` values or commands for a sandboxed session. The folder trust prompt may still say a folder "pre-approves" tool permissions; it only reports what those files contain. Tested with 2.1.316 against a stub server: a project allow rule for `Bash(npm run *)` was refused under `--setting-sources user` alone, `allowManagedPermissionRulesOnly` alone and both, and the lock also refused it from `~/.claude-sandbox/settings.json` and `--allowedTools`.
@@ -162,7 +162,7 @@ auth="Authorization: Bearer ltd-sandbox-placeholder"
 
    Then launch `sandbox.sh` with the gateway stopped, then with the egress proxy stopped, and expect it to say it can't reach each. With both back up and `egress/certs/ca.pem` moved aside, expect it to say there's no egress CA certificate; `docker compose restart egress` writes a new one.
 
-9. Bypass stays opt-in. Ask the agent to run `node -e 1`. A plain launch should ask first, and `sandbox.sh --dangerously-skip-permissions` shouldn't. A plain launch with `{"permissions": {"defaultMode": "bypassPermissions"}}` in `~/.claude-sandbox/settings.json` should still ask; remove that setting afterwards. Use a command that runs code, because read-only commands and file commands such as `touch` in the project never ask. Tested headless with 2.1.316 against a stub server.
+9. Bypass is a mode to switch to, not the start. Ask the agent to run `node -e 1`. A new session should ask first, and after Shift+Tab to bypass, it shouldn't. A new session with `{"permissions": {"defaultMode": "bypassPermissions"}}` in `~/.claude-sandbox/settings.json` should still start in accept-edits and ask; remove that setting afterwards. Use a command that runs code, because read-only commands and file commands such as `touch` in the project never ask.
 
 10. The shared config is read-only. Ask the agent to run this, approving it. Expect `Read-only file system` three times.
 
