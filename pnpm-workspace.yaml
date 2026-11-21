@@ -16,10 +16,8 @@ minimumReleaseAge: 4320
 # version of the same package.
 trustPolicy: no-downgrade
 
-# A package with no publish time in the registry fails both checks above,
-# instead of skipping them with a warning.
+# A package with no publish time in the registry fails both checks above.
 minimumReleaseAgeIgnoreMissingTime: false
 
-# `pnpm run` and `pnpm exec` fail when node_modules doesn't match the
-# lockfile
+# `pnpm run` and `pnpm exec` fail when node_modules doesn't match the lockfile.
 verifyDepsBeforeRun: error

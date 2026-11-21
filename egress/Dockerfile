@@ -21,8 +21,7 @@ RUN --mount=type=cache,id=ltd-pnpm-store,target=/pnpm-store,sharing=locked \
 COPY --parents egress/tsconfig.json egress/src/ ./
 RUN pnpm --filter ltd-egress build
 
-# Each allowlists/*.yaml becomes JSON here, by a tool that uses yaml, a dev
-# dependency, so the final image has no YAML parser.
+# The allowlists become JSON here, so the final image needs no YAML parser.
 COPY --parents egress/tools/ egress/allowlists/ ./
 RUN pnpm --filter ltd-egress generate-allowlist-json
 

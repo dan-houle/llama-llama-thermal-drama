@@ -3,8 +3,6 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseYaml } from './parseYaml.ts';
 
-// Writes allowlists/<name>.json beside each allowlists/<name>.yaml.
-
 // The package's allowlists folder, from tools/generate-allowlist-json/.
 const allowlistsFolder = fileURLToPath(new URL('../../allowlists/', import.meta.url));
 

@@ -6,7 +6,7 @@ How the TypeScript packages here are written. Each is a pnpm workspace package t
 
 - Code and tests live in `src/`, in a folder per feature or component, such as `src/guards/` or `src/log/`.
 - The entry point is `src/main.ts`. It reads the configuration, builds the objects and starts them. Nothing else reads `process.env`.
-- Tools that run before the program, not in it, live in `tools/`, each in a folder named after the script that runs it, with its entry point in `main.ts`, such as egress's `tools/generate-allowlist-json/`. They run from source, `check` type-checks them with `tools/tsconfig.json`, and `pnpm build` leaves them out.
+- Tools that run before the program live in `tools/`, each in a folder named after its `package.json` script, with its entry point in `main.ts`, such as egress's `tools/generate-allowlist-json/`. They run from source: `check` type-checks them with `tools/tsconfig.json`, and `pnpm build` leaves them out.
 - Configuration lives in `src/config/`: the defaults in `defaults.ts`, and a pure function that reads environment variables over them and checks them. In `gateway`, `resolveConfig(env)` checks them against `ConfigSchema.ts` and throws on the first invalid variable, naming it but not its value. A value someone might tune belongs there. A fixed rule, such as which paths access control allows, stays with the code it defines.
 - Each file holds one class or one exported function, plus any local helpers only it uses.
 - Class files are named after the class, in PascalCase, and function files after the function (`rejectUnknownHosts.ts`).

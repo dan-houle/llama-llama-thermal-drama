@@ -1,8 +1,7 @@
 import { test } from 'node:test';
 import { parseYaml } from './parseYaml.ts';
 
-// The forms an allowlist uses. The snapshots are in parseYaml.test.ts.snapshot;
-// `pnpm test:update-snapshots` rewrites them.
+// The forms an allowlist uses.
 const supportedYaml = {
   'block and flow lists, with comments': String.raw`
 # The allowlist.
