@@ -8,7 +8,7 @@ How the TypeScript packages here are written. Each is a pnpm workspace package t
 - In `gateway`, the top folders are layers, each with a folder per feature inside where it helps. A layer imports only from the layers before it here:
   - `core/`: pure functions and the data they use. Plain values in and out, with no Hono, no I/O and no logging; a refusal is a returned value, such as `isKnownHost`'s `false`, so a test checks it without Hono.
   - `upstream/`: requests to `llama-server` over `node:http`, with their outcome logged, and no Hono.
-  - `handlers/`: Hono middleware and handlers, built with `createFactory<GatewayEnv>()`, that map a request to `core/` and `upstream/`, and their results to an answer. A route's handlers come from one `factory.createHandlers()` call.
+  - `handlers/`: Hono middleware and handlers that map a request to `core/` and `upstream/`, and their results to an answer. A middleware is a `function` of `(c: Context<GatewayEnv>, next: Next)`. A route's handlers come from one `factory.createHandlers()` call, from `createFactory<GatewayEnv>()`, which carries the validators' types to `c.req.valid()`.
   - `app/`: the Hono app: its app-wide middleware, its routes, each a path and its handlers, and its error handler.
 - The entry point is `src/main.ts`. It reads the configuration, builds the objects and starts them. Nothing else reads `process.env`.
 - Tools that run before the program live in `tools/`, each in a folder named after its `package.json` script, with its entry point in `main.ts`, such as egress's `tools/generate-allowlist-json/`. They run from source: `check` type-checks them with `tools/tsconfig.json`, and `pnpm build` leaves them out.
