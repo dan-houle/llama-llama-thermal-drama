@@ -1,15 +1,17 @@
 import { Type, type Static } from 'typebox';
 
+const Digits = Type.String({ pattern: '^[0-9]+$' });
+
 /**
  * The headers the gateway checks. Others are allowed, since no client header is sent upstream.
- * Names are lowercase, as Node gives them.
+ * Names are lowercase and values strings, as Hono gives them, so a number is checked as digits.
  *
  * @see https://platform.claude.com/docs/en/api/versioning
  */
 export const MessageBaseHeadersSchema = Type.Object({
   host: Type.String(),
   authorization: Type.Optional(Type.String()),
-  'content-length': Type.Optional(Type.Integer()),
+  'content-length': Type.Optional(Digits),
   'content-type': Type.Optional(Type.String()),
   'anthropic-version': Type.Literal('2023-06-01'),
   'anthropic-beta': Type.Optional(Type.String()),
@@ -26,7 +28,7 @@ export const MessageBaseHeadersSchema = Type.Object({
     ]),
   ),
   'x-claude-code-prev-tool-durations': Type.Optional(Type.String()),
-  'x-stainless-retry-count': Type.Optional(Type.Integer()),
+  'x-stainless-retry-count': Type.Optional(Digits),
 });
 
 export type MessageBaseHeaders = Static<typeof MessageBaseHeadersSchema>;
