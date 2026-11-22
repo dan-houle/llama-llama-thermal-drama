@@ -1,22 +1,17 @@
-import { after, beforeEach, mock, test } from 'node:test';
+import { beforeEach, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import type { IncomingHttpHeaders, IncomingMessage, ServerResponse } from 'node:http';
+import type { IncomingHttpHeaders, IncomingMessage } from 'node:http';
 import { PassThrough } from 'node:stream';
-import { setImmediate } from 'node:timers/promises';
-import Fastify from 'fastify';
-import type { UpstreamRequestOptions } from './types/UpstreamRequestOptions.ts';
+import { pino } from 'pino';
+import type { UpstreamRequestOptions } from '../core/upstream/types/UpstreamRequestOptions.ts';
 
 // Each test sets what requestUpstream does, and aborts clientLeft when the client leaves.
 const requestUpstream =
   mock.fn<(options: UpstreamRequestOptions, signal: AbortSignal) => Promise<IncomingMessage>>();
 let clientLeft = new AbortController();
-const abortWhenClientLeaves = mock.fn<(response: ServerResponse) => AbortSignal>(
-  () => clientLeft.signal,
-);
 mock.module('./requestUpstream.ts', { exports: { requestUpstream } });
-mock.module('./abortWhenClientLeaves.ts', { exports: { abortWhenClientLeaves } });
-// Imported after the mocks, so it gets them.
+// Imported after the mock, so it gets it.
 const { sendUpstreamRequest } = await import('./sendUpstreamRequest.ts');
 
 const options: UpstreamRequestOptions = {
@@ -28,17 +23,16 @@ const options: UpstreamRequestOptions = {
   body: '{"model":"qwen3.6"}',
 };
 
-// What the app logs at info and above, parsed, with each level as its name.
+// What sendUpstreamRequest logs at info and above, parsed, with each level as its name.
 const logLines: Record<string, unknown>[] = [];
-const app = Fastify({
-  logger: {
-    level: 'info',
-    formatters: { level: (label) => ({ level: label }) },
-    stream: { write: (line: string) => logLines.push(JSON.parse(line)) },
-  },
-});
-app.post('/forward', (_request, reply) => sendUpstreamRequest(reply, options));
-after(() => app.close());
+const logger = pino(
+  { level: 'info', formatters: { level: (label) => ({ level: label }) } },
+  { write: (line: string) => logLines.push(JSON.parse(line)) },
+);
+
+function send(): ReturnType<typeof sendUpstreamRequest> {
+  return sendUpstreamRequest({ logger, clientLeftSignal: clientLeft.signal, options });
+}
 
 beforeEach(() => {
   requestUpstream.mock.resetCalls();
@@ -76,6 +70,11 @@ function respondWith(upstream: FakeUpstreamResponse): void {
   requestUpstream.mock.mockImplementation(async () => upstream as unknown as IncomingMessage);
 }
 
+// Resolves on close alone: once() would reject on the error a destroyed stream emits first.
+function closed(upstream: FakeUpstreamResponse): Promise<unknown> {
+  return new Promise((resolve) => upstream.once('close', resolve));
+}
+
 function loggedWith(msg: string): Record<string, unknown> | undefined {
   return logLines.find((line) => line['msg'] === msg);
 }
@@ -84,14 +83,10 @@ function warningsAndErrors(): Record<string, unknown>[] {
   return logLines.filter((line) => line['level'] === 'warn' || line['level'] === 'error');
 }
 
-test("sends the request with the client's signal, returns the response with only its content-type header, and logs it as completed", async () => {
+test("sends the request with the client's signal, gives llama-server's answer, and logs it as completed", async () => {
   const upstream = completeUpstreamResponse(
     200,
-    {
-      'content-type': 'application/json',
-      // Would let any web page read the response.
-      'access-control-allow-origin': '*',
-    },
+    { 'content-type': 'application/json' },
     '{"id":"msg_1"}',
   );
   respondWith(upstream);
@@ -99,17 +94,20 @@ test("sends the request with the client's signal, returns the response with only
   // its answer.
   const upstreamClosed = once(upstream, 'close');
 
-  const response = await app.inject({ method: 'POST', url: '/forward' });
+  const result = await send();
   assert.equal(requestUpstream.mock.callCount(), 1);
   const call = requestUpstream.mock.calls[0];
   assert.deepEqual(call?.arguments[0], options);
   // The same signal, which deepEqual can't tell from another that hasn't aborted.
   assert.equal(call?.arguments[1], clientLeft.signal);
-  assert.equal(response.statusCode, 200);
-  assert.equal(response.headers['content-type'], 'application/json');
-  assert.equal(response.headers['access-control-allow-origin'], undefined);
-  assert.equal(response.body, '{"id":"msg_1"}');
+  assert.deepEqual(result, {
+    result: 'answered',
+    status: 200,
+    contentType: 'application/json',
+    body: upstream,
+  });
 
+  upstream.resume();
   await upstreamClosed;
   const completed = loggedWith('upstream request completed');
   assert.equal(completed?.['upstreamStatus'], 200);
@@ -121,7 +119,7 @@ test("sends the request with the client's signal, returns the response with only
   assert.ok((firstByte as number) <= (total as number));
 });
 
-test("passes llama-server's error status and body through, and logs only the status", async () => {
+test("gives llama-server's error status as an answer, and logs only the status", async () => {
   const upstream = completeUpstreamResponse(
     500,
     { 'content-type': 'application/json' },
@@ -130,10 +128,11 @@ test("passes llama-server's error status and body through, and logs only the sta
   respondWith(upstream);
   const upstreamClosed = once(upstream, 'close');
 
-  const response = await app.inject({ method: 'POST', url: '/forward' });
-  assert.equal(response.statusCode, 500);
-  assert.deepEqual(response.json(), { error: { message: 'llama failed' } });
+  const result = await send();
+  assert.equal(result.result, 'answered');
+  assert.equal(result.result === 'answered' && result.status, 500);
 
+  upstream.resume();
   await upstreamClosed;
   const completed = loggedWith('upstream request completed');
   assert.equal(completed?.['upstreamStatus'], 500);
@@ -141,7 +140,7 @@ test("passes llama-server's error status and body through, and logs only the sta
   assert.doesNotMatch(JSON.stringify(logLines), /llama failed/);
 });
 
-test("answers 502 when llama-server refuses the gateway's request, without its body", async () => {
+test("says llama-server refused the gateway's request, and drops its body", async () => {
   for (const status of [401, 403]) {
     logLines.length = 0;
     const upstream = completeUpstreamResponse(
@@ -151,10 +150,7 @@ test("answers 502 when llama-server refuses the gateway's request, without its b
     );
     respondWith(upstream);
 
-    const response = await app.inject({ method: 'POST', url: '/forward' });
-    assert.equal(response.statusCode, 502, String(status));
-    assert.equal(response.json().message, `upstream refused the gateway's request with ${status}`);
-    assert.doesNotMatch(response.body, /Invalid API Key/);
+    assert.deepEqual(await send(), { result: 'refused', status });
     assert.equal(upstream.destroyed, true);
     const completed = loggedWith('upstream request completed');
     assert.equal(completed?.['upstreamStatus'], status);
@@ -162,32 +158,30 @@ test("answers 502 when llama-server refuses the gateway's request, without its b
   }
 });
 
-test('answers 502 when the request fails, and logs it as errored', async () => {
+test('says the request failed, with its error, and logs it as errored', async () => {
+  const error = new Error('connect ECONNREFUSED 127.0.0.1:5262');
   requestUpstream.mock.mockImplementation(async () => {
-    throw new Error('connect ECONNREFUSED 127.0.0.1:5262');
+    throw error;
   });
 
-  const response = await app.inject({ method: 'POST', url: '/forward' });
-  assert.equal(response.statusCode, 502);
-  assert.equal(response.json().message, 'connect ECONNREFUSED 127.0.0.1:5262');
+  assert.deepEqual(await send(), {
+    result: 'failed',
+    message: 'connect ECONNREFUSED 127.0.0.1:5262',
+    error,
+  });
   const errored = loggedWith('upstream request errored');
   assert.equal(typeof errored?.['upstreamResponseTime'], 'number');
   assert.equal(errored?.['upstreamStatus'], undefined);
   assert.equal(errored?.['level'], 'warn');
 });
 
-test("logs the request as aborted, and doesn't answer, when the client leaves before llama-server answers", async () => {
-  const called = Promise.withResolvers<void>();
+test('says the request was aborted when the client leaves before llama-server answers', async () => {
   requestUpstream.mock.mockImplementation(async (_options, signal) => {
-    called.resolve();
     throw signal.reason;
   });
   clientLeft.abort();
 
-  // The client has left, so nothing answers and inject never resolves.
-  void app.inject({ method: 'POST', url: '/forward' });
-  await called.promise;
-  await setImmediate();
+  assert.deepEqual(await send(), { result: 'aborted' });
   const aborted = loggedWith('upstream request aborted');
   assert.equal(typeof aborted?.['upstreamResponseTime'], 'number');
   assert.equal(aborted?.['upstreamStatus'], undefined);
@@ -199,13 +193,9 @@ test('logs the request as aborted when the client leaves mid-response', async ()
   const upstream = fakeUpstreamResponse(200, { 'content-type': 'text/event-stream' });
   upstream.write('event: message_start\ndata: {}\n\n');
   respondWith(upstream);
-  // Wait until Fastify is reading llama-server's response.
-  const reading = once(upstream, 'resume');
-  // inject rejects when the response is cut off.
-  app.inject({ method: 'POST', url: '/forward' }).catch(() => {});
-  await reading;
 
-  const upstreamClosed = once(upstream, 'close');
+  await send();
+  const upstreamClosed = closed(upstream);
   clientLeft.abort();
   upstream.destroy();
   await upstreamClosed;
@@ -219,12 +209,9 @@ test('logs the request as errored when llama-server cuts the response off', asyn
   const upstream = fakeUpstreamResponse(200, { 'content-type': 'text/event-stream' });
   upstream.write('event: message_start\ndata: {}\n\n');
   respondWith(upstream);
-  const reading = once(upstream, 'resume');
-  // inject rejects when the response is cut off.
-  app.inject({ method: 'POST', url: '/forward' }).catch(() => {});
-  await reading;
 
-  const upstreamClosed = once(upstream, 'close');
+  await send();
+  const upstreamClosed = closed(upstream);
   upstream.destroy();
   await upstreamClosed;
   const errored = loggedWith('upstream request errored');
