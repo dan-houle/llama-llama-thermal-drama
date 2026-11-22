@@ -34,7 +34,7 @@ export function buildAnthropicMessagesRoutes({
   upstreamKey: string;
   rewriteSystemMessages: boolean;
 }): Hono<GatewayEnv> {
-  const upstream = { upstreamHost, upstreamPort, upstreamKey, rewriteSystemMessages };
+  const forwardingSettings = { upstreamHost, upstreamPort, upstreamKey, rewriteSystemMessages };
   const messages = new Hono<GatewayEnv>();
 
   messages.post(
@@ -54,7 +54,7 @@ export function buildAnthropicMessagesRoutes({
       logger: c.var.logger,
       clientLeftSignal: c.req.raw.signal,
       upstreamPath: '/v1/messages',
-      ...upstream,
+      ...forwardingSettings,
     }),
   );
 
@@ -64,7 +64,7 @@ export function buildAnthropicMessagesRoutes({
       logger: c.var.logger,
       clientLeftSignal: c.req.raw.signal,
       upstreamPath: '/v1/messages/count_tokens',
-      ...upstream,
+      ...forwardingSettings,
     }),
   );
 

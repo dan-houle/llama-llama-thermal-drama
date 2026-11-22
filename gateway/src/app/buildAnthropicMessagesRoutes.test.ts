@@ -70,14 +70,24 @@ async function post(
 }
 
 test('checks each POST in order: token, content type, size, query, headers, then the body', async () => {
-  const body = JSON.stringify(minimalRequest);
+  // Each case fails its own check and every later one, so the answer comes from the first check
+  // that runs.
+  const tooLarge = 'x'.repeat(64 * 1024 + 1);
+  const failsEveryHeaderCheck = {
+    host: 'localhost:4283',
+    'content-type': 'text/plain',
+    'anthropic-version': 'x',
+  };
+  const withToken = { ...failsEveryHeaderCheck, authorization: 'Bearer client-token' };
+  const withJson = { ...withToken, 'content-type': 'application/json' };
+  const badQueryUrl = `${messagesUrl}?beta=false`;
   const cases: [string, string, Record<string, string>, number, RegExp][] = [
-    [messagesUrl, body, headersWithoutToken, 401, /^Unauthorized$/],
-    [messagesUrl, body, { ...goodHeaders, 'content-type': 'text/plain' }, 415, /^Content-Type/],
-    [messagesUrl, 'x'.repeat(64 * 1024 + 1), goodHeaders, 413, /^Payload Too Large$/],
-    [`${messagesUrl}?beta=false`, '{}', goodHeaders, 400, /^query\/beta /],
-    [messagesUrl, '{}', { ...goodHeaders, 'anthropic-version': 'x' }, 400, /^headers\//],
-    [countTokensUrl, body, goodHeaders, 400, /^body\/max_tokens /],
+    [badQueryUrl, tooLarge, failsEveryHeaderCheck, 401, /^Unauthorized$/],
+    [badQueryUrl, tooLarge, withToken, 415, /^Content-Type/],
+    [badQueryUrl, tooLarge, withJson, 413, /^Payload Too Large$/],
+    [badQueryUrl, '{}', withJson, 400, /^query\/beta /],
+    [messagesUrl, '{}', withJson, 400, /^headers\//],
+    [countTokensUrl, JSON.stringify(minimalRequest), goodHeaders, 400, /^body\/max_tokens /],
   ];
   for (const [url, sent, headers, status, text] of cases) {
     const [answeredStatus, answeredText] = await post(url, sent, headers);
@@ -85,6 +95,12 @@ test('checks each POST in order: token, content type, size, query, headers, then
     assert.match(answeredText, text);
   }
   assert.equal(forwardAnthropicRequest.mock.callCount(), 0);
+});
+
+test('refuses a body declared over the limit from its Content-Length alone', async () => {
+  // The body itself is small, so only its declared length can refuse it.
+  const headers = { ...goodHeaders, 'content-length': String(64 * 1024 + 1) };
+  assert.deepEqual(await post(messagesUrl, '{}', headers), [413, 'Payload Too Large']);
 });
 
 test("forwards each route's checked body to llama-server's route of the same path, with the settings", async () => {
