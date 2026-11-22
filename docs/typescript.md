@@ -6,7 +6,7 @@ How the TypeScript packages here are written. Each is a pnpm workspace package t
 
 - Code and tests live in `src/`. In `egress`, that's a folder per feature or component, such as `src/policy/` or `src/log/`.
 - In `gateway`, the top folders are layers, each with a folder per feature inside where it helps. A layer imports only from the layers before it here:
-  - `core/`: pure functions and the data they use. Plain values in and out, with no Hono, no I/O and no logging; a refusal is a result, such as `{ valid: false, message }`.
+  - `core/`: pure functions and the data they use. Plain values in and out, with no Hono, no I/O and no logging; a refusal is a returned value, such as `bodyRefusalReason`'s reason, so a test checks it without Hono.
   - `upstream/`: requests to `llama-server` over `node:http`, with their outcome logged, and no Hono.
   - `handlers/`: Hono middleware and handlers, built with `createFactory<GatewayEnv>()`, that map a request to `core/` and `upstream/`, and their results to an answer. A route's handlers come from one `factory.createHandlers()` call.
   - `app/`: the Hono app: its app-wide middleware, its routes, each a path and its handlers, and its error handler.
