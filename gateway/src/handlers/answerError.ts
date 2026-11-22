@@ -3,8 +3,6 @@ import type { Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import type { GatewayEnv } from './types/GatewayEnv.ts';
 
-// The app's error handler: Hono's default answer, with a refusal logged at info and the gateway's
-// own failure at error.
 export function answerError(err: Error, c: Context<GatewayEnv>): Response {
   const { logger } = c.var;
 

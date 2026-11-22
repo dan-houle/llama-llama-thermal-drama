@@ -12,7 +12,7 @@ export const ToolUseBlockParamSchema = Type.Object(
     name: Type.String({ minLength: 1, maxLength: 200 }),
     cache_control: Type.Optional(CacheControlEphemeralSchema),
     caller: Type.Optional(
-      // The schema supports other server-side callers, but our local model backend doesn't.
+      // llama-server runs no server-side tools, so the only caller is direct.
       Type.Object({ type: Type.Literal('direct') }, { additionalProperties: false }),
     ),
     toolset_name: Type.Optional(

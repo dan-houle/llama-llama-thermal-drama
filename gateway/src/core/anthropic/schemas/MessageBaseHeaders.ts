@@ -3,8 +3,8 @@ import { Type, type Static } from 'typebox';
 const Digits = Type.String({ pattern: '^[0-9]+$' });
 
 /**
- * The headers the gateway checks. Others are allowed, since no client header is sent upstream.
- * Names are lowercase and values strings, as Hono gives them, so a number is checked as digits.
+ * Other headers are allowed, since none is sent upstream. Hono gives lowercase names and string
+ * values, so a number is checked as digits.
  *
  * @see https://platform.claude.com/docs/en/api/versioning
  */

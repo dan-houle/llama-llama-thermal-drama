@@ -28,7 +28,6 @@ function upstreamResponse(statusCode: number): IncomingMessage {
 }
 
 const config = { ...defaults, UPSTREAM_API_KEY: 'llama-key' };
-// Everything the app logs, as written.
 const lines: string[] = [];
 const logger = pino({ level: 'trace' }, { write: (line: string) => lines.push(line) });
 const app = buildApp(config, logger);

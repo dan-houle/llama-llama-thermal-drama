@@ -5,7 +5,6 @@ import {
   type TransportTargetOptions,
 } from 'pino';
 
-// Pino options: every line as JSON to the log file and to stdout.
 export function buildLoggerOptions(options: { logLevel: Level; logFile: string }): LoggerOptions {
   const { logLevel: level, logFile } = options;
 
@@ -24,10 +23,10 @@ export function buildLoggerOptions(options: { logLevel: Level; logFile: string }
   return {
     level,
     timestamp: stdTimeFunctions.isoTime,
-    // remove pid and hostname
+    // Leaves pid and hostname off each line.
     base: null,
-    // A safety net for the client's token and llama-server's key. It catches only these exact
-    // paths, not either under another name or in a message.
+    // A safety net for the client's token and llama-server's key, which catches only these exact
+    // paths.
     redact: [
       'authorization',
       '["x-api-key"]',

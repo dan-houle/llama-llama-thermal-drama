@@ -5,8 +5,6 @@ import type { MessageCreateParams } from './schemas/MessageCreateParams.ts';
 import type { PreparedUpstreamRequest } from './types/PreparedUpstreamRequest.ts';
 import { isSystemMessageParam } from './typeGuards/isSystemMessageParam.ts';
 
-// The request to send llama-server's route at upstreamPath for a checked Messages body, with its
-// system messages rewritten unless rewriteSystemMessages is off.
 export function prepareUpstreamRequest({
   body,
   upstreamPath,

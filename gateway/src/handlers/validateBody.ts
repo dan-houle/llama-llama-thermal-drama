@@ -5,9 +5,8 @@ import type { Static, TSchema } from 'typebox';
 import { Compile } from 'typebox/compile';
 import type { GatewayEnv } from './types/GatewayEnv.ts';
 
-// Hono's JSON body validator, which answers 400 to a body that isn't JSON. The body is logged at
-// trace before its schema check, so a body the schema refuses is logged too. A refusal names each
-// field that failed, never its value.
+// Hono's validator answers 400 to a body that isn't JSON. The body is logged before its check, so a
+// refused body is logged too. A refusal names the fields that failed, never their values.
 export function validateBody<const Schema extends TSchema>(
   schema: Schema,
 ): MiddlewareHandler<

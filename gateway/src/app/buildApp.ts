@@ -8,7 +8,6 @@ import { rejectUnknownHosts } from '../handlers/rejectUnknownHosts.ts';
 import type { GatewayEnv } from '../handlers/types/GatewayEnv.ts';
 import { buildAnthropicMessagesRoutes } from './buildAnthropicMessagesRoutes.ts';
 
-// Builds the app without listening, so tests can send it requests.
 export function buildApp(config: Config, logger: Logger): Hono<GatewayEnv> {
   const app = new Hono<GatewayEnv>();
 
@@ -16,7 +15,6 @@ export function buildApp(config: Config, logger: Logger): Hono<GatewayEnv> {
   app.use(logRequests(logger));
   app.use(rejectUnknownHosts);
 
-  // The Anthropic Messages API's routes that Claude Code uses.
   app.route(
     '/anthropic/v1/messages',
     buildAnthropicMessagesRoutes({

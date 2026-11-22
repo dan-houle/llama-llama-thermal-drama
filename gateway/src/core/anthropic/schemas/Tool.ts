@@ -17,7 +17,7 @@ export const ToolSchema = Type.Object(
       maxLength: 128,
       pattern: '^[a-zA-Z0-9_-]{1,128}$',
     }),
-    // The schema supports other server-side callers, but our local model backend doesn't.
+    // llama-server runs no server-side tools, so the only caller is direct.
     allowed_callers: Type.Optional(Type.Array(Type.Literal('direct'))),
     cache_control: Type.Optional(CacheControlEphemeralSchema),
     defer_loading: Type.Optional(Type.Boolean()),

@@ -1,5 +1,4 @@
-// Requests shaped like Claude Code 2.1.316's, from the fields, roles and block types in its logged
-// requests, with made-up content.
+// Requests shaped like Claude Code 2.1.316's logged requests, with made-up content.
 
 export const tool = {
   name: 'Read',
@@ -65,7 +64,7 @@ export const countTokensRequest = {
   tools: [],
 };
 
-// And the tools, with a placeholder message.
+// /context counts the tools with a placeholder message.
 export const countToolsRequest = {
   model: 'qwen3.6',
   messages: [{ role: 'user', content: 'foo' }],

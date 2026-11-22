@@ -4,11 +4,8 @@ import type { Logger } from 'pino';
 import { clientRequestHeaderFields } from '../core/log/clientRequestHeaderFields.ts';
 import type { GatewayEnv } from './types/GatewayEnv.ts';
 
-/**
- * Gives each request a logger whose lines carry its reqId, and logs the request and its answer. The
- * answer is logged when the route returns it, before a streamed body is sent, so responseTime ends
- * there; the upstream request's line has the whole time.
- */
+// The answer is logged when the route returns it, before a streamed body is sent, so responseTime
+// ends there. The upstream request's line has the whole time.
 export function logRequests(logger: Logger): MiddlewareHandler<GatewayEnv> {
   return async function logRequest(c: Context<GatewayEnv>, next: Next): Promise<void> {
     const requestLogger = logger.child({ reqId: c.var.reqId });

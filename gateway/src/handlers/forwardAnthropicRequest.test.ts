@@ -29,7 +29,6 @@ mock.module('../upstream/sendUpstreamRequest.ts', { exports: { sendUpstreamReque
 // Imported after the mock, so it gets it.
 const { forwardAnthropicRequest } = await import('./forwardAnthropicRequest.ts');
 
-// Everything the function logs, parsed.
 const logLines: Record<string, unknown>[] = [];
 const logger = pino(
   { level: 'trace' },

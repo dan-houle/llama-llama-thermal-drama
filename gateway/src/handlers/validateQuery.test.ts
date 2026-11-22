@@ -4,7 +4,6 @@ import { Hono } from 'hono';
 import { Type } from 'typebox';
 import { validateQuery } from './validateQuery.ts';
 
-// The validator alone, in front of a route that answers with the query it checked.
 const app = new Hono();
 app.get(
   '/route',

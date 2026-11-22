@@ -7,8 +7,6 @@ import type { MessageCreateParams } from '../core/anthropic/schemas/MessageCreat
 import { sendUpstreamRequest } from '../upstream/sendUpstreamRequest.ts';
 import type { UpstreamResult } from '../upstream/types/UpstreamResult.ts';
 
-// Forwards a checked Messages request to llama-server's route at upstreamPath, with its system
-// messages rewritten unless rewriteSystemMessages is off, and answers with llama-server's response.
 export async function forwardAnthropicRequest({
   body,
   logger,
@@ -60,11 +58,10 @@ export async function forwardAnthropicRequest({
 
 function answerFromUpstream(upstream: UpstreamResult): Response {
   switch (upstream.result) {
-    // llama-server's status and body, errors included, with only its content-type header.
-    // node-server cancels the body when the client leaves, which destroys llama-server's response.
-    // @types/node types stream/web's ReadableStream apart from the global one, though they're the
-    // same class.
     case 'answered': {
+      // node-server cancels the body when the client leaves, which destroys llama-server's
+      // response. @types/node types stream/web's ReadableStream apart from the global one, though
+      // they're the same class.
       const body = Readable.toWeb(upstream.body) as ReadableStream<Uint8Array>;
       const headers =
         upstream.contentType === undefined ? {} : { 'content-type': upstream.contentType };
@@ -76,8 +73,8 @@ function answerFromUpstream(upstream: UpstreamResult): Response {
       });
     case 'failed':
       throw new HTTPException(502, { message: upstream.message, cause: upstream.error });
-    // No one reads this answer. 499 is nginx's status for a client that left.
     case 'aborted':
+      // No one reads this answer. 499 is nginx's status for a client that left.
       return new Response(null, { status: 499 });
   }
 }

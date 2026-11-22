@@ -6,14 +6,12 @@ import { pino } from 'pino';
 import { logRequests } from './logRequests.ts';
 import type { GatewayEnv } from './types/GatewayEnv.ts';
 
-// Everything the middleware and the routes log, parsed.
 const lines: Record<string, unknown>[] = [];
 const logger = pino({ level: 'debug' }, { write: (line: string) => lines.push(JSON.parse(line)) });
 
-// The middleware, given the ID assignRequestId would give, in front of a route that logs through
-// the request's logger and one whose client leaves before it answers.
 let clientLeft = new AbortController();
 const app = new Hono<GatewayEnv>();
+// Stands in for assignRequestId.
 app.use(async (c, next) => {
   c.set('reqId', 'request-1');
   await next();

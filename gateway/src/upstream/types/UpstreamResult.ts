@@ -1,6 +1,5 @@
 import type { IncomingMessage } from 'node:http';
 
-// How a request to llama-server went.
 export type UpstreamResult =
   // llama-server's answer, its body still arriving.
   | { result: 'answered'; status: number; contentType: string | undefined; body: IncomingMessage }

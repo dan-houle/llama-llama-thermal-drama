@@ -8,8 +8,6 @@ const loggedHeaders = [
   'x-stainless-retry-count',
 ];
 
-// The log fields for a client's headers: Claude Code's own, and whether a token or x-api-key was
-// sent, but not their values.
 export function clientRequestHeaderFields(headers: Record<string, string | undefined>): {
   clientRequestHeaders: Record<string, string | undefined>;
   hasAuthorization: boolean;

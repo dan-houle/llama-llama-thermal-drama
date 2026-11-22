@@ -6,12 +6,8 @@ import { requestUpstream } from './requestUpstream.ts';
 import type { UpstreamRequestOutcome } from './types/UpstreamRequestOutcome.ts';
 import type { UpstreamResult } from './types/UpstreamResult.ts';
 
-/**
- * Sends one request upstream and resolves with how it went, with llama-server's body still
- * arriving if it answered. clientLeftSignal aborts when the client leaves before its response has
- * finished, which drops the request upstream, so llama-server stops working on a prompt nobody is
- * waiting for. The outcome is logged once llama-server's response closes.
- */
+// clientLeftSignal drops the request when the client leaves, so llama-server stops working on a
+// prompt nobody is waiting for.
 export async function sendUpstreamRequest({
   logger,
   clientLeftSignal,

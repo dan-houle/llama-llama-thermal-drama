@@ -5,8 +5,7 @@ import type { Static, TSchema } from 'typebox';
 import { Compile } from 'typebox/compile';
 import type { GatewayEnv } from './types/GatewayEnv.ts';
 
-// Hono's query validator, which gives each value as a string, and a name the client repeats as an
-// array of its values. A refusal names each field that failed, never its value.
+// A refusal names the fields that failed, never their values.
 export function validateQuery<const Schema extends TSchema>(
   schema: Schema,
 ): MiddlewareHandler<

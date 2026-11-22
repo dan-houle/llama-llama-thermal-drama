@@ -10,8 +10,7 @@ import {
 } from '../core/anthropic/anthropicRequests.mock.ts';
 import type { GatewayEnv } from '../handlers/types/GatewayEnv.ts';
 
-// Each route's forwarding, which answers 200 with no body, so a test checks what the route passes
-// it.
+// Answers 200 with no body, so a test checks what the route passes it.
 const forwardAnthropicRequest = mock.fn<
   (request: {
     body: unknown;
@@ -98,7 +97,6 @@ test('checks each POST in order: token, content type, size, query, headers, then
 });
 
 test('refuses a body declared over the limit from its Content-Length alone', async () => {
-  // The body itself is small, so only its declared length can refuse it.
   const headers = { ...goodHeaders, 'content-length': String(64 * 1024 + 1) };
   assert.deepEqual(await post(messagesUrl, '{}', headers), [413, 'Payload Too Large']);
 });

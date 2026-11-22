@@ -4,7 +4,6 @@ import { Hono } from 'hono';
 import { assignRequestId } from './assignRequestId.ts';
 import type { GatewayEnv } from './types/GatewayEnv.ts';
 
-// The middleware alone, in front of a route that answers with the request's ID.
 const app = new Hono<GatewayEnv>();
 app.use(assignRequestId);
 app.get('/route', (c) => c.text(c.var.reqId));

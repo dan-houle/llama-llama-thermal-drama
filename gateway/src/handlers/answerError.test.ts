@@ -6,7 +6,6 @@ import { pino } from 'pino';
 import { answerError } from './answerError.ts';
 import type { GatewayEnv } from './types/GatewayEnv.ts';
 
-// Everything answerError logs, parsed.
 const lines: Record<string, unknown>[] = [];
 const logger = pino({ level: 'info' }, { write: (line: string) => lines.push(JSON.parse(line)) });
 

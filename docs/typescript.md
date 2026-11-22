@@ -5,8 +5,8 @@ How the TypeScript packages here are written. Each is a pnpm workspace package t
 ## Layout
 
 - Code and tests live in `src/`. In `egress`, that's a folder per feature or component, such as `src/policy/` or `src/log/`.
-- In `gateway`, the top folders other than `config/` and `log/`, which `main.ts` uses to build the logger, are layers, each with a folder per feature inside where it helps. A layer imports only from the layers before it here:
-  - `core/`: pure functions and the data they use. Plain values in and out, with no Hono, no I/O and no logging; a refusal is a returned value, such as `isKnownHost`'s `false`, so a test checks it without Hono.
+- In `gateway`, the top folders other than `config/` and `log/` are layers. Each has a folder per feature where it helps, and imports only from the layers before it here:
+  - `core/`: pure functions and the data they use, with no Hono, I/O or logging. A refusal is a returned value, such as `isKnownHost`'s `false`, so a test checks it without Hono.
   - `upstream/`: requests to `llama-server` over `node:http`, with their outcome logged, and no Hono.
   - `handlers/`: Hono middleware, and functions that map a request to `core/` and `upstream/` and their results to an answer. A middleware is a `function` of `(c: Context<GatewayEnv>, next: Next)`.
   - `app/`: the Hono app: its app-wide middleware, its error handler, and its routes. A group of routes is a Hono app of its own, mounted with `app.route()`, with the checks its routes share as middleware on the group. Each route's last handler is an arrow function written after the route's validator, so Hono infers what `c.req.valid()` gives, and it calls a function from `handlers/` with plain values.

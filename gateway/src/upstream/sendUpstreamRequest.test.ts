@@ -23,7 +23,6 @@ const options: UpstreamRequestOptions = {
   body: '{"model":"qwen3.6"}',
 };
 
-// What sendUpstreamRequest logs at info and above, parsed, with each level as its name.
 const logLines: Record<string, unknown>[] = [];
 const logger = pino(
   { level: 'info', formatters: { level: (label) => ({ level: label }) } },
@@ -54,7 +53,6 @@ function fakeUpstreamResponse(
   return Object.assign(new PassThrough(), { statusCode, headers, complete: false });
 }
 
-// A response llama-server has sent in full.
 function completeUpstreamResponse(
   statusCode: number,
   headers: IncomingHttpHeaders,

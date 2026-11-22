@@ -26,8 +26,7 @@ export const ToolResultBlockParamSchema = Type.Object(
     content: Type.Optional(
       Type.Union([
         Type.String(),
-        // ImageBlockParam, SearchResultBlockParam, DocumentBlockParam, and BrowserStateBlockParam
-        // are also supported by anthropic backends
+        // The API's other block types are left out, as in ContentBlockParam.
         Type.Array(Type.Union([TextBlockParamSchema, ToolReferenceBlockParamSchema])),
       ]),
     ),

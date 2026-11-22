@@ -6,16 +6,14 @@ import { Type } from 'typebox';
 import type { GatewayEnv } from './types/GatewayEnv.ts';
 import { validateBody } from './validateBody.ts';
 
-// Everything the validator logs, parsed.
 const logLines: Record<string, unknown>[] = [];
 const logger = pino(
   { level: 'trace' },
   { write: (line: string) => logLines.push(JSON.parse(line)) },
 );
 
-// The validator alone, with what logRequests gives each request, in front of a route that answers
-// with the body it checked.
 const app = new Hono<GatewayEnv>();
+// Stands in for logRequests, which gives each request its logger.
 app.use(async (c, next) => {
   c.set('logger', logger);
   await next();

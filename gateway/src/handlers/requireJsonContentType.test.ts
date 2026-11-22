@@ -4,8 +4,7 @@ import { Hono } from 'hono';
 import { requireJsonContentType } from './requireJsonContentType.ts';
 import type { GatewayEnv } from './types/GatewayEnv.ts';
 
-// The middleware alone, in front of a route that answers any request. isJsonContentType's test has
-// the media types.
+// isJsonContentType's test has the media types.
 const app = new Hono<GatewayEnv>();
 app.post('/route', requireJsonContentType, (c) => c.text('ok'));
 

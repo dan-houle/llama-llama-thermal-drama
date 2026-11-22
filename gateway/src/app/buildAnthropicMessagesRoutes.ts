@@ -12,13 +12,7 @@ import { validateBody } from '../handlers/validateBody.ts';
 import { validateHeaders } from '../handlers/validateHeaders.ts';
 import { validateQuery } from '../handlers/validateQuery.ts';
 
-/**
- * The Anthropic Messages API's routes that Claude Code uses, for buildApp to mount at
- * /anthropic/v1/messages, each forwarded to llama-server's route of the same path. Every POST in
- * the group first runs the access control table's checks after the host, in its order: the token,
- * the content type, the body's size, the query and the headers. Each route then checks the body
- * against its own schema. Any other method, a preflight included, gets 404.
- */
+// The Messages API routes Claude Code uses, for buildApp to mount at /anthropic/v1/messages.
 export function buildAnthropicMessagesRoutes({
   clientToken,
   maxBodyBytes,
@@ -37,10 +31,10 @@ export function buildAnthropicMessagesRoutes({
   const forwardingSettings = { upstreamHost, upstreamPort, upstreamKey, rewriteSystemMessages };
   const messages = new Hono<GatewayEnv>();
 
+  // POST only, so any other method, a preflight included, gets 404.
   messages.post(
     '*',
-    // The token isn't secret: requiring it in a header means a web page must send a preflight
-    // first, and no route answers OPTIONS.
+    // The token isn't secret: requiring it in a header makes a web page send a preflight first.
     bearerAuth({ token: clientToken }),
     requireJsonContentType,
     bodyLimit({ maxSize: maxBodyBytes }),

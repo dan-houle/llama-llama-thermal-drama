@@ -5,8 +5,7 @@ import type { Static, TSchema } from 'typebox';
 import { Compile } from 'typebox/compile';
 import type { GatewayEnv } from './types/GatewayEnv.ts';
 
-// Hono's header validator, which gives each header as a string, under a lowercase name. A refusal
-// names each field that failed, never its value.
+// A refusal names the fields that failed, never their values.
 export function validateHeaders<const Schema extends TSchema>(
   schema: Schema,
 ): MiddlewareHandler<

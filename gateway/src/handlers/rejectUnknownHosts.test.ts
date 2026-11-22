@@ -4,8 +4,7 @@ import { Hono } from 'hono';
 import { rejectUnknownHosts } from './rejectUnknownHosts.ts';
 import type { GatewayEnv } from './types/GatewayEnv.ts';
 
-// The middleware for every request, as buildApp has it, in front of a route that answers any
-// request. isKnownHost's test has the hosts.
+// isKnownHost's test has the hosts.
 const app = new Hono<GatewayEnv>();
 app.use(rejectUnknownHosts);
 app.post('/route', (c) => c.json({ ok: true }));
