@@ -4,14 +4,19 @@ How the TypeScript packages here are written. Each is a pnpm workspace package t
 
 ## Layout
 
-- Code and tests live in `src/`, in a folder per feature or component, such as `src/guards/` or `src/log/`.
+- Code and tests live in `src/`. In `egress`, that's a folder per feature or component, such as `src/policy/` or `src/log/`.
+- In `gateway`, the top folders are layers, each with a folder per feature inside where it helps. A layer imports only from the layers before it here:
+  - `core/`: pure functions and the data they use. Plain values in and out, with no Hono, no I/O and no logging; a refusal is a result, such as `{ valid: false, message }`.
+  - `upstream/`: requests to `llama-server` over `node:http`, with their outcome logged, and no Hono.
+  - `handlers/`: Hono middleware and handlers, built with `createFactory<GatewayEnv>()`, that map a request to `core/` and `upstream/`, and their results to an answer. A route's handlers come from one `factory.createHandlers()` call.
+  - `app/`: the Hono app: its app-wide middleware, its routes, each a path and its handlers, and its error handler.
 - The entry point is `src/main.ts`. It reads the configuration, builds the objects and starts them. Nothing else reads `process.env`.
 - Tools that run before the program live in `tools/`, each in a folder named after its `package.json` script, with its entry point in `main.ts`, such as egress's `tools/generate-allowlist-json/`. They run from source: `check` type-checks them with `tools/tsconfig.json`, and `pnpm build` leaves them out.
 - Configuration lives in `src/config/`: the defaults in `defaults.ts`, and a pure function that reads environment variables over them and checks them. In `gateway`, `resolveConfig(env)` checks them against `ConfigSchema.ts` and throws on the first invalid variable, naming it but not its value. A value someone might tune belongs there. A fixed rule, such as which paths access control allows, stays with the code it defines.
 - Each file holds one class or one exported function, plus any local helpers only it uses.
 - Class files are named after the class, in PascalCase, and function files after the function (`rejectUnknownHosts.ts`).
 - Types and interfaces live in a `types/` folder beside the code that owns them, one per file, named after the type.
-- In `gateway`, a TypeBox schema and the type derived from it share a file, in a `schemas/` folder beside the routes that use it. The smaller schemas it's built from may share the file too.
+- In `gateway`, a TypeBox schema and the type derived from it share a file, in a `schemas/` folder in `core/`, beside the code that uses it. The smaller schemas it's built from may share the file too.
 
 ## Classes and functions
 
@@ -27,7 +32,7 @@ How the TypeScript packages here are written. Each is a pnpm workspace package t
 - Members are `private`, not `#`.
 - An upstream's address and key are passed in as values, to the constructor or the function. Functions are imported rather than passed in, and a test that needs to replaces them with `mock.module`.
 - A type in `types/` is data: an object isn't changed once it's made, though its fields needn't be marked `readonly`. State that changes over time stays in a function's local variables or a class's private fields, and a result is built in one go when it's complete.
-- In `gateway`, logging goes through Fastify's pino logger: code logs with `request.log` or `reply.log`, so each line carries its request's ID, and `main.ts` builds the logger's options once. A test that checks what was logged gives the logger a stream that collects the lines.
+- In `gateway`, logging goes through pino: `logRequests` gives each request a child logger that carries its ID, which code reads as `c.var.logger`, and `main.ts` builds the logger once. A test that checks what was logged gives the logger a stream that collects the lines.
 
 ## Tests and mocks
 
