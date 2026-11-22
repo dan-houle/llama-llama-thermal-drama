@@ -133,6 +133,13 @@ test("answers with llama-server's status and body, errors included, and only its
   assert.deepEqual(await response.json(), { error: { message: 'llama failed' } });
 });
 
+test("answers with no headers when llama-server's response has no content type", async () => {
+  sendUpstreamRequest.mock.mockImplementationOnce(async () => answered(200, undefined, 'counted'));
+  const response = await forward(minimalRequest);
+  assert.deepEqual([...response.headers.keys()], []);
+  assert.equal(await response.text(), 'counted');
+});
+
 test("answers 502 when llama-server refuses the gateway's request, or it fails", async () => {
   const error = new Error('connect ECONNREFUSED 127.0.0.1:5262');
   const cases: [UpstreamResult, string, unknown][] = [
