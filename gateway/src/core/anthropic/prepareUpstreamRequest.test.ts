@@ -1,9 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { buildUpstreamRequestOptions } from '../upstream/buildUpstreamRequestOptions.ts';
 import { messagesRequest } from './anthropicRequests.mock.ts';
 import { prepareUpstreamRequest } from './prepareUpstreamRequest.ts';
+import { rewriteAnthropicSystemMessages } from './rewriteAnthropicSystemMessages.ts';
 import type { MessageCreateParams } from './schemas/MessageCreateParams.ts';
 
+// Claude Code's Messages request, with one system message among its four.
 const body = messagesRequest as MessageCreateParams;
 
 const upstream = {
@@ -13,27 +16,30 @@ const upstream = {
   upstreamKey: 'llama-key',
 };
 
-test("sends the body with only its system message changed, to a user one, to llama-server's path with its key", () => {
-  const prepared = prepareUpstreamRequest({ body, ...upstream, rewriteSystemMessages: true });
-  const rewritten = {
-    ...messagesRequest,
-    messages: messagesRequest.messages.map((message) =>
-      message.role === 'system' ? { ...message, role: 'user' } : message,
-    ),
-  };
-  assert.equal(prepared.rewrittenMessageCount, 1);
-  assert.deepEqual(prepared.upstreamRequestBody, rewritten);
-  assert.deepEqual(JSON.parse(prepared.options.body), rewritten);
-  const { host, port, method, path, headers } = prepared.options;
-  assert.deepEqual(
-    [host, port, method, path, headers['authorization']],
-    ['llama.internal', 5262, 'POST', '/v1/messages', 'Bearer llama-key'],
-  );
+function optionsFor(upstreamRequestBody: unknown): ReturnType<typeof buildUpstreamRequestOptions> {
+  return buildUpstreamRequestOptions({
+    host: 'llama.internal',
+    port: 5262,
+    key: 'llama-key',
+    method: 'POST',
+    path: '/v1/messages',
+    body: upstreamRequestBody,
+  });
+}
+
+test('rewrites the system messages, counts them, and builds the request to llama-server from that body', () => {
+  const upstreamRequestBody = { ...body, messages: rewriteAnthropicSystemMessages(body.messages) };
+  assert.deepEqual(prepareUpstreamRequest({ body, ...upstream, rewriteSystemMessages: true }), {
+    options: optionsFor(upstreamRequestBody),
+    upstreamRequestBody,
+    rewrittenMessageCount: 1,
+  });
 });
 
-test('sends the body unchanged when the rewrite is off, and counts none as rewritten', () => {
-  const prepared = prepareUpstreamRequest({ body, ...upstream, rewriteSystemMessages: false });
-  assert.equal(prepared.rewrittenMessageCount, 0);
-  assert.equal(prepared.upstreamRequestBody, body);
-  assert.deepEqual(JSON.parse(prepared.options.body), messagesRequest);
+test('sends the body as it is when the rewrite is off, and counts none', () => {
+  assert.deepEqual(prepareUpstreamRequest({ body, ...upstream, rewriteSystemMessages: false }), {
+    options: optionsFor(body),
+    upstreamRequestBody: body,
+    rewrittenMessageCount: 0,
+  });
 });
