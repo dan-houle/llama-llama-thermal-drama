@@ -2,7 +2,6 @@ import type { UpstreamRequestOptions } from '../../upstream/types/UpstreamReques
 
 export type PreparedUpstreamRequest = {
   options: UpstreamRequestOptions;
-  // The body options.body encodes.
   upstreamRequestBody: unknown;
   rewrittenMessageCount: number;
 };

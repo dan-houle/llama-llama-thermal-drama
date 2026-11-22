@@ -38,5 +38,6 @@ export function prepareUpstreamRequest({
     path: upstreamPath,
     body: upstreamRequestBody,
   });
+
   return { options, upstreamRequestBody, rewrittenMessageCount };
 }

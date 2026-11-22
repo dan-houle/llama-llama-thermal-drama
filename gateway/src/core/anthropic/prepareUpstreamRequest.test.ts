@@ -5,6 +5,7 @@ import { prepareUpstreamRequest } from './prepareUpstreamRequest.ts';
 import type { MessageCreateParams } from './schemas/MessageCreateParams.ts';
 
 const body = messagesRequest as MessageCreateParams;
+
 const upstream = {
   upstreamPath: '/v1/messages',
   upstreamHost: 'llama.internal',
