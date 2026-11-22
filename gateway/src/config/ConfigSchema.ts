@@ -38,7 +38,9 @@ export const ConfigSchema = Type.Object({
   UPSTREAM_API_KEY: Type.String({ minLength: 1 }),
   GATEWAY_HOST: Type.Optional(Type.String({ minLength: 1 })),
   GATEWAY_PORT: Type.Optional(Port),
-  GATEWAY_CLIENT_TOKEN: Type.Optional(Type.String({ minLength: 1 })),
+  GATEWAY_CLIENT_TOKEN: Type.Optional(
+    Type.String({ minLength: 1, pattern: '^[A-Za-z0-9._~+/-]+=*$' }),
+  ),
   UPSTREAM_HOST: Type.Optional(Type.String({ minLength: 1 })),
   UPSTREAM_PORT: Type.Optional(Port),
   GATEWAY_MAX_BODY_MB: Type.Optional(Megabytes),
