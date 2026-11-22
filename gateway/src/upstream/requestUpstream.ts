@@ -1,6 +1,6 @@
 import { once } from 'node:events';
 import { request, type IncomingMessage } from 'node:http';
-import type { UpstreamRequestOptions } from './types/UpstreamRequestOptions.ts';
+import type { UpstreamRequestOptions } from '../core/upstream/types/UpstreamRequestOptions.ts';
 
 /**
  * Sends one request upstream and resolves with its response once the first bytes arrive. Rejects if
@@ -23,8 +23,8 @@ export async function requestUpstream(
   // events.once types every event's arguments as any[]; 'response' passes one IncomingMessage.
   const [upstreamResponse] = (await once(outgoing, 'response', { signal })) as [IncomingMessage];
 
-  // Wait for the first bytes before answering: if the client left before them, Fastify would log a
-  // 500 error.
+  // Wait for the first bytes before answering, so the caller's first-byte time covers llama-server
+  // reading the prompt, and a client that leaves while it does gets no answer.
   await once(upstreamResponse, 'readable', { signal });
   return upstreamResponse;
 }
