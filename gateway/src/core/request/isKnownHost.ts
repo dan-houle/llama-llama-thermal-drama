@@ -3,8 +3,11 @@
 const knownHostnames = new Set(['localhost', '127.0.0.1', 'ltd-gateway']);
 
 // Any port is allowed. An IPv6 address, in brackets, never matches, and neither does a repeated
-// Host joined by a comma.
+// Host, which arrives joined by a comma.
 export function isKnownHost(hostHeader: string | undefined): boolean {
-  const [hostname = ''] = (hostHeader ?? '').split(':', 1);
+  if (hostHeader === undefined || hostHeader.includes(',')) {
+    return false;
+  }
+  const [hostname = ''] = hostHeader.split(':', 1);
   return knownHostnames.has(hostname.toLowerCase());
 }

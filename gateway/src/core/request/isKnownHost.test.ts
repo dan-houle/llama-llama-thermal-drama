@@ -26,6 +26,8 @@ test('knows no other host, two hosts, or none', () => {
     '[::1]:4283',
     'ltd-gateway.evil.example:4283',
     'localhost, evil.example',
+    'localhost:4283, evil.example:4283',
+    'localhost:4283, localhost:4283',
     '',
     undefined,
   ]) {
