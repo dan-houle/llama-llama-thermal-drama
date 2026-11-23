@@ -1,4 +1,4 @@
-import type { Logger } from '../log/Logger.ts';
+import type { Logger } from 'ltd-logger/types/Logger';
 import type { RequestOutcome } from './types/RequestOutcome.ts';
 
 export function logRequestOutcome(logger: Logger, outcome: RequestOutcome): void {

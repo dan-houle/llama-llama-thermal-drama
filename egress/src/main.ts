@@ -1,14 +1,14 @@
 import { once } from 'node:events';
 import { createWriteStream, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { formatConsoleLine } from 'ltd-logger/formatConsoleLine';
+import { formatJsonLine } from 'ltd-logger/formatJsonLine';
+import { redactKeys } from 'ltd-logger/redactKeys';
+import { StreamLogger } from 'ltd-logger/StreamLogger';
 import { issueCertificates } from './certs/issueCertificates.ts';
 import type { Certificates } from './certs/types/Certificates.ts';
 import type { Config } from './config/ConfigSchema.ts';
 import { resolveConfig } from './config/resolveConfig.ts';
-import { formatConsoleLine } from './log/formatConsoleLine.ts';
-import { formatJsonLine } from './log/formatJsonLine.ts';
-import { Logger } from './log/Logger.ts';
-import { redactKeys } from './log/redactKeys.ts';
 import { credentialHeaders } from './policy/credentialHeaders.ts';
 import { parseAllowlist } from './policy/parseAllowlist.ts';
 import type { Allowlist } from './policy/types/Allowlist.ts';
@@ -34,7 +34,7 @@ try {
   process.exit(1);
 }
 
-const logger = new Logger({
+const logger = new StreamLogger({
   destinations: [
     {
       stream: process.stdout,

@@ -1,5 +1,5 @@
 import type { IncomingMessage } from 'node:http';
-import type { Logger } from '../log/Logger.ts';
+import type { Logger } from 'ltd-logger/types/Logger';
 import { logRequestOutcome } from './logRequestOutcome.ts';
 
 const REASON = 'another request is in progress';

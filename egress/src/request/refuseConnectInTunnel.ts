@@ -1,6 +1,6 @@
 import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
-import type { Logger } from '../log/Logger.ts';
+import type { Logger } from 'ltd-logger/types/Logger';
 import { sendProxyAnswerOnSocket } from '../tunnel/sendProxyAnswerOnSocket.ts';
 import { logRequestOutcome } from './logRequestOutcome.ts';
 

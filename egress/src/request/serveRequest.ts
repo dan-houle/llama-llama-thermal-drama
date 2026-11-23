@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Agent } from 'node:https';
-import type { Logger } from '../log/Logger.ts';
+import type { Logger } from 'ltd-logger/types/Logger';
 import { requestRefusalReason } from '../policy/requestRefusalReason.ts';
 import type { Allowlist } from '../policy/types/Allowlist.ts';
 import { abortWhenClientLeaves } from '../util/abortWhenClientLeaves.ts';

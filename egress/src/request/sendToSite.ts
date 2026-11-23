@@ -2,7 +2,7 @@ import { once } from 'node:events';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { request, type Agent } from 'node:https';
 import { finished } from 'node:stream/promises';
-import type { Logger } from '../log/Logger.ts';
+import type { Logger } from 'ltd-logger/types/Logger';
 import { sendProxyAnswer } from '../server/sendProxyAnswer.ts';
 import { buildSiteRequestOptions } from './buildSiteRequestOptions.ts';
 import { siteFailureMessage } from './siteFailureMessage.ts';
