@@ -1,19 +1,48 @@
 import { once } from 'node:events';
+import { createWriteStream, mkdirSync, openSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { dirname } from 'node:path';
 import { getRequestListener, RequestError } from '@hono/node-server';
-import { pino } from 'pino';
 import { buildApp } from './app/buildApp.ts';
+import type { Config } from './config/ConfigSchema.ts';
 import { resolveConfig } from './config/resolveConfig.ts';
-import { buildLoggerOptions } from './log/buildLoggerOptions.ts';
+import { formatConsoleLine } from './log/formatConsoleLine.ts';
+import { formatJsonLine } from './log/formatJsonLine.ts';
+import { Logger } from './log/Logger.ts';
+import { redactKeys } from './log/redactKeys.ts';
+import { errorMessage } from './util/errorMessage.ts';
 
-const config = resolveConfig(process.env);
+// The logger's level and file come from the config, so this failure goes to stderr.
+let config: Config;
+try {
+  config = resolveConfig(process.env);
+} catch (err) {
+  console.error(`ltd-gateway: ${errorMessage(err)}`);
+  process.exit(1);
+}
 
-const logger = pino(
-  buildLoggerOptions({
-    logLevel: config.GATEWAY_LOG_LEVEL,
-    logFile: config.GATEWAY_LOG_FILE,
-  }),
-);
+// Opened before the server starts, so a log file it can't write stops the gateway at once.
+let logFileDescriptor: number;
+try {
+  mkdirSync(dirname(config.GATEWAY_LOG_FILE), { recursive: true });
+  logFileDescriptor = openSync(config.GATEWAY_LOG_FILE, 'a');
+} catch (err) {
+  console.error(`ltd-gateway: cannot open GATEWAY_LOG_FILE: ${errorMessage(err)}`);
+  process.exit(1);
+}
+
+const logger = new Logger({
+  destinations: [
+    { stream: process.stdout, level: config.GATEWAY_LOG_LEVEL, format: formatConsoleLine },
+    {
+      stream: createWriteStream(config.GATEWAY_LOG_FILE, { fd: logFileDescriptor }),
+      level: config.GATEWAY_LOG_LEVEL,
+      format: formatJsonLine,
+    },
+  ],
+  sanitizeFields: (fields) =>
+    redactKeys({ fields, keys: ['authorization', 'x-api-key', 'UPSTREAM_API_KEY'] }),
+});
 
 const app = buildApp({ config, logger });
 
@@ -41,15 +70,17 @@ try {
   await once(server, 'listening');
 } catch (err) {
   logger.error({ err }, 'cannot listen');
+  await logger.flush();
   process.exit(1);
 }
 
 logger.info({ host: config.GATEWAY_HOST, port: config.GATEWAY_PORT }, 'listening');
 
-// Closing the server and every connection ends open responses, so Node can exit, and pino flushes
-// the log as it does.
+// Open responses end with the process, unlogged, so the line says how many connections were open.
 function stop(signal: NodeJS.Signals): void {
-  logger.info({ signal }, 'stopping');
-  server.close();
-  server.closeAllConnections();
+  server.getConnections(async (_error, openConnections) => {
+    logger.info({ signal, openConnections }, 'stopping');
+    await logger.flush();
+    process.exit(0);
+  });
 }
