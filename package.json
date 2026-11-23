@@ -3,12 +3,12 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "pnpm -r --if-present build",
+    "build": "pnpm -r --workspace-concurrency=1 --if-present build",
     "test": "pnpm -r --if-present test",
-    "check": "pnpm -r --if-present check",
+    "check": "pnpm -r --workspace-concurrency=1 --if-present check",
     "lint": "pnpm -r --if-present lint",
     "format": "pnpm -r --if-present format",
     "format:check": "pnpm -r --if-present format:check",
-    "check-all": "pnpm -r --if-present check-all"
+    "check-all": "pnpm -r --workspace-concurrency=1 --if-present check-all"
   }
 }
