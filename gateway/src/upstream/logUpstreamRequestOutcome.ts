@@ -6,7 +6,7 @@ export function logUpstreamRequestOutcome(log: Logger, outcome: UpstreamRequestO
   const { result, ...fields } = outcome;
   const message = `upstream request ${result}`;
   const failed =
-    result === 'errored' || (outcome.upstreamStatus !== undefined && outcome.upstreamStatus >= 400);
+    result === 'failed' || (outcome.upstreamStatus !== undefined && outcome.upstreamStatus >= 400);
   if (failed) {
     log.warn(fields, message);
   } else {

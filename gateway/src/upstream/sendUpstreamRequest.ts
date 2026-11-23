@@ -25,7 +25,7 @@ export async function sendUpstreamRequest({
   } catch (error) {
     const clientLeft = clientLeftSignal.aborted;
     logUpstreamRequestOutcome(logger, {
-      result: clientLeft ? 'aborted' : 'errored',
+      result: clientLeft ? 'aborted' : 'failed',
       upstreamStatus: undefined,
       upstreamFirstByteTime: undefined,
       upstreamResponseTime: performance.now() - startedAt,
@@ -59,7 +59,7 @@ export async function sendUpstreamRequest({
   upstreamResponse.once('close', () => {
     let result: UpstreamRequestOutcome['result'] = 'completed';
     if (!upstreamResponse.complete) {
-      result = clientLeftSignal.aborted ? 'aborted' : 'errored';
+      result = clientLeftSignal.aborted ? 'aborted' : 'failed';
     }
     logUpstreamRequestOutcome(logger, {
       result,

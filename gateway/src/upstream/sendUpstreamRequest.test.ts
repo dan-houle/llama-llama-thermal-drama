@@ -156,7 +156,7 @@ test("says llama-server refused the gateway's request, and drops its body", asyn
   }
 });
 
-test('says the request failed, with its error, and logs it as errored', async () => {
+test('says the request failed, with its error, and logs the failure', async () => {
   const error = new Error('connect ECONNREFUSED 127.0.0.1:5262');
   requestUpstream.mock.mockImplementation(async () => {
     throw error;
@@ -167,10 +167,10 @@ test('says the request failed, with its error, and logs it as errored', async ()
     message: 'connect ECONNREFUSED 127.0.0.1:5262',
     error,
   });
-  const errored = loggedWith('upstream request errored');
-  assert.equal(typeof errored?.['upstreamResponseTime'], 'number');
-  assert.equal(errored?.['upstreamStatus'], undefined);
-  assert.equal(errored?.['level'], 'warn');
+  const failed = loggedWith('upstream request failed');
+  assert.equal(typeof failed?.['upstreamResponseTime'], 'number');
+  assert.equal(failed?.['upstreamStatus'], undefined);
+  assert.equal(failed?.['level'], 'warn');
 });
 
 test('says the request was aborted when the client leaves before llama-server answers', async () => {
@@ -203,7 +203,7 @@ test('logs the request as aborted when the client leaves mid-response', async ()
   assert.equal(typeof aborted?.['upstreamFirstByteTime'], 'number');
 });
 
-test('logs the request as errored when llama-server cuts the response off', async () => {
+test('logs the request as failed when llama-server cuts the response off', async () => {
   const upstream = fakeUpstreamResponse(200, { 'content-type': 'text/event-stream' });
   upstream.write('event: message_start\ndata: {}\n\n');
   respondWith(upstream);
@@ -212,7 +212,7 @@ test('logs the request as errored when llama-server cuts the response off', asyn
   const upstreamClosed = closed(upstream);
   upstream.destroy();
   await upstreamClosed;
-  const errored = loggedWith('upstream request errored');
-  assert.equal(errored?.['upstreamStatus'], 200);
-  assert.equal(errored?.['level'], 'warn');
+  const failed = loggedWith('upstream request failed');
+  assert.equal(failed?.['upstreamStatus'], 200);
+  assert.equal(failed?.['level'], 'warn');
 });

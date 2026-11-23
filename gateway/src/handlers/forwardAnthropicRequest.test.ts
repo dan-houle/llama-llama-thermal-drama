@@ -1,12 +1,12 @@
 import { beforeEach, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { IncomingMessage } from 'node:http';
 import { PassThrough } from 'node:stream';
 import { HTTPException } from 'hono/http-exception';
 import { pino, type Logger } from 'pino';
 import { messagesRequest, minimalRequest } from '../core/anthropic/anthropicRequests.mock.ts';
-import { prepareUpstreamRequest } from '../core/anthropic/prepareUpstreamRequest.ts';
+import { prepareUpstreamRequestBody } from '../core/anthropic/prepareUpstreamRequestBody.ts';
 import type { MessageCreateParams } from '../core/anthropic/schemas/MessageCreateParams.ts';
+import { buildUpstreamRequestOptions } from '../core/upstream/buildUpstreamRequestOptions.ts';
 import type { UpstreamRequestOptions } from '../core/upstream/types/UpstreamRequestOptions.ts';
 import type { UpstreamResult } from '../upstream/types/UpstreamResult.ts';
 
@@ -14,7 +14,7 @@ import type { UpstreamResult } from '../upstream/types/UpstreamResult.ts';
 function answered(status: number, contentType: string | undefined, text: string): UpstreamResult {
   const body = new PassThrough();
   body.end(text);
-  return { result: 'answered', status, contentType, body: body as unknown as IncomingMessage };
+  return { result: 'answered', status, contentType, body };
 }
 
 // Answers 200 with no body unless a test says otherwise.
@@ -63,15 +63,24 @@ beforeEach(() => {
   logLines.length = 0;
 });
 
-test('sends what prepareUpstreamRequest prepares, with the logger and the client-left signal', async () => {
+test("sends the prepared body to llama-server's route at upstreamPath, with the logger and the client-left signal", async () => {
   await forward(messagesRequest);
-  const prepared = prepareUpstreamRequest({
+  const { upstreamRequestBody } = prepareUpstreamRequestBody({
     body: messagesRequest as MessageCreateParams,
-    ...upstream,
     rewriteSystemMessages: true,
   });
   const sent = sendUpstreamRequest.mock.calls[0]?.arguments[0];
-  assert.deepEqual(sent?.options, prepared.options);
+  assert.deepEqual(
+    sent?.options,
+    buildUpstreamRequestOptions({
+      host: 'llama.internal',
+      port: 5262,
+      key: 'llama-key',
+      method: 'POST',
+      path: '/v1/messages',
+      body: upstreamRequestBody,
+    }),
+  );
   // The same objects, which deepEqual can't tell from others like them.
   assert.equal(sent?.logger, logger);
   assert.equal(sent?.clientLeftSignal, clientLeftSignal);
@@ -105,9 +114,8 @@ test('logs the body sent upstream at trace only when it rewrote system messages'
   assert.deepEqual(loggedWith('upstream request body'), []);
 
   await forward(messagesRequest);
-  const prepared = prepareUpstreamRequest({
+  const { upstreamRequestBody } = prepareUpstreamRequestBody({
     body: messagesRequest as MessageCreateParams,
-    ...upstream,
     rewriteSystemMessages: true,
   });
   assert.deepEqual(
@@ -117,7 +125,7 @@ test('logs the body sent upstream at trace only when it rewrote system messages'
       line['upstreamRequestBody'],
     ]),
     // pino's numbers: 10 is trace.
-    [[10, 1, prepared.upstreamRequestBody]],
+    [[10, 1, upstreamRequestBody]],
   );
 });
 

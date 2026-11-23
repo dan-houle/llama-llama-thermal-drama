@@ -3,8 +3,9 @@ import { Type, type Static } from 'typebox';
 const Digits = Type.String({ pattern: '^[0-9]+$' });
 
 /**
- * Other headers are allowed, since none is sent upstream. Hono gives lowercase names and string
- * values, so a number is checked as digits.
+ * Of the headers listed, only `host`, `anthropic-version` and the digit headers can refuse a
+ * request: the rest are listed for reference. Other headers are allowed, since none is sent
+ * upstream. Hono gives lowercase names and string values, so a number is checked as digits.
  *
  * @see https://platform.claude.com/docs/en/api/versioning
  */
@@ -17,16 +18,7 @@ export const MessageBaseHeadersSchema = Type.Object({
   'anthropic-beta': Type.Optional(Type.String()),
   'x-claude-code-session-id': Type.Optional(Type.String()),
   'x-claude-code-prompt-id': Type.Optional(Type.String()),
-  'x-claude-code-request-class': Type.Optional(
-    Type.Union([
-      Type.Literal('main'),
-      Type.Literal('subagent'),
-      Type.Literal('workflow'),
-      Type.Literal('compaction'),
-      Type.Literal('auxiliary'),
-      Type.Literal('side_reply'),
-    ]),
-  ),
+  'x-claude-code-request-class': Type.Optional(Type.String()),
   'x-claude-code-prev-tool-durations': Type.Optional(Type.String()),
   'x-stainless-retry-count': Type.Optional(Digits),
 });

@@ -1,9 +1,10 @@
 import { Readable } from 'node:stream';
 import { HTTPException } from 'hono/http-exception';
 import type { Logger } from 'pino';
-import { prepareUpstreamRequest } from '../core/anthropic/prepareUpstreamRequest.ts';
+import { prepareUpstreamRequestBody } from '../core/anthropic/prepareUpstreamRequestBody.ts';
 import type { MessageCountTokensParams } from '../core/anthropic/schemas/MessageCountTokensParams.ts';
 import type { MessageCreateParams } from '../core/anthropic/schemas/MessageCreateParams.ts';
+import { buildUpstreamRequestOptions } from '../core/upstream/buildUpstreamRequestOptions.ts';
 import { sendUpstreamRequest } from '../upstream/sendUpstreamRequest.ts';
 import type { UpstreamResult } from '../upstream/types/UpstreamResult.ts';
 
@@ -26,13 +27,17 @@ export async function forwardAnthropicRequest({
   upstreamKey: string;
   rewriteSystemMessages: boolean;
 }): Promise<Response> {
-  const { options, upstreamRequestBody, rewrittenMessageCount } = prepareUpstreamRequest({
+  const { upstreamRequestBody, rewrittenMessageCount } = prepareUpstreamRequestBody({
     body,
-    upstreamPath,
-    upstreamHost,
-    upstreamPort,
-    upstreamKey,
     rewriteSystemMessages,
+  });
+  const options = buildUpstreamRequestOptions({
+    host: upstreamHost,
+    port: upstreamPort,
+    key: upstreamKey,
+    method: 'POST',
+    path: upstreamPath,
+    body: upstreamRequestBody,
   });
 
   logger.debug(
