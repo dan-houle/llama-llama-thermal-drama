@@ -77,21 +77,21 @@ On both routes, `src/core/anthropic/rewriteAnthropicSystemMessages.ts` turns eac
 
 The gateway logs through pino at `GATEWAY_LOG_LEVEL` and above, as JSON lines to `GATEWAY_LOG_FILE` and to the console, request bodies included at `trace`. By default `pnpm start` and the container write to the same file, `logs/gateway/gateway.jsonl`, which is appended to and never rotated. Each line of a request carries its `reqId`, a UUIDv7, which is how a request's lines are found together. A request logs:
 
-| Level            | `msg`                                                | Fields                                                                                     |
-| ---------------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| `info`           | `incoming request`                                   | `req`: method, URL, `Host` and the client's address                                        |
-| `debug`          | `client request`                                     | `clientRequestHeaders`: Claude Code's headers, and whether a token or `x-api-key` was sent |
-| `trace`          | `client request body`                                | `clientRequestBody`, before the schema check                                               |
-| `debug`          | `upstream request`                                   | The path, bytes sent, model, and counts of messages and rewritten messages                 |
-| `trace`          | `upstream request body`                              | `upstreamRequestBody`, when the rewrite changed it                                         |
-| `info`           | `request completed`, or `client left`                | `res.statusCode` and `responseTime`, in ms, up to when the response starts                 |
-| `info` or `warn` | `upstream request completed`, `aborted` or `errored` | `upstreamStatus`, `upstreamFirstByteTime` and `upstreamResponseTime`, in ms                |
+| Level            | `msg`                                               | Fields                                                                                     |
+| ---------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `info`           | `incoming request`                                  | `req`: method, URL, `Host` and the client's address                                        |
+| `debug`          | `client request`                                    | `clientRequestHeaders`: Claude Code's headers, and whether a token or `x-api-key` was sent |
+| `trace`          | `client request body`                               | `clientRequestBody`, before the schema check                                               |
+| `debug`          | `upstream request`                                  | The path, bytes sent, model, and counts of messages and rewritten messages                 |
+| `trace`          | `upstream request body`                             | `upstreamRequestBody`, when the rewrite changed it                                         |
+| `info`           | `request completed`, or `client left`               | `res.statusCode` and `responseTime`, in ms, up to when the response starts                 |
+| `info` or `warn` | `upstream request completed`, `aborted` or `failed` | `upstreamStatus`, `upstreamFirstByteTime` and `upstreamResponseTime`, in ms                |
 
 So `info`, the default, keeps each request's method, URL, status and timings, with no headers or bodies. `debug` adds Claude Code's headers, among them its request class (`x-claude-code-request-class`: `main`, `subagent`, `compaction`, `auxiliary` and so on), and `trace` adds whole request bodies, your code and prompts included. Responses aren't logged at any level.
 
 A refused request logs its reason at `info`, naming the fields that failed but never their values, and a `5xx` logs at `error`. An unknown host or path logs only `request completed`, with `404`. A request `@hono/node-server` can't turn into a web request, such as one whose `Host` isn't a valid URL host, gets `400` before it reaches the app, and logs only `request refused before routing`, at `info`, with the error and no `reqId`. If the app fails to answer at all, as when its error handler throws, the request gets `500` and logs `request failed` at `error`, also with no `reqId`.
 
-An upstream request is a warning when it failed or got an error status. A streamed response goes on after `request completed`, so its whole time is `upstreamResponseTime`. A client that leaves before `llama-server` answers logs `client left`. One that leaves mid-response, as Claude Code does when interrupted, logs `upstream request aborted` at `info`, and `llama-server` stops generating. When `llama-server` cuts a streamed response off, the client's connection is reset and the gateway logs `upstream request errored` at `warn`, and `@hono/node-server` writes the error's stack to stderr, outside pino.
+An upstream request is a warning when it failed or got an error status. A streamed response goes on after `request completed`, so its whole time is `upstreamResponseTime`. A client that leaves before `llama-server` answers logs `client left`. One that leaves mid-response, as Claude Code does when interrupted, logs `upstream request aborted` at `info`, and `llama-server` stops generating. When `llama-server` cuts a streamed response off, the client's connection is reset and the gateway logs `upstream request failed` at `warn`, and `@hono/node-server` writes the error's stack to stderr, outside pino.
 
 Outside requests, it logs `listening`, with the host and port, and `stopping`, with the signal, both at `info`. An invalid configuration stops it before the logger exists, with the error on stderr.
 
@@ -103,7 +103,7 @@ pino redacts `authorization` and `x-api-key` at the top of a line and under `hea
 
 The code is in layers, each importing only from those before it, as [`docs/typescript.md`](../docs/typescript.md) describes:
 
-- `src/core/` has no Hono, I/O or logging: the host and content type checks, the schemas, and `prepareUpstreamRequest`, which rewrites system messages and builds the request for `llama-server`.
+- `src/core/` has no Hono, I/O or logging: the host and content type checks, the schemas, `prepareUpstreamRequestBody`, which rewrites system messages, and `buildUpstreamRequestOptions`, which builds the request for `llama-server`.
 - `src/upstream/sendUpstreamRequest.ts` sends that request and returns `llama-server`'s answer, its body still arriving, or a refusal, a failure or the client having left. It logs the outcome when the response closes.
 - `src/handlers/` has the middleware, which answers `404`, `415` and `400` from the core's checks and schemas, the error handler, and `forwardAnthropicRequest`, which forwards a checked request and answers with `llama-server`'s response.
 - `src/app/buildApp.ts` builds the app without listening, so tests send it requests with `app.request()`. It mounts the routes from `buildAnthropicMessagesRoutes.ts` at `/anthropic/v1/messages`.
