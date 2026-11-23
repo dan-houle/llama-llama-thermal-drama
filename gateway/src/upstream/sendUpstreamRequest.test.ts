@@ -1,10 +1,11 @@
-import { beforeEach, mock, test } from 'node:test';
+import { beforeEach, mock, test, type Mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import type { IncomingHttpHeaders, IncomingMessage } from 'node:http';
 import { PassThrough } from 'node:stream';
-import { pino } from 'pino';
 import type { UpstreamRequestOptions } from '../core/upstream/types/UpstreamRequestOptions.ts';
+import type { Logger } from '../log/Logger.ts';
+import { buildLoggerMock } from '../log/Logger.mock.ts';
 
 // Each test sets what requestUpstream does, and aborts clientLeft when the client leaves.
 const requestUpstream =
@@ -23,20 +24,21 @@ const options: UpstreamRequestOptions = {
   body: '{"model":"qwen3.6"}',
 };
 
-const logLines: Record<string, unknown>[] = [];
-const logger = pino(
-  { level: 'info', formatters: { level: (label) => ({ level: label }) } },
-  { write: (line: string) => logLines.push(JSON.parse(line)) },
-);
+let logger = buildLoggerMock();
 
 function send(): ReturnType<typeof sendUpstreamRequest> {
-  return sendUpstreamRequest({ logger, clientLeftSignal: clientLeft.signal, options });
+  return sendUpstreamRequest({
+    logger,
+    reqId: 'request-1',
+    clientLeftSignal: clientLeft.signal,
+    options,
+  });
 }
 
 beforeEach(() => {
   requestUpstream.mock.resetCalls();
   clientLeft = new AbortController();
-  logLines.length = 0;
+  logger = buildLoggerMock();
 });
 
 // llama-server's response: a stream with the fields sendUpstreamRequest reads.
@@ -73,12 +75,16 @@ function closed(upstream: FakeUpstreamResponse): Promise<unknown> {
   return new Promise((resolve) => upstream.once('close', resolve));
 }
 
-function loggedWith(msg: string): Record<string, unknown> | undefined {
-  return logLines.find((line) => line['msg'] === msg);
-}
-
-function warningsAndErrors(): Record<string, unknown>[] {
-  return logLines.filter((line) => line['level'] === 'warn' || line['level'] === 'error');
+// Each call at a level, with its timings, which vary, replaced by their types.
+function loggedCalls(level: Mock<Logger['info']>): [Record<string, unknown>, string][] {
+  return level.mock.calls.map(({ arguments: [fields, message] }) => [
+    {
+      ...fields,
+      upstreamFirstByteTime: typeof fields['upstreamFirstByteTime'],
+      upstreamResponseTime: typeof fields['upstreamResponseTime'],
+    },
+    message,
+  ]);
 }
 
 test("sends the request with the client's signal, gives llama-server's answer, and logs it as completed", async () => {
@@ -107,14 +113,20 @@ test("sends the request with the client's signal, gives llama-server's answer, a
 
   upstream.resume();
   await upstreamClosed;
-  const completed = loggedWith('upstream request completed');
-  assert.equal(completed?.['upstreamStatus'], 200);
-  assert.equal(completed?.['level'], 'info');
-  const firstByte = completed?.['upstreamFirstByteTime'];
-  const total = completed?.['upstreamResponseTime'];
-  assert.equal(typeof firstByte, 'number');
-  assert.equal(typeof total, 'number');
-  assert.ok((firstByte as number) <= (total as number));
+  assert.deepEqual(loggedCalls(logger.info), [
+    [
+      {
+        reqId: 'request-1',
+        upstreamStatus: 200,
+        upstreamFirstByteTime: 'number',
+        upstreamResponseTime: 'number',
+      },
+      'upstream request completed',
+    ],
+  ]);
+  const [fields] = logger.info.mock.calls[0]?.arguments ?? [];
+  assert.ok(Number(fields?.['upstreamFirstByteTime']) <= Number(fields?.['upstreamResponseTime']));
+  assert.equal(logger.warn.mock.callCount(), 0);
 });
 
 test("gives llama-server's error status as an answer, and logs only the status", async () => {
@@ -132,15 +144,23 @@ test("gives llama-server's error status as an answer, and logs only the status",
 
   upstream.resume();
   await upstreamClosed;
-  const completed = loggedWith('upstream request completed');
-  assert.equal(completed?.['upstreamStatus'], 500);
-  assert.equal(completed?.['level'], 'warn');
-  assert.doesNotMatch(JSON.stringify(logLines), /llama failed/);
+  assert.deepEqual(loggedCalls(logger.warn), [
+    [
+      {
+        reqId: 'request-1',
+        upstreamStatus: 500,
+        upstreamFirstByteTime: 'number',
+        upstreamResponseTime: 'number',
+      },
+      'upstream request completed',
+    ],
+  ]);
+  assert.equal(logger.info.mock.callCount(), 0);
 });
 
 test("says llama-server refused the gateway's request, and drops its body", async () => {
   for (const status of [401, 403]) {
-    logLines.length = 0;
+    logger = buildLoggerMock();
     const upstream = completeUpstreamResponse(
       status,
       { 'content-type': 'application/json' },
@@ -150,9 +170,17 @@ test("says llama-server refused the gateway's request, and drops its body", asyn
 
     assert.deepEqual(await send(), { result: 'refused', status });
     assert.equal(upstream.destroyed, true);
-    const completed = loggedWith('upstream request completed');
-    assert.equal(completed?.['upstreamStatus'], status);
-    assert.equal(completed?.['level'], 'warn');
+    assert.deepEqual(loggedCalls(logger.warn), [
+      [
+        {
+          reqId: 'request-1',
+          upstreamStatus: status,
+          upstreamFirstByteTime: 'number',
+          upstreamResponseTime: 'number',
+        },
+        'upstream request completed',
+      ],
+    ]);
   }
 });
 
@@ -163,10 +191,17 @@ test('says the request failed, with its error, and logs the failure', async () =
   });
 
   assert.deepEqual(await send(), { result: 'failed', error });
-  const failed = loggedWith('upstream request failed');
-  assert.equal(typeof failed?.['upstreamResponseTime'], 'number');
-  assert.equal(failed?.['upstreamStatus'], undefined);
-  assert.equal(failed?.['level'], 'warn');
+  assert.deepEqual(loggedCalls(logger.warn), [
+    [
+      {
+        reqId: 'request-1',
+        upstreamStatus: undefined,
+        upstreamFirstByteTime: 'undefined',
+        upstreamResponseTime: 'number',
+      },
+      'upstream request failed',
+    ],
+  ]);
 });
 
 test('says the request was aborted when the client leaves before llama-server answers', async () => {
@@ -176,11 +211,18 @@ test('says the request was aborted when the client leaves before llama-server an
   clientLeft.abort();
 
   assert.deepEqual(await send(), { result: 'aborted' });
-  const aborted = loggedWith('upstream request aborted');
-  assert.equal(typeof aborted?.['upstreamResponseTime'], 'number');
-  assert.equal(aborted?.['upstreamStatus'], undefined);
-  assert.equal(aborted?.['level'], 'info');
-  assert.deepEqual(warningsAndErrors(), []);
+  assert.deepEqual(loggedCalls(logger.info), [
+    [
+      {
+        reqId: 'request-1',
+        upstreamStatus: undefined,
+        upstreamFirstByteTime: 'undefined',
+        upstreamResponseTime: 'number',
+      },
+      'upstream request aborted',
+    ],
+  ]);
+  assert.equal(logger.warn.mock.callCount(), 0);
 });
 
 test('logs the request as aborted when the client leaves mid-response', async () => {
@@ -193,10 +235,18 @@ test('logs the request as aborted when the client leaves mid-response', async ()
   clientLeft.abort();
   upstream.destroy();
   await upstreamClosed;
-  const aborted = loggedWith('upstream request aborted');
-  assert.equal(aborted?.['upstreamStatus'], 200);
-  assert.equal(aborted?.['level'], 'info');
-  assert.equal(typeof aborted?.['upstreamFirstByteTime'], 'number');
+  assert.deepEqual(loggedCalls(logger.info), [
+    [
+      {
+        reqId: 'request-1',
+        upstreamStatus: 200,
+        upstreamFirstByteTime: 'number',
+        upstreamResponseTime: 'number',
+      },
+      'upstream request aborted',
+    ],
+  ]);
+  assert.equal(logger.warn.mock.callCount(), 0);
 });
 
 test('logs the request as failed when llama-server cuts the response off', async () => {
@@ -208,7 +258,15 @@ test('logs the request as failed when llama-server cuts the response off', async
   const upstreamClosed = closed(upstream);
   upstream.destroy();
   await upstreamClosed;
-  const failed = loggedWith('upstream request failed');
-  assert.equal(failed?.['upstreamStatus'], 200);
-  assert.equal(failed?.['level'], 'warn');
+  assert.deepEqual(loggedCalls(logger.warn), [
+    [
+      {
+        reqId: 'request-1',
+        upstreamStatus: 200,
+        upstreamFirstByteTime: 'number',
+        upstreamResponseTime: 'number',
+      },
+      'upstream request failed',
+    ],
+  ]);
 });
