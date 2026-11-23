@@ -31,6 +31,7 @@ How the TypeScript packages here are written. Each is a pnpm workspace package t
 - No `static` members.
 - Members are `private`, not `#`.
 - An upstream's address and key are passed in as values, to the constructor or the function. Functions are imported rather than passed in, and a test that needs to replaces them with `mock.module`.
+- A function with two or more parameters takes one object, destructured in its signature, so each call names its values, as `sendUpstreamRequest({ logger, clientLeftSignal, options })` does. A small helper can take its parameters in order, as `logRequestOutcome(logger, outcome)` and `sendProxyAnswer(res, status, message)` do. A function whose signature a library sets keeps it, as Hono's middleware `(c, next)` does. The logger is `logger`.
 - A type in `types/` is data: an object isn't changed once it's made, though its fields needn't be marked `readonly`. State that changes over time stays in a function's local variables or a class's private fields, and a result is built in one go when it's complete.
 - In `gateway`, logging goes through pino: `logRequests` gives each request a child logger that carries its ID, which code reads as `c.var.logger`, and `main.ts` builds the logger once. A test that checks what was logged gives the logger a stream that collects the lines.
 
