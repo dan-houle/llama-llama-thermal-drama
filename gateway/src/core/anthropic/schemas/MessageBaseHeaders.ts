@@ -3,9 +3,9 @@ import { Type, type Static } from 'typebox';
 const Digits = Type.String({ pattern: '^[0-9]+$' });
 
 /**
- * Of the headers listed, only `host`, `anthropic-version` and the digit headers can refuse a
- * request: the rest are listed for reference. Other headers are allowed, since none is sent
- * upstream. Hono gives lowercase names and string values, so a number is checked as digits.
+ * Only `host`, `anthropic-version` and the digit headers can refuse a request: the other entries
+ * are for reference, and unlisted headers are allowed, since none is sent upstream. Hono gives
+ * lowercase names and string values, so a number is checked as digits.
  *
  * @see https://platform.claude.com/docs/en/api/versioning
  */

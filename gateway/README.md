@@ -1,6 +1,6 @@
 # gateway
 
-A logging proxy between Claude Code and `llama-server`: it accepts only the Messages requests Claude Code sends, checks each against a schema, adds `llama-server`'s key, and logs each request.
+A logging proxy between Claude Code and `llama-server`: it accepts only the Messages requests Claude Code sends, checks each against a schema, and adds `llama-server`'s key.
 
 ```
 Claude Code (Docker) ──► ltd-gateway:4283/anthropic (Docker) ──► llama-server 127.0.0.1:5262 (Mac)
@@ -35,7 +35,7 @@ Environment variables override the defaults in `src/config/defaults.ts`. `src/co
 
 The image holds the compiled JavaScript, `package.json` and the runtime dependencies, built in a stage that installs everything from `pnpm-lock.yaml`. `Dockerfile.dockerignore` sends the build only what it copies, so the tests, the mocks and `gateway/.env` stay out.
 
-`compose.yaml` runs it as `node` (uid 1000) with no capabilities, `no-new-privileges`, a read-only root filesystem, and limits of 1 CPU, 1 GB and 256 processes. It mounts `logs/gateway/` read-write and sets `GATEWAY_LOG_FILE` inside it, so this repo must be shared with Docker Desktop. The key is in the container's environment, where `docker inspect` and any process in the container can read it: it's there to stop web pages, not local processes. Without it the gateway doesn't start.
+`compose.yaml` runs it as `node` (uid 1000) with no capabilities, `no-new-privileges`, a read-only root filesystem, and limits of 1 CPU, 1 GB and 256 processes. It mounts `logs/gateway/` read-write and sets `GATEWAY_LOG_FILE` inside it, so this repo must be shared with Docker Desktop. The key is in the container's environment, where `docker inspect` and any process in the container can read it: it's there to stop web pages, not local processes.
 
 `llama-server` runs on the Mac for the Metal GPU, and the gateway reaches it at `host.docker.internal`. The gateway runs in the network namespace of its guard, `ltd-gateway-guard`, which holds its published port, the name `ltd-gateway` and its two networks: `ltd-gateway-llama`, its way out, and `ltd-agent-gateway`, shared with the agent alone. It shares no network with the egress proxy.
 
@@ -59,7 +59,7 @@ The agent holds a fixed placeholder, `ltd-sandbox-placeholder`, instead of `llam
 
 Another method, a preflight included, or a path outside `/anthropic/v1/messages` gets `404` whatever its token, and a `POST` to a path under it that no route has gets `404` after the header checks. The host and the token are checked from the headers alone, before the body is read, and an unknown host gets the same `404` as an unknown path. The token's scheme can be any case, as `bearer`. Repeated headers arrive joined with `, `, so a repeated `Host` gets `404` and a repeated token `400`. Refusals are text, such as `Unauthorized` or `404 Not Found`.
 
-A body over the limit is refused from its `Content-Length`, or as it's read when it has none; over a real connection curl still gets the `413` rather than a reset (checked 2026-11-21 at 17 and 50 MB, and chunked). The gateway then reads off the rest of the body for up to half a second, and a client that reuses the connection for its next request can find it reset.
+A body over the limit is refused from its `Content-Length`, or as it's read when it has none; over a real connection, curl still gets the `413` (checked at 17 and 50 MB, and chunked). The gateway then reads off the rest of the body for up to half a second, and a client that reuses the connection for its next request can find it reset.
 
 The schemas accept only what Claude Code sends: at most `?beta=true` as the query, and in the body, no field a schema doesn't name, except inside tool inputs and their schemas. So a body can't carry `llama-server`'s own request fields, such as sampling settings or `chat_template_kwargs`.
 
@@ -103,7 +103,7 @@ pino redacts `authorization` and `x-api-key` at the top of a line and under `hea
 
 The code is in layers, each importing only from those before it, as [`docs/typescript.md`](../docs/typescript.md) describes:
 
-- `src/core/` has no Hono, I/O or logging: the host and content type checks, the schemas, `prepareUpstreamRequestBody`, which rewrites system messages, and `buildUpstreamRequestOptions`, which builds the request for `llama-server`.
+- `src/core/` has no Hono, I/O or logging: the host and content type checks, the schemas, the system message rewrite, and building the request for `llama-server`.
 - `src/upstream/sendUpstreamRequest.ts` sends that request and returns `llama-server`'s answer, its body still arriving, or a refusal, a failure or the client having left. It logs the outcome when the response closes.
 - `src/handlers/` has the middleware, which answers `404`, `415` and `400` from the core's checks and schemas, the error handler, and `forwardAnthropicRequest`, which forwards a checked request and answers with `llama-server`'s response.
 - `src/app/buildApp.ts` builds the app without listening, so tests send it requests with `app.request()`. It mounts the routes from `buildAnthropicMessagesRoutes.ts` at `/anthropic/v1/messages`.

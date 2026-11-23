@@ -5,7 +5,7 @@ import { prepareUpstreamRequestBody } from './prepareUpstreamRequestBody.ts';
 import { rewriteAnthropicSystemMessages } from './rewriteAnthropicSystemMessages.ts';
 import type { MessageCreateParams } from './schemas/MessageCreateParams.ts';
 
-// Claude Code's Messages request, with one system message among its four.
+// One of its four messages is a system message.
 const body = messagesRequest as MessageCreateParams;
 
 test('rewrites the system messages and counts them', () => {
