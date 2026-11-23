@@ -15,7 +15,7 @@ const logger = pino(
   }),
 );
 
-const app = buildApp(config, logger);
+const app = buildApp({ config, logger });
 
 const server = createServer(
   getRequestListener(app.fetch, {

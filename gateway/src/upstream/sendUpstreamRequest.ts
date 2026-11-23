@@ -33,8 +33,7 @@ export async function sendUpstreamRequest({
     if (clientLeft) {
       return { result: 'aborted' };
     }
-    const message = error instanceof Error ? error.message : String(error);
-    return { result: 'failed', message, error };
+    return { result: 'failed', error };
   }
 
   // Roughly how long llama-server took to read the prompt.

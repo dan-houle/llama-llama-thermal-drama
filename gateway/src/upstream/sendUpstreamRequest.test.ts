@@ -162,11 +162,7 @@ test('says the request failed, with its error, and logs the failure', async () =
     throw error;
   });
 
-  assert.deepEqual(await send(), {
-    result: 'failed',
-    message: 'connect ECONNREFUSED 127.0.0.1:5262',
-    error,
-  });
+  assert.deepEqual(await send(), { result: 'failed', error });
   const failed = loggedWith('upstream request failed');
   assert.equal(typeof failed?.['upstreamResponseTime'], 'number');
   assert.equal(failed?.['upstreamStatus'], undefined);

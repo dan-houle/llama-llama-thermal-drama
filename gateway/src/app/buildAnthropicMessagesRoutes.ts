@@ -1,11 +1,11 @@
 import { Hono } from 'hono';
 import { bearerAuth } from 'hono/bearer-auth';
-import { bodyLimit } from 'hono/body-limit';
 import { MessageBaseHeadersSchema } from '../core/anthropic/schemas/MessageBaseHeaders.ts';
 import { MessageBaseQuerySchema } from '../core/anthropic/schemas/MessageBaseQuery.ts';
 import { MessageCountTokensParamsSchema } from '../core/anthropic/schemas/MessageCountTokensParams.ts';
 import { MessageCreateParamsSchema } from '../core/anthropic/schemas/MessageCreateParams.ts';
 import { forwardAnthropicRequest } from '../handlers/forwardAnthropicRequest.ts';
+import { limitBodySize } from '../handlers/limitBodySize.ts';
 import { requireJsonContentType } from '../handlers/requireJsonContentType.ts';
 import type { GatewayEnv } from '../handlers/types/GatewayEnv.ts';
 import { validateBody } from '../handlers/validateBody.ts';
@@ -37,7 +37,7 @@ export function buildAnthropicMessagesRoutes({
     // The token isn't secret: requiring it in a header makes a web page send a preflight first.
     bearerAuth({ token: clientToken }),
     requireJsonContentType,
-    bodyLimit({ maxSize: maxBodyBytes }),
+    limitBodySize(maxBodyBytes),
     validateQuery(MessageBaseQuerySchema),
     validateHeaders(MessageBaseHeadersSchema),
   );

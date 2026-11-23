@@ -77,7 +77,11 @@ function answerFromUpstream(upstream: UpstreamResult): Response {
         message: `upstream refused the gateway's request with ${upstream.status}`,
       });
     case 'failed':
-      throw new HTTPException(502, { message: upstream.message, cause: upstream.error });
+      // The error names llama-server's address, so only the log gets it.
+      throw new HTTPException(502, {
+        message: "upstream didn't answer the gateway's request",
+        cause: upstream.error,
+      });
     case 'aborted':
       // No one reads this answer. 499 is nginx's status for a client that left.
       return new Response(null, { status: 499 });

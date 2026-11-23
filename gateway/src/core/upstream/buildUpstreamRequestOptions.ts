@@ -1,10 +1,14 @@
 import type { UpstreamRequest } from './types/UpstreamRequest.ts';
 import type { UpstreamRequestOptions } from './types/UpstreamRequestOptions.ts';
 
-export function buildUpstreamRequestOptions(
-  upstreamRequest: UpstreamRequest,
-): UpstreamRequestOptions {
-  const { host, port, key, method, path, body } = upstreamRequest;
+export function buildUpstreamRequestOptions({
+  host,
+  port,
+  key,
+  method,
+  path,
+  body,
+}: UpstreamRequest): UpstreamRequestOptions {
   const json = JSON.stringify(body);
   return {
     host,

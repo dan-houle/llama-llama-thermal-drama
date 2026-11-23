@@ -20,7 +20,7 @@ app.get('/refused', () => {
   throw new HTTPException(400, { message: 'body/model must be string' });
 });
 app.get('/upstream-failed', () => {
-  throw new HTTPException(502, { message: cause.message, cause });
+  throw new HTTPException(502, { message: "upstream didn't answer the gateway's request", cause });
 });
 app.get('/prepared-answer', () => {
   const res = new Response('Unauthorized', {
@@ -52,11 +52,15 @@ test('answers a refusal as Hono does, and logs its reason at info', async () => 
   );
 });
 
-test('logs a 5xx at error, with its cause', async () => {
-  assert.deepEqual(await answerFor('/upstream-failed'), [502, cause.message]);
+test('logs a 5xx at error, with its cause, which only the log gets', async () => {
+  assert.deepEqual(await answerFor('/upstream-failed'), [
+    502,
+    "upstream didn't answer the gateway's request",
+  ]);
   const [line] = lines;
   // pino's numbers: 50 is error.
   assert.equal(line?.['level'], 50);
+  assert.equal(line?.['msg'], "upstream didn't answer the gateway's request");
   assert.equal((line?.['err'] as Record<string, unknown>)['message'], cause.message);
 });
 

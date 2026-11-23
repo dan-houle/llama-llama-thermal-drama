@@ -155,7 +155,7 @@ test("answers 502 when llama-server refuses the gateway's request, or it fails",
       "upstream refused the gateway's request with 401",
       undefined,
     ],
-    [{ result: 'failed', message: error.message, error }, error.message, error],
+    [{ result: 'failed', error }, "upstream didn't answer the gateway's request", error],
   ];
   for (const [result, message, cause] of cases) {
     sendUpstreamRequest.mock.mockImplementationOnce(async () => result);

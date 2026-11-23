@@ -5,23 +5,27 @@ import {
   type TransportTargetOptions,
 } from 'pino';
 
-export function buildLoggerOptions(options: { logLevel: Level; logFile: string }): LoggerOptions {
-  const { logLevel: level, logFile } = options;
-
+export function buildLoggerOptions({
+  logLevel,
+  logFile,
+}: {
+  logLevel: Level;
+  logFile: string;
+}): LoggerOptions {
   const fileTarget: TransportTargetOptions = {
     target: 'pino/file',
-    level,
+    level: logLevel,
     options: { destination: logFile, mkdir: true },
   };
 
   const consoleTarget: TransportTargetOptions = {
     target: 'pino/file',
-    level,
+    level: logLevel,
     options: { destination: 1 },
   };
 
   return {
-    level,
+    level: logLevel,
     timestamp: stdTimeFunctions.isoTime,
     // Leaves pid and hostname off each line.
     base: null,
