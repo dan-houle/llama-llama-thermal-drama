@@ -54,6 +54,7 @@ flowchart LR
 | [`gateway/`](gateway/README.md) | Reverse proxy gateway described in (2) above.                                                             |
 | [`agent/`](agent/README.md)     | Coding agent described in (3) above.                                                                      |
 | [`egress/`](egress/README.md)   | Egress proxy described in (4) above.                                                                      |
+| [`logger/`](logger/README.md)   | Simple shared logger package used by the egress proxy and the gateway.                                    |
 | [`guard/`](guard/)              | Firewall rules for the gateway's and the egress proxy's ways out.                                         |
 | [`docs/`](docs/)                | Docs.                                                                                                     |
 | `logs/`                         | `.gitignore`-d log output. These logs will contain your prompts, code, and anything else the agent reads. |
