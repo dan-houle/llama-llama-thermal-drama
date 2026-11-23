@@ -24,7 +24,6 @@
   "dependencies": {
     "@hono/node-server": "~2.1.9",
     "hono": "~4.13.19",
-    "pino": "~10.4.0",
     "typebox": "~1.4.6"
   }
 }
