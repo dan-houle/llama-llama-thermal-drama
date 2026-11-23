@@ -1,6 +1,7 @@
 import { beforeEach, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Hono } from 'hono';
+import type { Logger } from 'ltd-logger/types/Logger';
 import {
   claudeCodeHeaders,
   countTokensRequest,
@@ -8,7 +9,6 @@ import {
   minimalRequest,
 } from '../core/anthropic/anthropicRequests.mock.ts';
 import type { GatewayEnv } from '../handlers/types/GatewayEnv.ts';
-import type { Logger } from '../log/Logger.ts';
 import { buildLoggerMock } from '../log/Logger.mock.ts';
 
 // Answers 200 with no body, so a test checks what the route passes it.

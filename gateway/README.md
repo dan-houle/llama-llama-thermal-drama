@@ -6,7 +6,7 @@ A logging proxy between Claude Code and `llama-server`: it accepts only the Mess
 Claude Code (Docker) ──► ltd-gateway:4283/anthropic (Docker) ──► llama-server 127.0.0.1:5262 (Mac)
 ```
 
-Responses stream through as they arrive. Request bodies go through re-encoded as JSON, with the system message rewrite as the only change. It's a Hono app on Node's `http` server, with TypeBox for its schemas, and its own logger.
+Responses stream through as they arrive. Request bodies go through re-encoded as JSON, with the system message rewrite as the only change. It's a Hono app on Node's `http` server, with TypeBox for its schemas, and the repo's own logger, [`ltd-logger`](../logger/README.md).
 
 ## Run
 
@@ -107,7 +107,7 @@ The code is in layers, each importing only from those before it, as [`docs/types
 - `src/upstream/sendUpstreamRequest.ts` sends that request and returns `llama-server`'s answer, its body still arriving, or a refusal, a failure or the client having left. It logs the outcome when the response closes.
 - `src/handlers/` has the middleware, which answers `404`, `415`, `413` and `400` from the core's checks and schemas, the error handler, and `forwardAnthropicRequest`, which forwards a checked request and answers with `llama-server`'s response.
 - `src/app/buildApp.ts` builds the app without listening, so tests send it requests with `app.request()`. It mounts the routes from `buildAnthropicMessagesRoutes.ts` at `/anthropic/v1/messages`.
-- `src/log/` is the logger, outside the layers: a copy of `egress/src/log/` with a queue cap of 256 MiB, where egress's is 16 MiB, since at `trace` a request logs its body twice. Past the cap, logging throws.
+- `src/log/Logger.mock.ts`, outside the layers, is the stand-in for the logger that unit tests pass, with a mock function for each level.
 
 `src/main.ts` reads the configuration, builds the logger and the app, and serves it on Node's `http` server through `@hono/node-server`, with Node's default timeouts: a request's headers must arrive within 60 s and the whole request within 300 s, and an idle connection is advertised as kept for 5 s and closed after 6 s.
 

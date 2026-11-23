@@ -1,5 +1,5 @@
 import type { HttpBindings } from '@hono/node-server';
-import type { Logger } from '../../log/Logger.ts';
+import type { Logger } from 'ltd-logger/types/Logger';
 
 export type GatewayEnv = {
   Bindings: HttpBindings;

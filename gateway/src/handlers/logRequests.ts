@@ -1,7 +1,7 @@
 import { getConnInfo } from '@hono/node-server/conninfo';
 import type { Context, MiddlewareHandler, Next } from 'hono';
+import type { Logger } from 'ltd-logger/types/Logger';
 import { clientRequestHeaderFields } from '../core/log/clientRequestHeaderFields.ts';
-import type { Logger } from '../log/Logger.ts';
 import type { GatewayEnv } from './types/GatewayEnv.ts';
 
 // The code after this logs through c.var.logger, and passes c.var.reqId in each call's fields.

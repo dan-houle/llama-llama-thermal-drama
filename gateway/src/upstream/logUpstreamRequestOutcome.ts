@@ -1,4 +1,4 @@
-import type { Logger } from '../log/Logger.ts';
+import type { Logger } from 'ltd-logger/types/Logger';
 import type { UpstreamRequestOutcome } from './types/UpstreamRequestOutcome.ts';
 
 // The gateway logs its own 502 at error, so a failure here is only a warning.

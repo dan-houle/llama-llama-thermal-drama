@@ -2,12 +2,12 @@ import { beforeEach, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PassThrough } from 'node:stream';
 import { HTTPException } from 'hono/http-exception';
+import type { Logger } from 'ltd-logger/types/Logger';
 import { messagesRequest, minimalRequest } from '../core/anthropic/anthropicRequests.mock.ts';
 import { prepareUpstreamRequestBody } from '../core/anthropic/prepareUpstreamRequestBody.ts';
 import type { MessageCreateParams } from '../core/anthropic/schemas/MessageCreateParams.ts';
 import { buildUpstreamRequestOptions } from '../core/upstream/buildUpstreamRequestOptions.ts';
 import type { UpstreamRequestOptions } from '../core/upstream/types/UpstreamRequestOptions.ts';
-import type { Logger } from '../log/Logger.ts';
 import { buildLoggerMock } from '../log/Logger.mock.ts';
 import type { UpstreamResult } from '../upstream/types/UpstreamResult.ts';
 

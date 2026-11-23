@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import type { IncomingHttpHeaders, IncomingMessage } from 'node:http';
 import { PassThrough } from 'node:stream';
+import type { Logger } from 'ltd-logger/types/Logger';
 import type { UpstreamRequestOptions } from '../core/upstream/types/UpstreamRequestOptions.ts';
-import type { Logger } from '../log/Logger.ts';
 import { buildLoggerMock } from '../log/Logger.mock.ts';
 
 // Each test sets what requestUpstream does, and aborts clientLeft when the client leaves.

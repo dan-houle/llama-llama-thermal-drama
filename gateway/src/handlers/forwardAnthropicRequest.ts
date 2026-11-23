@@ -1,10 +1,10 @@
 import { Readable } from 'node:stream';
 import { HTTPException } from 'hono/http-exception';
+import type { Logger } from 'ltd-logger/types/Logger';
 import { prepareUpstreamRequestBody } from '../core/anthropic/prepareUpstreamRequestBody.ts';
 import type { MessageCountTokensParams } from '../core/anthropic/schemas/MessageCountTokensParams.ts';
 import type { MessageCreateParams } from '../core/anthropic/schemas/MessageCreateParams.ts';
 import { buildUpstreamRequestOptions } from '../core/upstream/buildUpstreamRequestOptions.ts';
-import type { Logger } from '../log/Logger.ts';
 import { sendUpstreamRequest } from '../upstream/sendUpstreamRequest.ts';
 import type { UpstreamResult } from '../upstream/types/UpstreamResult.ts';
 

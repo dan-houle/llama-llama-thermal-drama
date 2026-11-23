@@ -1,11 +1,11 @@
 import { Hono } from 'hono';
+import type { Logger } from 'ltd-logger/types/Logger';
 import type { Config } from '../config/ConfigSchema.ts';
 import { answerError } from '../handlers/answerError.ts';
 import { assignRequestId } from '../handlers/assignRequestId.ts';
 import { logRequests } from '../handlers/logRequests.ts';
 import { rejectUnknownHosts } from '../handlers/rejectUnknownHosts.ts';
 import type { GatewayEnv } from '../handlers/types/GatewayEnv.ts';
-import type { Logger } from '../log/Logger.ts';
 import { buildAnthropicMessagesRoutes } from './buildAnthropicMessagesRoutes.ts';
 
 export function buildApp({ config, logger }: { config: Config; logger: Logger }): Hono<GatewayEnv> {

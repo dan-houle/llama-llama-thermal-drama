@@ -1,6 +1,6 @@
 import type { IncomingMessage } from 'node:http';
+import type { Logger } from 'ltd-logger/types/Logger';
 import type { UpstreamRequestOptions } from '../core/upstream/types/UpstreamRequestOptions.ts';
-import type { Logger } from '../log/Logger.ts';
 import { logUpstreamRequestOutcome } from './logUpstreamRequestOutcome.ts';
 import { requestUpstream } from './requestUpstream.ts';
 import type { UpstreamRequestOutcome } from './types/UpstreamRequestOutcome.ts';
