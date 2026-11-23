@@ -17,7 +17,7 @@ export function validateBody<const Schema extends TSchema>(
   const compiledSchema = Compile(schema);
 
   return validator('json', (body: unknown, c: Context<GatewayEnv>): Static<Schema> => {
-    c.var.logger.trace({ clientRequestBody: body }, 'client request body');
+    c.var.logger.trace({ reqId: c.var.reqId, clientRequestBody: body }, 'client request body');
 
     if (!compiledSchema.Check(body)) {
       const message = compiledSchema
