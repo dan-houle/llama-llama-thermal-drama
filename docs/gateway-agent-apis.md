@@ -58,7 +58,7 @@ So the plan stops at chat completions, and llama.cpp keeps the model-specific wo
 
 1. **Add an agent that speaks OpenAI's APIs.** The agent decides the API: Codex uses the Responses API, and opencode uses chat completions. It needs what Claude Code has in `agent/`: a context limit matching the slot size, telemetry and update checks turned off, and sandbox rules. With one slot, it takes the slot from a running Claude Code session, as a second session does.
 2. **Pass its requests through to llama-server and log them.** A route under `/openai` forwards to the same path with no schema, and the trace log shows what the agent sends. Until step 3, that route lets llama.cpp's own fields through.
-3. **Write TypeBox schemas for what it sends**, cut down the way `gateway/src/anthropic/schemas/` is.
+3. **Write TypeBox schemas for what it sends**, cut down the way `gateway/src/core/anthropic/schemas/` is.
 4. **Map its requests to `/v1/chat/completions`.** For opencode that's little more than the schema. For Codex, the gateway takes over the Responses converter above, with whatever template workarounds step 2 shows are needed, and builds Responses events from the chat stream, which is the larger half.
 5. **Decide whether to map Anthropic too.** It would fix the ordering, the separators and `is_error`, and absorb the system message rewrite. It costs building Anthropic's events from the chat stream, and taking over the billing header masking and deferred tools. Step 4's response mapping shows how big that is.
 
