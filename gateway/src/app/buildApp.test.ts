@@ -1,5 +1,6 @@
 import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import type { IncomingMessage } from 'node:http';
 import { PassThrough } from 'node:stream';
 import type { HttpBindings } from '@hono/node-server';
@@ -30,7 +31,7 @@ function upstreamResponse(statusCode: number): IncomingMessage {
 const config = { ...defaults, UPSTREAM_API_KEY: 'llama-key' };
 const lines: string[] = [];
 const logger = pino({ level: 'trace' }, { write: (line: string) => lines.push(line) });
-const app = buildApp(config, logger);
+const app = buildApp({ config, logger });
 
 const auth = { authorization: `Bearer ${defaults.GATEWAY_CLIENT_TOKEN}` };
 const version = { 'anthropic-version': '2023-06-01' };
@@ -38,10 +39,11 @@ const json = { 'content-type': 'application/json' };
 const messagesUrl = '/anthropic/v1/messages';
 const countTokensUrl = '/anthropic/v1/messages/count_tokens';
 
-// node-server's request, with only what logRequests reads.
+// node-server's request and response, with only what logRequests reads. The response never
+// closes, so no request logs request completed.
 function nodeBindings(url: string): HttpBindings {
   const incoming = { url, socket: { remoteAddress: '192.0.2.1', remotePort: 50000 } };
-  return { incoming } as unknown as HttpBindings;
+  return { incoming, outgoing: new EventEmitter() } as unknown as HttpBindings;
 }
 
 async function send(
@@ -58,7 +60,7 @@ async function send(
 }
 
 test('limits the body to GATEWAY_MAX_BODY_MB, in MiB', async () => {
-  const smallApp = buildApp({ ...config, GATEWAY_MAX_BODY_MB: 1 }, logger);
+  const smallApp = buildApp({ config: { ...config, GATEWAY_MAX_BODY_MB: 1 }, logger });
   const headers = { ...auth, ...version, ...json };
   const bodyOfLength = (length: number): string => {
     const empty = JSON.stringify({
@@ -142,7 +144,7 @@ test('answers and logs errors through answerError', async () => {
 test("never logs llama-server's key, even at trace", async () => {
   const key = 'llama-key-never-logged';
   lines.length = 0;
-  const keyedApp = buildApp({ ...config, UPSTREAM_API_KEY: key }, logger);
+  const keyedApp = buildApp({ config: { ...config, UPSTREAM_API_KEY: key }, logger });
   const headers = { ...auth, ...version, ...json };
 
   // A rewritten body, logged whole at trace; count_tokens; the key sent as the client's token and

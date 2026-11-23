@@ -8,7 +8,7 @@ import { rejectUnknownHosts } from '../handlers/rejectUnknownHosts.ts';
 import type { GatewayEnv } from '../handlers/types/GatewayEnv.ts';
 import { buildAnthropicMessagesRoutes } from './buildAnthropicMessagesRoutes.ts';
 
-export function buildApp(config: Config, logger: Logger): Hono<GatewayEnv> {
+export function buildApp({ config, logger }: { config: Config; logger: Logger }): Hono<GatewayEnv> {
   const app = new Hono<GatewayEnv>();
 
   app.use(assignRequestId);
