@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import type { RequestOptions } from 'node:http';
 import { setImmediate } from 'node:timers/promises';
-import type { UpstreamRequestOptions } from './types/UpstreamRequestOptions.ts';
+import type { UpstreamRequestOptions } from '../core/upstream/types/UpstreamRequestOptions.ts';
 
 // node:http's request returns this, and each test sends its events.
 type FakeClientRequest = EventEmitter & { end: Mock<(body: string) => void> };

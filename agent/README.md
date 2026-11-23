@@ -88,7 +88,7 @@ JSON can't hold comments, so the groups are explained here, in file order.
 
 ## Sizing
 
-`compose.yaml` caps the agent at 8 CPUs and 8 GB, and the gateway and the egress proxy at 1 CPU and 1 GB each. The gateway's numbers were measured before it moved to Fastify, and not since, and the proxy's not at all; the agent's are a starting point, to raise only if real work needs it. To find out, watch `docker stats` while you work: it shows each container's memory, CPU and process count against its limits.
+`compose.yaml` caps the agent at 8 CPUs and 8 GB, and the gateway and the egress proxy at 1 CPU and 1 GB each. The gateway's hold at its largest bodies: in a container with its limits, 16 MiB requests peaked at 212 MiB for one at `info`, 449 MiB for one at `trace` and 736 MiB for three at once at `trace`, and five at once at `trace` reached 1 GB with every request still answered; it ran 25 processes of its 256, counting a stand-in for `llama-server`. The proxy's weren't measured, and the agent's are a starting point, to raise only if real work needs it. To find out, watch `docker stats` while you work: it shows each container's memory, CPU and process count against its limits.
 
 A Node build that fails with `JavaScript heap out of memory` in the sandbox but not on the Mac hit Node's heap limit, not the container's. Node sets its heap limit from the container's: 2,240 MiB for any limit from 4 GB to 14 GB, and 4,288 MiB from 15 GB, the same as on the Mac.
 

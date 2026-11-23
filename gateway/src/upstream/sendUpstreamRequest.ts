@@ -1,39 +1,39 @@
 import type { IncomingMessage } from 'node:http';
-import type { FastifyReply } from 'fastify';
-import { logUpstreamRequestOutcome } from '../log/logUpstreamRequestOutcome.ts';
-import { abortWhenClientLeaves } from './abortWhenClientLeaves.ts';
+import type { Logger } from 'pino';
+import type { UpstreamRequestOptions } from '../core/upstream/types/UpstreamRequestOptions.ts';
+import { logUpstreamRequestOutcome } from './logUpstreamRequestOutcome.ts';
 import { requestUpstream } from './requestUpstream.ts';
-import type { UpstreamRequestOptions } from './types/UpstreamRequestOptions.ts';
 import type { UpstreamRequestOutcome } from './types/UpstreamRequestOutcome.ts';
+import type { UpstreamResult } from './types/UpstreamResult.ts';
 
-/**
- * Sends one request upstream and streams its response back to the client as it arrives.
- */
-export async function sendUpstreamRequest(
-  reply: FastifyReply,
-  options: UpstreamRequestOptions,
-): Promise<FastifyReply> {
-  const signal = abortWhenClientLeaves(reply.raw);
+// clientLeftSignal drops the request when the client leaves, so llama-server stops working on a
+// prompt nobody is waiting for.
+export async function sendUpstreamRequest({
+  logger,
+  clientLeftSignal,
+  options,
+}: {
+  logger: Logger;
+  clientLeftSignal: AbortSignal;
+  options: UpstreamRequestOptions;
+}): Promise<UpstreamResult> {
   const startedAt = performance.now();
 
   let upstreamResponse: IncomingMessage;
   try {
-    upstreamResponse = await requestUpstream(options, signal);
+    upstreamResponse = await requestUpstream(options, clientLeftSignal);
   } catch (error) {
-    const clientLeft = signal.aborted;
-    logUpstreamRequestOutcome(reply.log, {
-      result: clientLeft ? 'aborted' : 'errored',
+    const clientLeft = clientLeftSignal.aborted;
+    logUpstreamRequestOutcome(logger, {
+      result: clientLeft ? 'aborted' : 'failed',
       upstreamStatus: undefined,
       upstreamFirstByteTime: undefined,
       upstreamResponseTime: performance.now() - startedAt,
     });
-
-    // The client left, so there's no one to answer.
     if (clientLeft) {
-      return reply;
+      return { result: 'aborted' };
     }
-    reply.code(502);
-    throw error;
+    return { result: 'failed', error };
   }
 
   // Roughly how long llama-server took to read the prompt.
@@ -44,14 +44,13 @@ export async function sendUpstreamRequest(
   // llama-server's log names the reason.
   if (upstreamStatus === 401 || upstreamStatus === 403) {
     upstreamResponse.destroy();
-    logUpstreamRequestOutcome(reply.log, {
+    logUpstreamRequestOutcome(logger, {
       result: 'completed',
       upstreamStatus,
       upstreamFirstByteTime,
       upstreamResponseTime: performance.now() - startedAt,
     });
-    reply.code(502);
-    throw new Error(`upstream refused the gateway's request with ${upstreamStatus}`);
+    return { result: 'refused', status: upstreamStatus };
   }
 
   // complete is false when the response was cut off: by the gateway when the client left, or by
@@ -59,9 +58,9 @@ export async function sendUpstreamRequest(
   upstreamResponse.once('close', () => {
     let result: UpstreamRequestOutcome['result'] = 'completed';
     if (!upstreamResponse.complete) {
-      result = signal.aborted ? 'aborted' : 'errored';
+      result = clientLeftSignal.aborted ? 'aborted' : 'failed';
     }
-    logUpstreamRequestOutcome(reply.log, {
+    logUpstreamRequestOutcome(logger, {
       result,
       upstreamStatus,
       upstreamFirstByteTime,
@@ -69,10 +68,10 @@ export async function sendUpstreamRequest(
     });
   });
 
-  // Errors go to the client as they are.
-  const contentType = upstreamResponse.headers['content-type'];
-  if (contentType !== undefined) {
-    reply.header('content-type', contentType);
-  }
-  return reply.code(upstreamStatus).send(upstreamResponse);
+  return {
+    result: 'answered',
+    status: upstreamStatus,
+    contentType: upstreamResponse.headers['content-type'],
+    body: upstreamResponse,
+  };
 }

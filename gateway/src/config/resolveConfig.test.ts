@@ -94,6 +94,13 @@ test("refuses values TypeBox's own conversion would accept", () => {
       new RegExp(`^Error: ${name} must `),
     );
   }
+  for (const token of ['has space', 'tok!en', 'a=b', '=', 'é']) {
+    assert.throws(
+      () => resolveConfig({ ...required, GATEWAY_CLIENT_TOKEN: token }),
+      /^Error: GATEWAY_CLIENT_TOKEN must /,
+      JSON.stringify(token),
+    );
+  }
   for (const flag of ['', 'true', 'yes']) {
     assert.throws(
       () => resolveConfig({ ...required, GATEWAY_REWRITE_SYSTEM_MESSAGES: flag }),

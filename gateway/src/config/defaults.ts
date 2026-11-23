@@ -10,6 +10,6 @@ export const defaults: Omit<Config, 'UPSTREAM_API_KEY'> = {
   GATEWAY_MAX_BODY_MB: 16,
   GATEWAY_REWRITE_SYSTEM_MESSAGES: true,
   GATEWAY_LOG_LEVEL: 'info',
-  // The repo's logs folder, from src/config/ here or dist/config/ once built.
+  // The repo's logs folder, from src/config/ or dist/config/.
   GATEWAY_LOG_FILE: fileURLToPath(new URL('../../../logs/gateway/gateway.jsonl', import.meta.url)),
 };

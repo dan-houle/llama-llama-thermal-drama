@@ -1,12 +1,12 @@
 # gateway
 
-A logging proxy between Claude Code and `llama-server`: it accepts only the Messages requests Claude Code sends, checks each against a schema, adds `llama-server`'s key, and logs each request.
+A logging proxy between Claude Code and `llama-server`: it accepts only the Messages requests Claude Code sends, checks each against a schema, and adds `llama-server`'s key.
 
 ```
 Claude Code (Docker) ──► ltd-gateway:4283/anthropic (Docker) ──► llama-server 127.0.0.1:5262 (Mac)
 ```
 
-Responses stream through as they arrive. Request bodies go through re-encoded as JSON, with the system message rewrite as the only change. It's a Fastify app, with TypeBox for its schemas, and pino for logging.
+Responses stream through as they arrive. Request bodies go through re-encoded as JSON, with the system message rewrite as the only change. It's a Hono app on Node's `http` server, with TypeBox for its schemas, and pino for logging.
 
 ## Run
 
@@ -20,7 +20,7 @@ Environment variables override the defaults in `src/config/defaults.ts`. `src/co
 | --------------------------------- | ---------------------------------------- | ------------------------------------------------------------------------------- |
 | `GATEWAY_HOST`                    | `127.0.0.1`                              | The address to listen on                                                        |
 | `GATEWAY_PORT`                    | `4283`                                   | The port to listen on                                                           |
-| `GATEWAY_CLIENT_TOKEN`            | `ltd-sandbox-placeholder`                | The token clients must send                                                     |
+| `GATEWAY_CLIENT_TOKEN`            | `ltd-sandbox-placeholder`                | The token clients must send: letters, digits and `._~+/-`, then any `=`         |
 | `UPSTREAM_HOST`                   | `127.0.0.1`                              | `llama-server`'s host                                                           |
 | `UPSTREAM_PORT`                   | `5262`                                   | `llama-server`'s port                                                           |
 | `UPSTREAM_API_KEY`                | none: required                           | `llama-server`'s key                                                            |
@@ -35,7 +35,7 @@ Environment variables override the defaults in `src/config/defaults.ts`. `src/co
 
 The image holds the compiled JavaScript, `package.json` and the runtime dependencies, built in a stage that installs everything from `pnpm-lock.yaml`. `Dockerfile.dockerignore` sends the build only what it copies, so the tests, the mocks and `gateway/.env` stay out.
 
-`compose.yaml` runs it as `node` (uid 1000) with no capabilities, `no-new-privileges`, a read-only root filesystem, and limits of 1 CPU, 1 GB and 256 processes. It mounts `logs/gateway/` read-write and sets `GATEWAY_LOG_FILE` inside it, so this repo must be shared with Docker Desktop. The key is in the container's environment, where `docker inspect` and any process in the container can read it: it's there to stop web pages, not local processes. Without it the gateway doesn't start.
+`compose.yaml` runs it as `node` (uid 1000) with no capabilities, `no-new-privileges`, a read-only root filesystem, and limits of 1 CPU, 1 GB and 256 processes. It mounts `logs/gateway/` read-write and sets `GATEWAY_LOG_FILE` inside it, so this repo must be shared with Docker Desktop. The key is in the container's environment, where `docker inspect` and any process in the container can read it: it's there to stop web pages, not local processes.
 
 `llama-server` runs on the Mac for the Metal GPU, and the gateway reaches it at `host.docker.internal`. The gateway runs in the network namespace of its guard, `ltd-gateway-guard`, which holds its published port, the name `ltd-gateway` and its two networks: `ltd-gateway-llama`, its way out, and `ltd-agent-gateway`, shared with the agent alone. It shares no network with the egress proxy.
 
@@ -45,18 +45,25 @@ The guard's rules, in [`guard/gateway.sh`](../guard/gateway.sh), let the gateway
 
 The agent holds a fixed placeholder, `ltd-sandbox-placeholder`, instead of `llama-server`'s key. A request is checked in this order:
 
-| The request needs                                                                             | Otherwise | Checked by                               |
-| --------------------------------------------------------------------------------------------- | --------- | ---------------------------------------- |
-| A `Host` of `ltd-gateway`, `127.0.0.1` or `localhost`, on any port                            | `404`     | `src/guards/rejectUnknownHosts.ts`       |
-| `POST` to `/anthropic/v1/messages` or `/anthropic/v1/messages/count_tokens`                   | `404`     | Fastify's router                         |
-| The placeholder, as `Authorization: Bearer <placeholder>`                                     | `401`     | `src/guards/rejectWithoutClientToken.ts` |
-| `Content-Type: application/json`                                                              | `415`     | Fastify                                  |
-| A body up to `GATEWAY_MAX_BODY_MB`                                                            | `413`     | Fastify                                  |
-| Headers, query and body its route's schema accepts, including `anthropic-version: 2023-06-01` | `400`     | Fastify, with `src/anthropic/schemas/`   |
+| The request needs                                                               | Otherwise                                                        | Checked by                                                                                     |
+| ------------------------------------------------------------------------------- | ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| A `Host` of `ltd-gateway`, `127.0.0.1` or `localhost`, on any port              | `404`                                                            | `src/core/request/isKnownHost.ts`                                                              |
+| `POST` to `/anthropic/v1/messages` or a path under it                           | `404`                                                            | Hono's router                                                                                  |
+| The placeholder, as `Authorization: Bearer <placeholder>`                       | `401`, or `400` for an `Authorization` that isn't a bearer token | Hono's `bearerAuth()`                                                                          |
+| `Content-Type: application/json`                                                | `415`                                                            | `src/core/request/isJsonContentType.ts`                                                        |
+| A body up to `GATEWAY_MAX_BODY_MB`                                              | `413`                                                            | `src/handlers/limitBodySize.ts`, with Hono's `bodyLimit()` for a body without `Content-Length` |
+| Query and headers the schemas accept, including `anthropic-version: 2023-06-01` | `400`                                                            | `src/handlers/validateQuery.ts` and `validateHeaders.ts`, with `src/core/anthropic/schemas/`   |
+| `POST` to `/anthropic/v1/messages` or `/anthropic/v1/messages/count_tokens`     | `404`                                                            | Hono's router                                                                                  |
+| A body that's JSON                                                              | `400`                                                            | Hono's `validator()`                                                                           |
+| A body its route's schema accepts                                               | `400`                                                            | `src/handlers/validateBody.ts`, with `src/core/anthropic/schemas/`                             |
 
-The host and the token are checked from the headers alone, before the body is read, and an unknown host gets the same `404` as an unknown path. A body over the limit is refused from its `Content-Length`, or as it's read when it has none; over a real connection curl still gets the `413` rather than a reset (checked 2026-11-11 at 17 and 50 MB, and chunked). The schemas accept only what Claude Code sends: at most `?beta=true` as the query, and in the body, no field a schema doesn't name, except inside tool inputs and their schemas. So a body can't carry `llama-server`'s own request fields, such as sampling settings or `chat_template_kwargs`.
+Another method, a preflight included, or a path outside `/anthropic/v1/messages` gets `404` whatever its token, and a `POST` to a path under it that no route has gets `404` after the header checks. `@hono/node-server` resolves `.` and `..` segments and Hono decodes percent-encoding before routing, so `/anthropic/v1/./messages` or `/anthropic/v1/messages/%63ount_tokens` reaches its route, which forwards to its own fixed path. The host and the token are checked from the headers alone, before the body is read, and an unknown host gets the same `404` as an unknown path. The token's scheme can be any case, as `bearer`. Repeated headers arrive joined with `, `, so a repeated `Host` gets `404` and a repeated token `400`. Refusals are text, such as `Unauthorized` or `404 Not Found`.
 
-A request that passes goes to `llama-server` at the same path, without the query, re-encoded as JSON with only `host`, `authorization` (the real key), `content-type` and `content-length`: no client header goes upstream. `host` is always `localhost` with the port, since `llama-server` refuses other names, such as `host.docker.internal`, to stop DNS rebinding. The response comes back as it arrives, with `llama-server`'s status and only its `content-type` header. Its errors go to the client as they are, except a `401` or `403`, which means `llama-server` refused the gateway's key or `host` and gets `502`, as does a failed connection; `llama-server`'s log names the reason. If the client leaves, the request to `llama-server` is dropped, so it stops reading a prompt nobody is waiting for. Stopping the gateway with SIGTERM or SIGINT ends open responses before it exits.
+A body over the limit is refused from its `Content-Length`, before any of it is read, or as it's read when it has none; over a real connection, curl still gets the `413` (checked at 17 and 50 MB, and chunked). After any refusal, `@hono/node-server` reads off the rest of the body, for up to half a second or 64 MiB, and keeps the connection for the client's next request; past either, it closes the connection.
+
+The schemas accept only what Claude Code sends: at most `?beta=true` as the query, and in the body, no field a schema doesn't name, except inside tool inputs and their schemas. So a body can't carry `llama-server`'s own request fields, such as sampling settings or `chat_template_kwargs`.
+
+A request that passes goes to `llama-server` at the same path, without the query, re-encoded as JSON with only `host`, `authorization` (the real key), `content-type` and `content-length`: no client header goes upstream. `host` is always `localhost` with the port, since `llama-server` refuses other names, such as `host.docker.internal`, to stop DNS rebinding. The response comes back as it arrives, with `llama-server`'s status and only its `content-type` header. Its errors go to the client as they are, except a `401` or `403`, which means `llama-server` refused the gateway's key or `host` and gets `502`; `llama-server`'s log names the reason. A request `llama-server` doesn't answer, as when it isn't running, also gets `502`, saying only `upstream didn't answer the gateway's request`, and the gateway logs the error, which names `llama-server`'s address. If the client leaves, the request to `llama-server` is dropped, so it stops reading a prompt nobody is waiting for. Stopping the gateway with SIGTERM or SIGINT ends open responses before it exits.
 
 Nothing else is reachable, `/slots` and `/health` included. The placeholder isn't secret, so anything on the Mac or in a container can send it. Websites can't: a cross-origin page must send it in a header, which needs a preflight, and the preflight, an `OPTIONS`, gets `404`. The bodies a page can send without a preflight, `text/plain`, form or multipart, get `401`, or `415` with the token. A page using DNS rebinding needs no preflight, but sends its own domain as `Host`, which gets `404`, unless that domain is `ltd-gateway` ([#51](https://github.com/dan-houle/llama-llama-thermal-drama/issues/51)). The unit tests send both; the attacks themselves are untested. `llama-server` runs with `--offline` and no vision projector, so nothing in a body can make it fetch.
 
@@ -64,25 +71,29 @@ Nothing else is reachable, `/slots` and `/health` included. The placeholder isn'
 
 Claude Code doesn't recognize the model, so it sends some reminders, starting with the environment details, as `role: "system"` entries inside `messages`. Qwen's templates accept a system message only at the start, so `llama-server` answers `500` and Claude Code retries until it gives up.
 
-On both routes, `src/anthropic/rewriteAnthropicSystemMessages.ts` turns each such entry into a `role: "user"` message in the same position, wrapped in `<system-reminder>` tags unless it already is. Nothing moves, so earlier history renders the same and the prompt cache stays valid. Appending to the previous user message instead would put the reminder ahead of that message's tool results, since `llama-server` renders text first.
+On both routes, `src/core/anthropic/rewriteAnthropicSystemMessages.ts` turns each such entry into a `role: "user"` message in the same position, wrapped in `<system-reminder>` tags unless it already is. Nothing moves, so earlier history renders the same and the prompt cache stays valid. Appending to the previous user message instead would put the reminder ahead of that message's tool results, since `llama-server` renders text first.
 
 ## Logs
 
-The gateway logs through Fastify's pino logger at `GATEWAY_LOG_LEVEL` and above, as JSON lines to `GATEWAY_LOG_FILE` and to the console, request bodies included at `trace`. By default `pnpm start` and the container write to the same file, `logs/gateway/gateway.jsonl`, which is appended to and never rotated. Each line of a request carries its `reqId`, a UUIDv7, which is how a request's lines are found together. A request logs:
+The gateway logs through pino at `GATEWAY_LOG_LEVEL` and above, as JSON lines to `GATEWAY_LOG_FILE` and to the console, request bodies included at `trace`. By default `pnpm start` and the container write to the same file, `logs/gateway/gateway.jsonl`, which is appended to and never rotated. Each line of a request carries its `reqId`, a UUIDv7, which is how a request's lines are found together. A request logs:
 
-| Level            | `msg`                                                | Fields                                                                                     |
-| ---------------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| `info`           | `incoming request`                                   | `req`: method, URL, `Host` and the client's address                                        |
-| `debug`          | `client request`                                     | `clientRequestHeaders`: Claude Code's headers, and whether a token or `x-api-key` was sent |
-| `trace`          | `client request body`                                | `clientRequestBody`, before the schema check                                               |
-| `debug`          | `upstream request`                                   | The path, bytes sent, model, and counts of messages and rewritten messages                 |
-| `trace`          | `upstream request body`                              | `upstreamRequestBody`, when the rewrite changed it                                         |
-| `info`           | `request completed`                                  | `res.statusCode` and `responseTime`, in ms                                                 |
-| `info` or `warn` | `upstream request completed`, `aborted` or `errored` | `upstreamStatus`, `upstreamFirstByteTime` and `upstreamResponseTime`, in ms                |
+| Level            | `msg`                                               | Fields                                                                                     |
+| ---------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `info`           | `incoming request`                                  | `req`: method, URL, `Host` and the client's address                                        |
+| `debug`          | `client request`                                    | `clientRequestHeaders`: Claude Code's headers, and whether a token or `x-api-key` was sent |
+| `trace`          | `client request body`                               | `clientRequestBody`, before the schema check                                               |
+| `debug`          | `upstream request`                                  | The path, bytes sent, model, and counts of messages and rewritten messages                 |
+| `trace`          | `upstream request body`                             | `upstreamRequestBody`, when the rewrite changed it                                         |
+| `info` or `warn` | `upstream request completed`, `aborted` or `failed` | `upstreamStatus`, `upstreamFirstByteTime` and `upstreamResponseTime`, in ms                |
+| `info`           | `request completed`, or `client left`               | `res.statusCode` and `responseTime`, in ms, until the response has been sent               |
 
-So `info`, the default, keeps each request's method, URL, status and timings, with no headers or bodies. `debug` adds Claude Code's headers, among them its request class (`x-claude-code-request-class`: `main`, `subagent`, `compaction`, `auxiliary` and so on), and `trace` adds whole request bodies, your code and prompts included. Responses aren't logged at any level. An upstream request is a warning when it failed or got an error status. Fastify logs a refused request's error at `info`, naming the fields that failed but never their values, a `5xx` at `error`, and an unknown host or path as `Route POST:<url> not found`. A client that leaves mid-response, as Claude Code does when interrupted, logs Fastify's `stream closed prematurely` and `upstream request aborted`, both at `info`, and `llama-server` stops generating.
+So `info`, the default, keeps each request's method, URL, status and timings, with no headers or bodies. `debug` adds Claude Code's headers, among them its request class (`x-claude-code-request-class`: `main`, `subagent`, `compaction`, `auxiliary` and so on), and `trace` adds whole request bodies, your code and prompts included. Responses aren't logged at any level.
 
-Outside requests, it logs `Server listening at <address>`, once per network interface when the host is `0.0.0.0`, and `stopping`, with the signal, both at `info`. An invalid configuration stops it before the logger exists, with the error on stderr.
+A refused request logs its reason at `info`, naming the fields that failed but never their values, and a `5xx` logs at `error`. An unknown host or path logs only `request completed`, with `404`. A request `@hono/node-server` can't turn into a web request, such as one whose `Host` isn't a valid URL host, gets `400` before it reaches the app, and logs only `request refused before routing`, at `info`, with the error and no `reqId`. If the app fails to answer at all, as when its error handler throws, the request gets `500` and logs `request failed` at `error`, also with no `reqId`.
+
+An upstream request is a warning when it failed or got an error status. `request completed` comes once the whole response has been sent, so for a streamed response it follows `upstream request completed`. A response that ends before it has all been sent logs `client left`, with no status. A client that leaves, as Claude Code does when interrupted, also logs `upstream request aborted` at `info`, and `llama-server` stops generating; so does stopping the gateway mid-response. When `llama-server` cuts a streamed response off, the client's connection is reset and the gateway logs `upstream request failed` at `warn`, then `client left`, and `@hono/node-server` writes the error's stack to stderr, outside pino.
+
+Outside requests, it logs `listening`, with the host and port, and `stopping`, with the signal, both at `info`. An invalid configuration stops it before the logger exists, with the error on stderr.
 
 Each line of the file is pino's JSON: `level` as a number (`10` trace, `20` debug, `30` info, `40` warn, `50` error, `60` fatal), `time`, `reqId`, the line's fields, then `msg`. Under compose, Docker's own logs keep the console's copy, request bodies included.
 
@@ -90,9 +101,20 @@ pino redacts `authorization` and `x-api-key` at the top of a line and under `hea
 
 ## Code
 
-`src/main.ts` reads the configuration, builds the logger's options and the app, and listens. `src/buildApp.ts` builds the Fastify app without listening, so tests can inject requests: it adds the host check and registers `src/anthropic/anthropicRoutes.ts` under `/anthropic`. Each route checks the token, logs the body, has Fastify check the request against its schema, rewrites system messages, and hands the request to `src/upstream/sendUpstreamRequest.ts`, which streams `llama-server`'s response back and logs the outcome.
+The code is in layers, each importing only from those before it, as [`docs/typescript.md`](../docs/typescript.md) describes:
 
-The conventions are in [`docs/typescript.md`](../docs/typescript.md). No test opens a connection: the tests of the app, the routes and the upstream code replace the modules below them with `mock.module`, and a test that checks the log gives the logger a stream that collects its lines. So nothing automated shows that a client leaving drops the request to `llama-server`, or that stopping the gateway ends open responses; Verify step 4 checks the second by hand.
+- `src/core/` has no Hono, I/O or logging: the host and content type checks, the schemas, the system message rewrite, and building the request for `llama-server`.
+- `src/upstream/sendUpstreamRequest.ts` sends that request and returns `llama-server`'s answer, its body still arriving, or a refusal, a failure or the client having left. It logs the outcome when the response closes.
+- `src/handlers/` has the middleware, which answers `404`, `415`, `413` and `400` from the core's checks and schemas, the error handler, and `forwardAnthropicRequest`, which forwards a checked request and answers with `llama-server`'s response.
+- `src/app/buildApp.ts` builds the app without listening, so tests send it requests with `app.request()`. It mounts the routes from `buildAnthropicMessagesRoutes.ts` at `/anthropic/v1/messages`.
+
+`src/main.ts` reads the configuration, builds the logger and the app, and serves it on Node's `http` server through `@hono/node-server`, with Node's default timeouts: a request's headers must arrive within 60 s and the whole request within 300 s, and an idle connection is advertised as kept for 5 s and closed after 6 s.
+
+No test opens a connection: tests outside `src/core/` replace the modules below them with `mock.module`. So nothing automated shows that a client leaving drops the request to `llama-server`, that `request completed` waits for the whole response, or that stopping the gateway ends open responses; Verify step 4 checks the last two by hand.
+
+The gateway uses these parts of `hono`: its router, with `app.use()`, `app.route()` and `app.onError()`; `validator()`; `bearerAuth()`; `bodyLimit()`, for a body without `Content-Length`; and `HTTPException`. From `@hono/node-server` it uses `getRequestListener()`, with the `Request` it builds and its reading off of unread bodies; `RequestError`; and `getConnInfo()`. An advisory about another part, such as JSX, `serveStatic`, cookies, JWT, CORS or another runtime's adapter, doesn't reach the gateway.
+
+Dependabot alerts report advisories for the versions in `pnpm-lock.yaml`. GitHub reads the lockfile only while it's one YAML document, and pnpm writes two once a `package.json` pins pnpm with `packageManager`. An alert for a part listed above is a reason to update as soon as the fixed version is 3 days old, the age `pnpm-workspace.yaml` requires. Review an update with `npm diff --diff=hono@<old> --diff=hono@<new>`, likewise for `@hono/node-server`, starting with the listed parts' files under `dist/`, then run the checks and Verify.
 
 ## Development
 
@@ -149,7 +171,7 @@ tokens() { curl -s -o /dev/null -w '%{http_code}\n' localhost:4283/anthropic/v1/
    docker logs ltd-gateway 2>&1 | grep -c "$(cat ~/.config/ltd/llama-api-key)"
    ```
 
-4. Claude Code goes through the gateway. Start a session (`agent/sandbox.sh`), send one message, then run `/compact`, so each kind of request Claude Code sends meets the schemas: none should get `400`, except perhaps a `count_tokens` right after the compaction ([#55](https://github.com/dan-houle/llama-llama-thermal-drama/issues/55)). Each request logs `incoming request`, `request completed` and `upstream request completed`, on the console and in `gateway.jsonl`. Stop the gateway with Ctrl-C while a response is streaming: the console shows `stopping`, then `upstream request aborted`.
+4. Claude Code goes through the gateway. Start a session (`agent/sandbox.sh`), send one message, then run `/compact`, so each kind of request Claude Code sends meets the schemas: none should get `400`, except perhaps a `count_tokens` right after the compaction ([#55](https://github.com/dan-houle/llama-llama-thermal-drama/issues/55)). Each request logs `incoming request`, `request completed` and `upstream request completed`, on the console and in `gateway.jsonl`. Stop the gateway with Ctrl-C while a response is streaming: the console shows `stopping`, then `client left` and `upstream request aborted`.
 
 5. The system message rewrite works. The first `main` request shows `1` rewritten message and status `200`, and its roles go from `["user","system"]` as sent to `["user","user"]` as forwarded.
 

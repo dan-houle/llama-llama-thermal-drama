@@ -1,5 +1,5 @@
 export type UpstreamRequestOutcome = {
-  result: 'completed' | 'aborted' | 'errored';
+  result: 'completed' | 'aborted' | 'failed';
   upstreamStatus: number | undefined;
   upstreamFirstByteTime: number | undefined;
   upstreamResponseTime: number;
