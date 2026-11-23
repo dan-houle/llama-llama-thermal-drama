@@ -46,6 +46,7 @@ export function buildAnthropicMessagesRoutes({
     forwardAnthropicRequest({
       body: c.req.valid('json'),
       logger: c.var.logger,
+      reqId: c.var.reqId,
       clientLeftSignal: c.req.raw.signal,
       upstreamPath: '/v1/messages',
       ...forwardingSettings,
@@ -56,6 +57,7 @@ export function buildAnthropicMessagesRoutes({
     forwardAnthropicRequest({
       body: c.req.valid('json'),
       logger: c.var.logger,
+      reqId: c.var.reqId,
       clientLeftSignal: c.req.raw.signal,
       upstreamPath: '/v1/messages/count_tokens',
       ...forwardingSettings,
