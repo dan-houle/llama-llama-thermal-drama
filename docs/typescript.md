@@ -5,7 +5,7 @@ How the TypeScript packages here are written. Each is a pnpm workspace package t
 ## Layout
 
 - Code and tests live in `src/`. In `egress`, that's a folder per feature or component, such as `src/policy/` or `src/log/`.
-- In `gateway`, the top folders other than `config/` and `log/` are layers. Each has a folder per feature where it helps, and imports only from the layers before it here:
+- In `gateway`, the top folders other than `config/`, `log/` and `util/` are layers. Each has a folder per feature where it helps, and imports only from the layers before it here:
   - `core/`: pure functions and the data they use, with no Hono, I/O or logging. A refusal is a returned value, such as `isKnownHost`'s `false`, so a test checks it without Hono.
   - `upstream/`: requests to `llama-server` over `node:http`, with their outcome logged, and no Hono.
   - `handlers/`: Hono middleware, and functions that map a request to `core/` and `upstream/` and their results to an answer. A middleware is a `function` of `(c: Context<GatewayEnv>, next: Next)`.
@@ -31,9 +31,9 @@ How the TypeScript packages here are written. Each is a pnpm workspace package t
 - No `static` members.
 - Members are `private`, not `#`.
 - An upstream's address and key are passed in as values, to the constructor or the function. Functions are imported rather than passed in, and a test that needs to replaces them with `mock.module`.
-- A function with two or more parameters takes one object, destructured in its signature, so each call names its values, as `sendUpstreamRequest({ logger, clientLeftSignal, options })` does. A small helper can take its parameters in order, as `logRequestOutcome(logger, outcome)` and `sendProxyAnswer(res, status, message)` do. A function whose signature a library sets keeps it, as Hono's middleware `(c, next)` does. The logger is `logger`.
+- A function with two or more parameters takes one object, destructured in its signature, so each call names its values, as `sendUpstreamRequest({ logger, reqId, clientLeftSignal, options })` does. A small helper can take its parameters in order, as `logRequestOutcome(logger, outcome)` and `sendProxyAnswer(res, status, message)` do. A function whose signature a library sets keeps it, as Hono's middleware `(c, next)` does. The logger is `logger`.
 - A type in `types/` is data: an object isn't changed once it's made, though its fields needn't be marked `readonly`. State that changes over time stays in a function's local variables or a class's private fields, and a result is built in one go when it's complete.
-- In `gateway`, logging goes through pino: `logRequests` gives each request a child logger that carries its ID, which code reads as `c.var.logger`, and `main.ts` builds the logger once. A test that checks what was logged gives the logger a stream that collects the lines.
+- In `gateway`, logging goes through `src/log/`'s `Logger`, which `main.ts` builds once. `logRequests` sets it as `c.var.logger`, and each call passes the request's `c.var.reqId` in its fields. Unit tests pass `buildLoggerMock()`, from `src/log/Logger.mock.ts`, in its place.
 
 ## Tests and mocks
 
@@ -41,6 +41,7 @@ How the TypeScript packages here are written. Each is a pnpm workspace package t
 - A snapshot test's snapshots sit beside it as `<name>.test.ts.snapshot`. In `egress`, `pnpm test:update-snapshots` rewrites them after a deliberate change.
 - A test replaces each module the file under test imports that would need a real connection with node:test's `mock.module`, then imports that file. Pure functions it calls stay real. The `test` script turns `mock.module` on with `--experimental-test-module-mocks`.
 - A stand-in sits beside what it replaces, as `<name>.mock.ts`, and a type or helper only tests use ends in `.mock.ts` too. None of them goes into an image.
+- A unit test never uses a real logger, only the logger's own tests do. It passes a stand-in whose level methods are mock functions, and checks the fields and message each one was called with.
 
 ## Comments
 

@@ -6,7 +6,7 @@ A logging proxy between Claude Code and `llama-server`: it accepts only the Mess
 Claude Code (Docker) ──► ltd-gateway:4283/anthropic (Docker) ──► llama-server 127.0.0.1:5262 (Mac)
 ```
 
-Responses stream through as they arrive. Request bodies go through re-encoded as JSON, with the system message rewrite as the only change. It's a Hono app on Node's `http` server, with TypeBox for its schemas, and pino for logging.
+Responses stream through as they arrive. Request bodies go through re-encoded as JSON, with the system message rewrite as the only change. It's a Hono app on Node's `http` server, with TypeBox for its schemas, and its own logger.
 
 ## Run
 
@@ -63,7 +63,7 @@ A body over the limit is refused from its `Content-Length`, before any of it is 
 
 The schemas accept only what Claude Code sends: at most `?beta=true` as the query, and in the body, no field a schema doesn't name, except inside tool inputs and their schemas. So a body can't carry `llama-server`'s own request fields, such as sampling settings or `chat_template_kwargs`.
 
-A request that passes goes to `llama-server` at the same path, without the query, re-encoded as JSON with only `host`, `authorization` (the real key), `content-type` and `content-length`: no client header goes upstream. `host` is always `localhost` with the port, since `llama-server` refuses other names, such as `host.docker.internal`, to stop DNS rebinding. The response comes back as it arrives, with `llama-server`'s status and only its `content-type` header. Its errors go to the client as they are, except a `401` or `403`, which means `llama-server` refused the gateway's key or `host` and gets `502`; `llama-server`'s log names the reason. A request `llama-server` doesn't answer, as when it isn't running, also gets `502`, saying only `upstream didn't answer the gateway's request`, and the gateway logs the error, which names `llama-server`'s address. If the client leaves, the request to `llama-server` is dropped, so it stops reading a prompt nobody is waiting for. Stopping the gateway with SIGTERM or SIGINT ends open responses before it exits.
+A request that passes goes to `llama-server` at the same path, without the query, re-encoded as JSON with only `host`, `authorization` (the real key), `content-type` and `content-length`: no client header goes upstream. `host` is always `localhost` with the port, since `llama-server` refuses other names, such as `host.docker.internal`, to stop DNS rebinding. The response comes back as it arrives, with `llama-server`'s status and only its `content-type` header. Its errors go to the client as they are, except a `401` or `403`, which means `llama-server` refused the gateway's key or `host` and gets `502`; `llama-server`'s log names the reason. A request `llama-server` doesn't answer, as when it isn't running, also gets `502`, saying only `upstream didn't answer the gateway's request`, and the gateway logs the error, which names `llama-server`'s address. If the client leaves, the request to `llama-server` is dropped, so it stops reading a prompt nobody is waiting for. Stopping the gateway with SIGTERM or SIGINT exits at once, cutting off open responses and dropping their requests to `llama-server`.
 
 Nothing else is reachable, `/slots` and `/health` included. The placeholder isn't secret, so anything on the Mac or in a container can send it. Websites can't: a cross-origin page must send it in a header, which needs a preflight, and the preflight, an `OPTIONS`, gets `404`. The bodies a page can send without a preflight, `text/plain`, form or multipart, get `401`, or `415` with the token. A page using DNS rebinding needs no preflight, but sends its own domain as `Host`, which gets `404`, unless that domain is `ltd-gateway` ([#51](https://github.com/dan-houle/llama-llama-thermal-drama/issues/51)). The unit tests send both; the attacks themselves are untested. `llama-server` runs with `--offline` and no vision projector, so nothing in a body can make it fetch.
 
@@ -75,7 +75,7 @@ On both routes, `src/core/anthropic/rewriteAnthropicSystemMessages.ts` turns eac
 
 ## Logs
 
-The gateway logs through pino at `GATEWAY_LOG_LEVEL` and above, as JSON lines to `GATEWAY_LOG_FILE` and to the console, request bodies included at `trace`. By default `pnpm start` and the container write to the same file, `logs/gateway/gateway.jsonl`, which is appended to and never rotated. Each line of a request carries its `reqId`, a UUIDv7, which is how a request's lines are found together. A request logs:
+The gateway logs at `GATEWAY_LOG_LEVEL` and above, as JSON lines to `GATEWAY_LOG_FILE`, request bodies included at `trace`, and as text to the console. By default `pnpm start` and the container write to the same file, `logs/gateway/gateway.jsonl`, which is appended to and never rotated. Each line of a request carries its `reqId`, a UUIDv7, which is how a request's lines are found together. A request logs:
 
 | Level            | `msg`                                               | Fields                                                                                     |
 | ---------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------ |
@@ -91,13 +91,13 @@ So `info`, the default, keeps each request's method, URL, status and timings, wi
 
 A refused request logs its reason at `info`, naming the fields that failed but never their values, and a `5xx` logs at `error`. An unknown host or path logs only `request completed`, with `404`. A request `@hono/node-server` can't turn into a web request, such as one whose `Host` isn't a valid URL host, gets `400` before it reaches the app, and logs only `request refused before routing`, at `info`, with the error and no `reqId`. If the app fails to answer at all, as when its error handler throws, the request gets `500` and logs `request failed` at `error`, also with no `reqId`.
 
-An upstream request is a warning when it failed or got an error status. `request completed` comes once the whole response has been sent, so for a streamed response it follows `upstream request completed`. A response that ends before it has all been sent logs `client left`, with no status. A client that leaves, as Claude Code does when interrupted, also logs `upstream request aborted` at `info`, and `llama-server` stops generating; so does stopping the gateway mid-response. When `llama-server` cuts a streamed response off, the client's connection is reset and the gateway logs `upstream request failed` at `warn`, then `client left`, and `@hono/node-server` writes the error's stack to stderr, outside pino.
+An upstream request is a warning when it failed or got an error status. `request completed` comes once the whole response has been sent, so for a streamed response it follows `upstream request completed`. A response that ends before it has all been sent logs `client left`, with no status. A client that leaves, as Claude Code does when interrupted, also logs `upstream request aborted` at `info`, and `llama-server` stops generating. When `llama-server` cuts a streamed response off, the client's connection is reset and the gateway logs `upstream request failed` at `warn`, then `client left`, and `@hono/node-server` writes the error's stack to stderr, outside the log.
 
-Outside requests, it logs `listening`, with the host and port, and `stopping`, with the signal, both at `info`. An invalid configuration stops it before the logger exists, with the error on stderr.
+Outside requests, it logs `listening`, with the host and port, and `stopping`, with the signal and `openConnections`, how many connections it cut off, both at `info`. It writes every line before exiting, but a request still open ends with it and logs nothing more. An invalid configuration, or a `GATEWAY_LOG_FILE` it can't open, stops it before the logger exists, with a line on stderr that starts `ltd-gateway:` and names the variable.
 
-Each line of the file is pino's JSON: `level` as a number (`10` trace, `20` debug, `30` info, `40` warn, `50` error, `60` fatal), `time`, `reqId`, the line's fields, then `msg`. Under compose, Docker's own logs keep the console's copy, request bodies included.
+Each line of the file is JSON in pino's layout: `level` as a number (`10` trace, `20` debug, `30` info, `40` warn, `50` error, `60` fatal), `time`, `reqId`, the line's fields, then `msg`. Each line on the console has the time, the level and `msg`, then each field that's a string, number or boolean, as `key=value`, with control characters escaped. So the method, URL and status, in `req` and `res`, and headers, bodies and errors are in the file only. Under compose, Docker's own logs keep the console's lines.
 
-pino redacts `authorization` and `x-api-key` at the top of a line and under `headers` and `req.headers`, and `UPSTREAM_API_KEY` at the top and under `config`. That's a safety net: the gateway logs no credential itself, and only those exact paths are caught. Everything else is logged as sent, including your code and prompts at `trace`, which is why `logs/` is gitignored.
+The value of any key named `authorization`, `x-api-key` or `UPSTREAM_API_KEY`, at any depth, is logged as `[Redacted]`, in request bodies at `trace` too, such as a tool's schema with an `authorization` property. That's a safety net: the gateway logs no credential itself. Everything else is logged as sent, including your code and prompts at `trace`, which is why `logs/` is gitignored.
 
 ## Code
 
@@ -107,10 +107,11 @@ The code is in layers, each importing only from those before it, as [`docs/types
 - `src/upstream/sendUpstreamRequest.ts` sends that request and returns `llama-server`'s answer, its body still arriving, or a refusal, a failure or the client having left. It logs the outcome when the response closes.
 - `src/handlers/` has the middleware, which answers `404`, `415`, `413` and `400` from the core's checks and schemas, the error handler, and `forwardAnthropicRequest`, which forwards a checked request and answers with `llama-server`'s response.
 - `src/app/buildApp.ts` builds the app without listening, so tests send it requests with `app.request()`. It mounts the routes from `buildAnthropicMessagesRoutes.ts` at `/anthropic/v1/messages`.
+- `src/log/` is the logger, outside the layers: a copy of `egress/src/log/` with a queue cap of 256 MiB, where egress's is 16 MiB, since at `trace` a request logs its body twice. Past the cap, logging throws.
 
 `src/main.ts` reads the configuration, builds the logger and the app, and serves it on Node's `http` server through `@hono/node-server`, with Node's default timeouts: a request's headers must arrive within 60 s and the whole request within 300 s, and an idle connection is advertised as kept for 5 s and closed after 6 s.
 
-No test opens a connection: tests outside `src/core/` replace the modules below them with `mock.module`. So nothing automated shows that a client leaving drops the request to `llama-server`, that `request completed` waits for the whole response, or that stopping the gateway ends open responses; Verify step 4 checks the last two by hand.
+No test opens a connection: tests outside `src/core/` replace the modules below them with `mock.module`. So nothing automated shows that a client leaving drops the request to `llama-server`, that `request completed` waits for the whole response, or that stopping the gateway cuts off open responses; Verify step 4 checks the last two by hand.
 
 The gateway uses these parts of `hono`: its router, with `app.use()`, `app.route()` and `app.onError()`; `validator()`; `bearerAuth()`; `bodyLimit()`, for a body without `Content-Length`; and `HTTPException`. From `@hono/node-server` it uses `getRequestListener()`, with the `Request` it builds and its reading off of unread bodies; `RequestError`; and `getConnInfo()`. An advisory about another part, such as JSX, `serveStatic`, cookies, JWT, CORS or another runtime's adapter, doesn't reach the gateway.
 
@@ -161,7 +162,7 @@ tokens() { curl -s -o /dev/null -w '%{http_code}\n' localhost:4283/anthropic/v1/
    head -c 17000000 /dev/zero | curl -s -o /dev/null -w '%{http_code}\n' localhost:4283/anthropic/v1/messages -H "$auth" -H "$version" -H 'content-type: application/json' --data-binary @-
    ```
 
-3. Bodies reach the file and Docker's logs, and the key reaches neither. Expect `200`, a count of at least `1` twice, then `0` twice.
+3. Bodies reach the file but not Docker's logs, and the key reaches neither. Expect `200`, a count of at least `1`, then `0` three times.
 
    ```sh
    curl -s -o /dev/null -w '%{http_code}\n' localhost:4283/anthropic/v1/messages/count_tokens -H "$auth" -H "$version" -H 'content-type: application/json' -d '{"model":"m","messages":[{"role":"user","content":"verify-marker"}]}'
@@ -171,7 +172,7 @@ tokens() { curl -s -o /dev/null -w '%{http_code}\n' localhost:4283/anthropic/v1/
    docker logs ltd-gateway 2>&1 | grep -c "$(cat ~/.config/ltd/llama-api-key)"
    ```
 
-4. Claude Code goes through the gateway. Start a session (`agent/sandbox.sh`), send one message, then run `/compact`, so each kind of request Claude Code sends meets the schemas: none should get `400`, except perhaps a `count_tokens` right after the compaction ([#55](https://github.com/dan-houle/llama-llama-thermal-drama/issues/55)). Each request logs `incoming request`, `request completed` and `upstream request completed`, on the console and in `gateway.jsonl`. Stop the gateway with Ctrl-C while a response is streaming: the console shows `stopping`, then `client left` and `upstream request aborted`.
+4. Claude Code goes through the gateway. Start a session (`agent/sandbox.sh`), send one message, then run `/compact`, so each kind of request Claude Code sends meets the schemas: none should get `400`, except perhaps a `count_tokens` right after the compaction ([#55](https://github.com/dan-houle/llama-llama-thermal-drama/issues/55)). Each request logs `incoming request`, `request completed` and `upstream request completed`, on the console and in `gateway.jsonl`. Stop the gateway with Ctrl-C while a response is streaming: the console shows `stopping` with `openConnections` of at least `1`, and that request logs nothing more.
 
 5. The system message rewrite works. The first `main` request shows `1` rewritten message and status `200`, and its roles go from `["user","system"]` as sent to `["user","user"]` as forwarded.
 
