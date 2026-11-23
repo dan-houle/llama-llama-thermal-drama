@@ -136,4 +136,4 @@ GitLab nests groups to any depth, and redirects a clone URL without `.git` to th
 
 ## More candidates
 
-Claude Code's WebFetch has its own list of about 100 docs sites, which skip its permission prompt. It names reputable sites but doesn't check them against this threat model, so check each against "Before adding a host". Ones not covered above include `git-scm.com`, `www.postgresql.org`, `expressjs.com`, `docs.djangoproject.com` and `fastapi.tiangolo.com`. This repo's own stack, such as `fastify.dev` and `pnpm.io`, is on neither list.
+Claude Code's WebFetch has its own list of about 100 docs sites, which skip its permission prompt. It names reputable sites but doesn't check them against this threat model, so check each against "Before adding a host". Ones not covered above include `git-scm.com`, `www.postgresql.org`, `expressjs.com`, `docs.djangoproject.com` and `fastapi.tiangolo.com`. This repo's own stack, such as `hono.dev` and `pnpm.io`, is on neither list.
