@@ -3,11 +3,12 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import type { IncomingMessage } from 'node:http';
 import { PassThrough } from 'node:stream';
+import { inspect } from 'node:util';
 import type { HttpBindings } from '@hono/node-server';
-import { pino } from 'pino';
 import { countTokensRequest, messagesRequest } from '../core/anthropic/anthropicRequests.mock.ts';
 import { defaults } from '../config/defaults.ts';
 import type { UpstreamRequestOptions } from '../core/upstream/types/UpstreamRequestOptions.ts';
+import { buildLoggerMock } from '../log/Logger.mock.ts';
 
 // llama-server answers each request with an empty JSON body, unless a test says otherwise.
 const requestUpstream = mock.fn<
@@ -29,9 +30,7 @@ function upstreamResponse(statusCode: number): IncomingMessage {
 }
 
 const config = { ...defaults, UPSTREAM_API_KEY: 'llama-key' };
-const lines: string[] = [];
-const logger = pino({ level: 'trace' }, { write: (line: string) => lines.push(line) });
-const app = buildApp({ config, logger });
+const app = buildApp({ config, logger: buildLoggerMock() });
 
 const auth = { authorization: `Bearer ${defaults.GATEWAY_CLIENT_TOKEN}` };
 const version = { 'anthropic-version': '2023-06-01' };
@@ -44,6 +43,14 @@ const countTokensUrl = '/anthropic/v1/messages/count_tokens';
 function nodeBindings(url: string): HttpBindings {
   const incoming = { url, socket: { remoteAddress: '192.0.2.1', remotePort: 50000 } };
   return { incoming, outgoing: new EventEmitter() } as unknown as HttpBindings;
+}
+
+// Every call the app made to the logger, at any level.
+function loggedCalls(
+  logger: ReturnType<typeof buildLoggerMock>,
+): [Record<string, unknown>, string][] {
+  const levels = [logger.trace, logger.debug, logger.info, logger.warn, logger.error, logger.fatal];
+  return levels.flatMap((level) => level.mock.calls.map((call) => call.arguments));
 }
 
 async function send(
@@ -60,7 +67,10 @@ async function send(
 }
 
 test('limits the body to GATEWAY_MAX_BODY_MB, in MiB', async () => {
-  const smallApp = buildApp({ config: { ...config, GATEWAY_MAX_BODY_MB: 1 }, logger });
+  const smallApp = buildApp({
+    config: { ...config, GATEWAY_MAX_BODY_MB: 1 },
+    logger: buildLoggerMock(),
+  });
   const headers = { ...auth, ...version, ...json };
   const bodyOfLength = (length: number): string => {
     const empty = JSON.stringify({
@@ -113,12 +123,13 @@ test('answers 404 to a path no route has, with or without the token', async () =
 });
 
 test('gives every line of a request the same new UUIDv7 as its reqId', async () => {
-  lines.length = 0;
-  await send(`${countTokensUrl}?beta=true`, {
-    headers: { ...auth, ...version, ...json },
-    body: JSON.stringify(countTokensRequest),
-  });
-  const reqIds = new Set(lines.map((line) => JSON.parse(line)['reqId']));
+  const logger = buildLoggerMock();
+  await send(
+    `${countTokensUrl}?beta=true`,
+    { headers: { ...auth, ...version, ...json }, body: JSON.stringify(countTokensRequest) },
+    buildApp({ config, logger }),
+  );
+  const reqIds = new Set(loggedCalls(logger).map(([fields]) => fields['reqId']));
   assert.equal(reqIds.size, 1);
   assert.match(
     String([...reqIds][0]),
@@ -127,23 +138,24 @@ test('gives every line of a request the same new UUIDv7 as its reqId', async () 
 });
 
 test('answers and logs errors through answerError', async () => {
-  lines.length = 0;
-  const response = await send(messagesUrl, {
-    headers: { ...auth, ...version, ...json },
-    body: JSON.stringify({ ...messagesRequest, model: 42 }),
-  });
+  const logger = buildLoggerMock();
+  const response = await send(
+    messagesUrl,
+    {
+      headers: { ...auth, ...version, ...json },
+      body: JSON.stringify({ ...messagesRequest, model: 42 }),
+    },
+    buildApp({ config, logger }),
+  );
   assert.deepEqual([response.status, await response.text()], [400, 'body/model must be string']);
-  // pino's numbers: 30 is info.
   assert.ok(
-    lines
-      .map((line) => JSON.parse(line))
-      .some((line) => line['level'] === 30 && line['msg'] === 'body/model must be string'),
+    logger.info.mock.calls.some((call) => call.arguments[1] === 'body/model must be string'),
   );
 });
 
 test("never logs llama-server's key, even at trace", async () => {
   const key = 'llama-key-never-logged';
-  lines.length = 0;
+  const logger = buildLoggerMock();
   const keyedApp = buildApp({ config: { ...config, UPSTREAM_API_KEY: key }, logger });
   const headers = { ...auth, ...version, ...json };
 
@@ -169,6 +181,7 @@ test("never logs llama-server's key, even at trace", async () => {
   );
   assert.equal(refused.status, 502);
 
-  assert.ok(lines.some((line) => line.includes('"upstream request body"')));
-  assert.equal(lines.filter((line) => line.includes(key)).length, 0);
+  assert.ok(logger.trace.mock.calls.some((call) => call.arguments[1] === 'upstream request body'));
+  // inspect writes errors out, with their messages and stacks, where JSON.stringify writes {}.
+  assert.ok(!inspect(loggedCalls(logger), { depth: Infinity }).includes(key));
 });
