@@ -1,5 +1,6 @@
 # The egress proxy, compiled, with its runtime dependencies. Builds from the
-# repo root for the lockfile; Dockerfile.dockerignore keeps the tests out.
+# repo root for the lockfile and the logger; Dockerfile.dockerignore keeps the
+# tests out.
 
 # Build stage: pnpm and the build tools stay out of the final image. Keep
 # pnpm's version in step with mise.toml. The store is a build cache, so a
@@ -10,15 +11,19 @@ RUN npm install --global --no-audit --no-fund pnpm@12.22.0
 WORKDIR /build
 
 # The install comes before the source, so a source edit reuses it.
-COPY --parents package.json pnpm-lock.yaml pnpm-workspace.yaml egress/package.json ./
+COPY --parents package.json pnpm-lock.yaml pnpm-workspace.yaml egress/package.json logger/package.json ./
 RUN --mount=type=cache,id=ltd-pnpm-store,target=/pnpm-store,sharing=locked \
-    pnpm install --frozen-lockfile --filter ltd-egress --store-dir /pnpm-store
+    pnpm install --frozen-lockfile --filter ltd-egress... --store-dir /pnpm-store
+
+# Built before the deploy, which copies its dist/.
+COPY --parents logger/tsconfig.json logger/tsconfig.build.json logger/src/ ./
+RUN pnpm --filter ltd-logger build
 
 # The runtime dependencies alone, as plain files that need no pnpm store, for
 # the final image.
 RUN --mount=type=cache,id=ltd-pnpm-store,target=/pnpm-store,sharing=locked \
     pnpm --filter ltd-egress --prod deploy --store-dir /pnpm-store /deploy
-COPY --parents egress/tsconfig.json egress/src/ ./
+COPY --parents egress/tsconfig.json egress/tsconfig.build.json egress/src/ ./
 RUN pnpm --filter ltd-egress build
 
 # The allowlists become JSON here, so the final image needs no YAML parser.
