@@ -179,7 +179,7 @@ A tunnel gets one line once it has closed:
 - `reason` for a refusal: `host not allowed`, `port not allowed`, or `host resolves to <address>, which isn't public`; and `error` when something failed, such as a failed lookup, `the client left`, a body Node's parser found bad, or one of the limits below
 - `durationMs`, and `requests`: how many requests the tunnel carried, refused ones included
 
-A tunnel that opened and carried no requests usually means the client doesn't trust the proxy's CA. Node's client, and so npm, finishes the handshake, then checks the certificate and hangs up, which leaves `tunnel closed` with no error. curl and git on the Mac reset the connection during the handshake, which leaves `tunnel failed` with `read ECONNRESET`.
+A tunnel that opened and carried no requests is a spare connection, or a client that doesn't trust the proxy's CA. A client that keeps a pool of connections, such as pnpm, can open more tunnels than it uses, while its other tunnels to the same host carry requests. A spare closes when the client exits, which leaves `tunnel closed` with no error, or fails with `no request head within 60 s` if the client keeps it open longer. A client that doesn't trust the CA carries no requests on any tunnel. Node's client, and so npm, finishes the handshake, then checks the certificate and hangs up, which leaves `tunnel closed` with no error. curl and git on the Mac reset the connection during the handshake, which leaves `tunnel failed` with `read ECONNRESET`.
 
 A request outside a tunnel gets a `request refused` line with only its `method`, `url`, `status`, `reason` and `headers`.
 
