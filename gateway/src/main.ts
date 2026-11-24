@@ -40,6 +40,7 @@ const logger = new StreamLogger({
       format: formatJsonLine,
     },
   ],
+  maxQueuedBytes: 4 * config.GATEWAY_MAX_BODY_MB * 1024 * 1024,
   sanitizeFields: (fields) =>
     redactKeys({ fields, keys: ['authorization', 'x-api-key', 'UPSTREAM_API_KEY'] }),
 });

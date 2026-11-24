@@ -6,7 +6,7 @@ The logger egress and the gateway write through, `ltd-logger`. It has no depende
 
 `StreamLogger` writes each record in the background to its destinations, each with its own level and formatter: `formatConsoleLine` writes text, with only the fields that are strings, numbers or booleans, and `formatJsonLine` writes JSON in pino's layout. It knows no field names: `toLoggable` turns the fields into plain data, describing errors and marking cycles, then the program's `sanitizeFields`, such as one built on `redactKeys`, makes them safe to log.
 
-A failed write crashes the process. More than 256 MiB waiting for one destination, such as when Docker stops reading stdout, makes the next logging call throw. `process.exit` drops queued lines, so await `flush()` before it.
+A failed write crashes the process. More than `maxQueuedBytes` waiting for one destination, such as when Docker stops reading stdout, makes the next logging call throw; each program sets it to suit its longest lines and its memory. `process.exit` drops queued lines, so await `flush()` before it.
 
 Code types its logger as `Logger`, from `types/Logger.ts`, which has only the six level methods. Only `main.ts` builds a `StreamLogger`, and other packages' unit tests pass a stand-in with a mock function for each level, such as the gateway's `src/log/Logger.mock.ts`.
 

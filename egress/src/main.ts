@@ -47,6 +47,7 @@ const logger = new StreamLogger({
       format: formatJsonLine,
     },
   ],
+  maxQueuedBytes: 16 * 1024 * 1024,
   sanitizeFields: (fields) => redactKeys({ fields, keys: credentialHeaders }),
 });
 

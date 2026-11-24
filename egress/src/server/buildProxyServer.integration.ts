@@ -1465,6 +1465,7 @@ async function startProxy(
   });
   const logger = new StreamLogger({
     destinations: [{ stream: collector, level: 'trace', format: formatJsonLine }],
+    maxQueuedBytes: 16 * 1024 * 1024,
     sanitizeFields: (fields) => redactKeys({ fields, keys: credentialHeaders }),
   });
   const proxy = buildProxyServer({
