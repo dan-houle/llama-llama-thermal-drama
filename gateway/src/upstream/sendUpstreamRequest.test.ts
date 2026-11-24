@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import type { IncomingHttpHeaders, IncomingMessage } from 'node:http';
 import { PassThrough } from 'node:stream';
+import { inspect } from 'node:util';
 import type { Logger } from 'ltd-logger/types/Logger';
 import type { UpstreamRequestOptions } from '../core/upstream/types/UpstreamRequestOptions.ts';
 import { buildLoggerMock } from '../log/Logger.mock.ts';
@@ -156,6 +157,14 @@ test("gives llama-server's error status as an answer, and logs only the status",
     ],
   ]);
   assert.equal(logger.info.mock.callCount(), 0);
+  const levels = [logger.trace, logger.debug, logger.info, logger.warn, logger.error, logger.fatal];
+  const everyCall = levels.flatMap((level) => level.mock.calls.map((call) => call.arguments));
+  const logged = inspect(everyCall, {
+    depth: Infinity,
+    maxStringLength: Infinity,
+    maxArrayLength: Infinity,
+  });
+  assert.doesNotMatch(logged, /llama failed/);
 });
 
 test("says llama-server refused the gateway's request, and drops its body", async () => {

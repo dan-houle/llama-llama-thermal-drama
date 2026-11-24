@@ -182,6 +182,12 @@ test("never logs llama-server's key, even at trace", async () => {
   assert.equal(refused.status, 502);
 
   assert.ok(logger.trace.mock.calls.some((call) => call.arguments[1] === 'upstream request body'));
-  // inspect writes errors out, with their messages and stacks, where JSON.stringify writes {}.
-  assert.ok(!inspect(loggedCalls(logger), { depth: Infinity }).includes(key));
+  // inspect writes errors out, with their messages and stacks, where JSON.stringify writes {}. With
+  // no limits, it writes every string and array whole.
+  const logged = inspect(loggedCalls(logger), {
+    depth: Infinity,
+    maxStringLength: Infinity,
+    maxArrayLength: Infinity,
+  });
+  assert.ok(!logged.includes(key));
 });
