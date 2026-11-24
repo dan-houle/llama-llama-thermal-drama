@@ -4,10 +4,11 @@ import { HTTPException } from 'hono/http-exception';
 import type { GatewayEnv } from './types/GatewayEnv.ts';
 
 export function answerError(err: Error, c: Context<GatewayEnv>): Response {
-  const { logger } = c.var;
+  const { logger, reqId } = c.var;
 
   if (err instanceof HTTPException) {
     const fields = {
+      reqId,
       res: { statusCode: err.status },
       err: err.cause,
     };
@@ -25,7 +26,7 @@ export function answerError(err: Error, c: Context<GatewayEnv>): Response {
     return c.newResponse(res.body, res);
   }
 
-  logger.error({ err }, 'request failed');
+  logger.error({ reqId, err }, 'request failed');
 
   return c.text('Internal Server Error', 500);
 }

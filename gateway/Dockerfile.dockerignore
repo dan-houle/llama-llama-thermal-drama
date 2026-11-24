@@ -6,6 +6,13 @@
 !pnpm-workspace.yaml
 !gateway/package.json
 !gateway/tsconfig.json
+!gateway/tsconfig.build.json
 !gateway/src/
+!logger/package.json
+!logger/tsconfig.json
+!logger/tsconfig.build.json
+!logger/src/
 gateway/src/**/*.test.ts
 gateway/src/**/*.mock.ts
+logger/src/**/*.test.ts
+logger/src/**/*.mock.ts

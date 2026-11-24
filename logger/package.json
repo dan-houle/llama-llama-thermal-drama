@@ -1,0 +1,32 @@
+{
+  "name": "ltd-logger",
+  "private": true,
+  "type": "module",
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    "./*": {
+      "types": "./dist/*.d.ts",
+      "default": "./dist/*.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "check": "tsc --noEmit",
+    "test": "node --test --experimental-test-module-mocks 'src/**/*.test.ts'",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "check-all": "pnpm format:check && pnpm check && pnpm lint && pnpm test"
+  },
+  "devDependencies": {
+    "@eslint/js": "~10.0.1",
+    "@tsconfig/strictest": "~2.0.9",
+    "@types/node": "~24.19.2",
+    "eslint": "~10.15.0",
+    "prettier": "~3.10.1",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "~8.73.0"
+  }
+}

@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import type { Logger } from '../log/Logger.ts';
+import type { Logger } from 'ltd-logger/types/Logger';
 import { sendProxyAnswer } from './sendProxyAnswer.ts';
 
 const REASON = 'only HTTPS is allowed';

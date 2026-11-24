@@ -24,7 +24,7 @@ const Flag = Type.Codec(Type.Union([Type.Literal('0'), Type.Literal('1')]))
   .Decode((value) => value === '1')
   .Encode((value) => (value ? '1' : '0'));
 
-// pino's levels.
+// The Logger's levels.
 const LogLevel = Type.Union([
   Type.Literal('trace'),
   Type.Literal('debug'),

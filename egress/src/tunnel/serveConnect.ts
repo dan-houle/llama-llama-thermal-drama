@@ -1,7 +1,7 @@
 import type { IncomingMessage } from 'node:http';
 import type { Socket } from 'node:net';
 import type { SecureContext } from 'node:tls';
-import type { Logger } from '../log/Logger.ts';
+import type { Logger } from 'ltd-logger/types/Logger';
 import type { Allowlist } from '../policy/types/Allowlist.ts';
 import { millisecondsSince } from '../util/millisecondsSince.ts';
 import { checkConnect } from './checkConnect.ts';

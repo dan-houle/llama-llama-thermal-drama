@@ -1,4 +1,4 @@
-import type { Logger } from '../log/Logger.ts';
+import type { Logger } from 'ltd-logger/types/Logger';
 import type { TunnelOutcome } from './types/TunnelOutcome.ts';
 
 export function logTunnelOutcome(logger: Logger, outcome: TunnelOutcome): void {

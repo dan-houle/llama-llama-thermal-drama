@@ -10,10 +10,10 @@ import { duplexPair, Writable, type Duplex } from 'node:stream';
 import { connect as connectTls, type TLSSocket } from 'node:tls';
 import { setImmediate, setTimeout as delay } from 'node:timers/promises';
 import { gzipSync } from 'node:zlib';
+import { formatJsonLine } from 'ltd-logger/formatJsonLine';
+import { redactKeys } from 'ltd-logger/redactKeys';
+import { StreamLogger } from 'ltd-logger/StreamLogger';
 import { issueCertificates } from '../certs/issueCertificates.ts';
-import { formatJsonLine } from '../log/formatJsonLine.ts';
-import { Logger } from '../log/Logger.ts';
-import { redactKeys } from '../log/redactKeys.ts';
 import { connectRefusalReason } from '../policy/connectRefusalReason.ts';
 import { credentialHeaders } from '../policy/credentialHeaders.ts';
 import { exampleAllowlist } from '../policy/exampleAllowlist.mock.ts';
@@ -1463,8 +1463,9 @@ async function startProxy(
       callback();
     },
   });
-  const logger = new Logger({
+  const logger = new StreamLogger({
     destinations: [{ stream: collector, level: 'trace', format: formatJsonLine }],
+    maxQueuedBytes: 16 * 1024 * 1024,
     sanitizeFields: (fields) => redactKeys({ fields, keys: credentialHeaders }),
   });
   const proxy = buildProxyServer({

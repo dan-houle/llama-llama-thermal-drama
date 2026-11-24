@@ -1,7 +1,7 @@
 import { beforeEach, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Hono } from 'hono';
-import { pino, type Logger } from 'pino';
+import type { Logger } from 'ltd-logger/types/Logger';
 import {
   claudeCodeHeaders,
   countTokensRequest,
@@ -9,12 +9,14 @@ import {
   minimalRequest,
 } from '../core/anthropic/anthropicRequests.mock.ts';
 import type { GatewayEnv } from '../handlers/types/GatewayEnv.ts';
+import { buildLoggerMock } from '../log/Logger.mock.ts';
 
 // Answers 200 with no body, so a test checks what the route passes it.
 const forwardAnthropicRequest = mock.fn<
   (request: {
     body: unknown;
     logger: Logger;
+    reqId: string;
     clientLeftSignal: AbortSignal;
     upstreamPath: string;
     upstreamHost: string;
@@ -27,10 +29,12 @@ mock.module('../handlers/forwardAnthropicRequest.ts', { exports: { forwardAnthro
 // Imported after the mock, so it gets it.
 const { buildAnthropicMessagesRoutes } = await import('./buildAnthropicMessagesRoutes.ts');
 
-// The group mounted as buildApp mounts it, with the logger logRequests would give each request.
-const logger = pino({ level: 'silent' });
+// The group mounted as buildApp mounts it, with the reqId and logger assignRequestId and
+// logRequests would set.
+const logger = buildLoggerMock();
 const app = new Hono<GatewayEnv>();
 app.use(async (c, next) => {
+  c.set('reqId', 'request-1');
   c.set('logger', logger);
   await next();
 });
@@ -124,7 +128,7 @@ test("forwards each route's checked body to llama-server's route of the same pat
   );
 });
 
-test("passes the request's logger, and its signal, which aborts when the client leaves", async () => {
+test("passes the logger, the request's reqId, and its signal, which aborts when the client leaves", async () => {
   const clientLeft = new AbortController();
   await app.request(
     new Request(`http://localhost${messagesUrl}`, {
@@ -136,6 +140,7 @@ test("passes the request's logger, and its signal, which aborts when the client 
   );
   const forwarded = forwardAnthropicRequest.mock.calls.at(-1)?.arguments[0];
   assert.equal(forwarded?.logger, logger);
+  assert.equal(forwarded?.reqId, 'request-1');
   assert.equal(forwarded?.clientLeftSignal.aborted, false);
   clientLeft.abort();
   assert.equal(forwarded?.clientLeftSignal.aborted, true);

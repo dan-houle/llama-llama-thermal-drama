@@ -1,6 +1,6 @@
 import type { Socket } from 'node:net';
 import type { SecureContext } from 'node:tls';
-import type { Logger } from '../../log/Logger.ts';
+import type { Logger } from 'ltd-logger/types/Logger';
 import type { Allowlist } from '../../policy/types/Allowlist.ts';
 import type { Timeouts } from './Timeouts.ts';
 

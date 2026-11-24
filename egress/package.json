@@ -3,14 +3,14 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "pnpm generate-allowlist-json && pnpm start:proxy",
+    "start": "pnpm --filter ltd-logger build && pnpm generate-allowlist-json && pnpm start:proxy",
     "start:proxy": "node --env-file-if-exists=.env src/main.ts",
     "generate-allowlist-json": "node tools/generate-allowlist-json/main.ts",
-    "build": "tsc",
-    "check": "tsc --noEmit && tsc -p tools",
+    "build": "pnpm --filter ltd-logger build && tsc -p tsconfig.build.json",
+    "check": "pnpm --filter ltd-logger build && tsc --noEmit && tsc -p tools",
     "test": "node --test --experimental-test-module-mocks 'src/**/*.test.ts' 'tools/**/*.test.ts'",
     "test:update-snapshots": "node --test --experimental-test-module-mocks --test-update-snapshots 'src/**/*.test.ts' 'tools/**/*.test.ts'",
-    "test:integration": "node --test --experimental-test-module-mocks 'src/**/*.integration.ts'",
+    "test:integration": "pnpm --filter ltd-logger build && node --test --experimental-test-module-mocks 'src/**/*.integration.ts'",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
@@ -27,6 +27,7 @@
     "yaml": "~2.9.1"
   },
   "dependencies": {
+    "ltd-logger": "workspace:*",
     "typebox": "~1.4.7"
   }
 }

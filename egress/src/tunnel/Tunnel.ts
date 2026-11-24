@@ -4,7 +4,7 @@ import type { Socket } from 'node:net';
 import type { Duplex } from 'node:stream';
 import { finished } from 'node:stream/promises';
 import { TLSSocket } from 'node:tls';
-import type { Logger } from '../log/Logger.ts';
+import type { Logger } from 'ltd-logger/types/Logger';
 import type { Allowlist } from '../policy/types/Allowlist.ts';
 import { refuseConnectInTunnel } from '../request/refuseConnectInTunnel.ts';
 import { refuseOverlappingRequest } from '../request/refuseOverlappingRequest.ts';

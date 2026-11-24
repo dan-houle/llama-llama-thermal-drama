@@ -3,9 +3,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "node --env-file-if-exists=.env src/main.ts",
-    "build": "tsc",
-    "check": "tsc --noEmit",
+    "start": "pnpm --filter ltd-logger build && node --env-file-if-exists=.env src/main.ts",
+    "build": "pnpm --filter ltd-logger build && tsc -p tsconfig.build.json",
+    "check": "pnpm --filter ltd-logger build && tsc --noEmit",
     "test": "node --test --experimental-test-module-mocks 'src/**/*.test.ts'",
     "lint": "eslint .",
     "format": "prettier --write .",
@@ -24,7 +24,7 @@
   "dependencies": {
     "@hono/node-server": "~2.1.9",
     "hono": "~4.13.19",
-    "pino": "~10.4.0",
+    "ltd-logger": "workspace:*",
     "typebox": "~1.4.6"
   }
 }

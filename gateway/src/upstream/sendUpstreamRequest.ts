@@ -1,5 +1,5 @@
 import type { IncomingMessage } from 'node:http';
-import type { Logger } from 'pino';
+import type { Logger } from 'ltd-logger/types/Logger';
 import type { UpstreamRequestOptions } from '../core/upstream/types/UpstreamRequestOptions.ts';
 import { logUpstreamRequestOutcome } from './logUpstreamRequestOutcome.ts';
 import { requestUpstream } from './requestUpstream.ts';
@@ -10,10 +10,12 @@ import type { UpstreamResult } from './types/UpstreamResult.ts';
 // prompt nobody is waiting for.
 export async function sendUpstreamRequest({
   logger,
+  reqId,
   clientLeftSignal,
   options,
 }: {
   logger: Logger;
+  reqId: string;
   clientLeftSignal: AbortSignal;
   options: UpstreamRequestOptions;
 }): Promise<UpstreamResult> {
@@ -24,7 +26,7 @@ export async function sendUpstreamRequest({
     upstreamResponse = await requestUpstream(options, clientLeftSignal);
   } catch (error) {
     const clientLeft = clientLeftSignal.aborted;
-    logUpstreamRequestOutcome(logger, {
+    logUpstreamRequestOutcome(logger, reqId, {
       result: clientLeft ? 'aborted' : 'failed',
       upstreamStatus: undefined,
       upstreamFirstByteTime: undefined,
@@ -44,7 +46,7 @@ export async function sendUpstreamRequest({
   // llama-server's log names the reason.
   if (upstreamStatus === 401 || upstreamStatus === 403) {
     upstreamResponse.destroy();
-    logUpstreamRequestOutcome(logger, {
+    logUpstreamRequestOutcome(logger, reqId, {
       result: 'completed',
       upstreamStatus,
       upstreamFirstByteTime,
@@ -60,7 +62,7 @@ export async function sendUpstreamRequest({
     if (!upstreamResponse.complete) {
       result = clientLeftSignal.aborted ? 'aborted' : 'failed';
     }
-    logUpstreamRequestOutcome(logger, {
+    logUpstreamRequestOutcome(logger, reqId, {
       result,
       upstreamStatus,
       upstreamFirstByteTime,

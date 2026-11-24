@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import type { Logger } from 'pino';
+import type { Logger } from 'ltd-logger/types/Logger';
 import type { Config } from '../config/ConfigSchema.ts';
 import { answerError } from '../handlers/answerError.ts';
 import { assignRequestId } from '../handlers/assignRequestId.ts';

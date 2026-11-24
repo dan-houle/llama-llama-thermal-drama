@@ -2,8 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Writable } from 'node:stream';
 import { formatJsonLine } from './formatJsonLine.ts';
-import { Logger } from './Logger.ts';
+import { StreamLogger } from './StreamLogger.ts';
 import type { LogRecord } from './types/LogRecord.ts';
+
+const maxQueuedBytes = 1024 * 1024;
 
 // Keeps each line; calls back after delayMs, or never when stuck. Skips flush()'s empty chunk.
 function collector({ delayMs = 0, stuck = false } = {}) {
@@ -29,7 +31,7 @@ function collector({ delayMs = 0, stuck = false } = {}) {
 test("gives each destination's formatter the record, and writes the line it returns", () => {
   const { stream, lines } = collector();
   const records: LogRecord[] = [];
-  const logger = new Logger({
+  const logger = new StreamLogger({
     destinations: [
       {
         stream,
@@ -40,6 +42,7 @@ test("gives each destination's formatter the record, and writes the line it retu
         },
       },
     ],
+    maxQueuedBytes,
   });
 
   logger.warn({ method: 'GET', reason: 'host not allowed' }, 'tunnel refused');
@@ -54,7 +57,10 @@ test("gives each destination's formatter the record, and writes the line it retu
 
 test('leaves out lines below its level', () => {
   const { stream, lines } = collector();
-  const logger = new Logger({ destinations: [{ stream, level: 'warn', format: formatJsonLine }] });
+  const logger = new StreamLogger({
+    destinations: [{ stream, level: 'warn', format: formatJsonLine }],
+    maxQueuedBytes,
+  });
 
   logger.trace({}, 'site request error');
   logger.debug({}, 'unused');
@@ -76,11 +82,12 @@ test('leaves out lines below its level', () => {
 test('writes each line to every destination whose level it meets', () => {
   const file = collector();
   const stdout = collector();
-  const logger = new Logger({
+  const logger = new StreamLogger({
     destinations: [
       { stream: file.stream, level: 'trace', format: formatJsonLine },
       { stream: stdout.stream, level: 'warn', format: formatJsonLine },
     ],
+    maxQueuedBytes,
   });
 
   logger.trace({}, 'site request error');
@@ -97,8 +104,9 @@ test('writes each line to every destination whose level it meets', () => {
 test('sanitizes the fields once they are plain data, before any formatter sees them', () => {
   const { stream, lines } = collector();
   const seen: Record<string, unknown>[] = [];
-  const logger = new Logger({
+  const logger = new StreamLogger({
     destinations: [{ stream, level: 'info', format: formatJsonLine }],
+    maxQueuedBytes,
     sanitizeFields: (fields) => {
       seen.push(fields);
       return { ...fields, token: '[Redacted]' };
@@ -116,7 +124,7 @@ test('sanitizes the fields once they are plain data, before any formatter sees t
 test('formats every line before writing any, so a formatter that throws leaves none written', () => {
   const first = collector();
   const second = collector();
-  const logger = new Logger({
+  const logger = new StreamLogger({
     destinations: [
       { stream: first.stream, level: 'info', format: formatJsonLine },
       {
@@ -127,6 +135,7 @@ test('formats every line before writing any, so a formatter that throws leaves n
         },
       },
     ],
+    maxQueuedBytes,
   });
 
   assert.throws(() => logger.info({}, 'listening'), /formatter failed/);
@@ -146,11 +155,12 @@ test(
         }, 20);
       },
     });
-    const logger = new Logger({
+    const logger = new StreamLogger({
       destinations: [
         { stream: slow, level: 'info', format: formatJsonLine },
         { stream: collector().stream, level: 'info', format: formatJsonLine },
       ],
+      maxQueuedBytes,
     });
 
     logger.info({}, 'request completed');
@@ -161,31 +171,34 @@ test(
   },
 );
 
-test('throws once a destination has 16 MiB queued, and gives the line to none', () => {
+test('throws once a destination has more than maxQueuedBytes queued, and gives the line to none', () => {
   const stuck = collector({ stuck: true });
   const healthy = collector();
-  const logger = new Logger({
+  const logger = new StreamLogger({
     destinations: [
       { stream: healthy.stream, level: 'trace', format: formatJsonLine },
       { stream: stuck.stream, level: 'info', format: formatJsonLine },
     ],
+    maxQueuedBytes,
   });
-  const body = 'x'.repeat(1024 * 1024);
+  logger.info({}, 'request completed');
+  // Fills the stuck stream's queue to the cap in one buffer, without lines that size to build.
+  stuck.stream.write(Buffer.alloc(maxQueuedBytes - stuck.stream.writableLength));
+  logger.info({}, 'request completed');
 
-  for (let i = 0; i < 16; i++) {
-    logger.info({ body }, 'request completed');
-  }
-
-  assert.throws(() => logger.info({ body }, 'request completed'), /over 16 MiB queued/);
-  assert.equal(healthy.lines.length, 16);
+  assert.throws(() => logger.info({}, 'request completed'), /over 1 MiB queued/);
+  assert.equal(healthy.lines.length, 2);
   // Below the stuck destination's level, so it skips that one.
   logger.trace({}, 'site request error');
-  assert.equal(healthy.lines.length, 17);
+  assert.equal(healthy.lines.length, 3);
 });
 
 test("leaves a destination's errors unhandled, so a failed write crashes the process", () => {
   const { stream } = collector();
-  const logger = new Logger({ destinations: [{ stream, level: 'info', format: formatJsonLine }] });
+  const logger = new StreamLogger({
+    destinations: [{ stream, level: 'info', format: formatJsonLine }],
+    maxQueuedBytes,
+  });
 
   logger.info({}, 'listening');
 

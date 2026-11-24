@@ -1,0 +1,5 @@
+{
+  // For pnpm build: tsconfig.json without the tests and mocks, which run from source.
+  "extends": "./tsconfig.json",
+  "exclude": ["src/**/*.test.ts", "src/**/*.mock.ts", "src/**/*.integration.ts"]
+}

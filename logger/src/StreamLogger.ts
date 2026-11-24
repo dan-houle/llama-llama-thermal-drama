@@ -3,21 +3,21 @@ import { logLevelNumbers } from './logLevelNumbers.ts';
 import { toLoggable } from './toLoggable.ts';
 import type { FieldSanitizer } from './types/FieldSanitizer.ts';
 import type { LogDestination } from './types/LogDestination.ts';
-import type { LoggerOptions } from './types/LoggerOptions.ts';
+import type { Logger } from './types/Logger.ts';
 import type { LogLevel } from './types/LogLevel.ts';
 import type { LogRecord } from './types/LogRecord.ts';
-
-// Past this much queued, logging throws, so memory stays bounded and no line is dropped.
-const MAX_QUEUED_BYTES = 16 * 1024 * 1024;
+import type { StreamLoggerOptions } from './types/StreamLoggerOptions.ts';
 
 // Writes in the background. A stream's 'error' event is left unhandled, so a failed write crashes
 // the process.
-export class Logger {
+export class StreamLogger implements Logger {
   private readonly destinations: LogDestination[];
+  private readonly maxQueuedBytes: number;
   private readonly sanitizeFields: FieldSanitizer = (fields) => fields;
 
-  constructor({ destinations, sanitizeFields }: LoggerOptions) {
+  constructor({ destinations, maxQueuedBytes, sanitizeFields }: StreamLoggerOptions) {
     this.destinations = destinations;
+    this.maxQueuedBytes = maxQueuedBytes;
 
     if (sanitizeFields !== undefined) {
       this.sanitizeFields = sanitizeFields;
@@ -56,8 +56,10 @@ export class Logger {
     }
 
     // Checked before any write, so each stream gets the line or none does.
-    if (destinations.some((destination) => destination.stream.writableLength > MAX_QUEUED_BYTES)) {
-      throw new Error(`a log destination has over ${MAX_QUEUED_BYTES / 1024 / 1024} MiB queued`);
+    if (
+      destinations.some((destination) => destination.stream.writableLength > this.maxQueuedBytes)
+    ) {
+      throw new Error(`a log destination has over ${this.maxQueuedBytes / 1024 / 1024} MiB queued`);
     }
 
     const record = this.buildLogRecord(level, fields, message);

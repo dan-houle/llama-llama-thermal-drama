@@ -1,6 +1,6 @@
 import { Readable } from 'node:stream';
 import { HTTPException } from 'hono/http-exception';
-import type { Logger } from 'pino';
+import type { Logger } from 'ltd-logger/types/Logger';
 import { prepareUpstreamRequestBody } from '../core/anthropic/prepareUpstreamRequestBody.ts';
 import type { MessageCountTokensParams } from '../core/anthropic/schemas/MessageCountTokensParams.ts';
 import type { MessageCreateParams } from '../core/anthropic/schemas/MessageCreateParams.ts';
@@ -11,6 +11,7 @@ import type { UpstreamResult } from '../upstream/types/UpstreamResult.ts';
 export async function forwardAnthropicRequest({
   body,
   logger,
+  reqId,
   clientLeftSignal,
   upstreamPath,
   upstreamHost,
@@ -20,6 +21,7 @@ export async function forwardAnthropicRequest({
 }: {
   body: MessageCreateParams | MessageCountTokensParams;
   logger: Logger;
+  reqId: string;
   clientLeftSignal: AbortSignal;
   upstreamPath: string;
   upstreamHost: string;
@@ -42,6 +44,7 @@ export async function forwardAnthropicRequest({
 
   logger.debug(
     {
+      reqId,
       path: options.path,
       bytes: Buffer.byteLength(options.body),
       model: body.model,
@@ -52,12 +55,12 @@ export async function forwardAnthropicRequest({
   );
   if (rewrittenMessageCount > 0) {
     logger.trace(
-      { rewrittenMessages: rewrittenMessageCount, upstreamRequestBody },
+      { reqId, rewrittenMessages: rewrittenMessageCount, upstreamRequestBody },
       'upstream request body',
     );
   }
 
-  const result = await sendUpstreamRequest({ logger, clientLeftSignal, options });
+  const result = await sendUpstreamRequest({ logger, reqId, clientLeftSignal, options });
   return answerFromUpstream(result);
 }
 

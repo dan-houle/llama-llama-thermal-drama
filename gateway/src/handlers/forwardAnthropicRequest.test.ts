@@ -2,12 +2,13 @@ import { beforeEach, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PassThrough } from 'node:stream';
 import { HTTPException } from 'hono/http-exception';
-import { pino, type Logger } from 'pino';
+import type { Logger } from 'ltd-logger/types/Logger';
 import { messagesRequest, minimalRequest } from '../core/anthropic/anthropicRequests.mock.ts';
 import { prepareUpstreamRequestBody } from '../core/anthropic/prepareUpstreamRequestBody.ts';
 import type { MessageCreateParams } from '../core/anthropic/schemas/MessageCreateParams.ts';
 import { buildUpstreamRequestOptions } from '../core/upstream/buildUpstreamRequestOptions.ts';
 import type { UpstreamRequestOptions } from '../core/upstream/types/UpstreamRequestOptions.ts';
+import { buildLoggerMock } from '../log/Logger.mock.ts';
 import type { UpstreamResult } from '../upstream/types/UpstreamResult.ts';
 
 // llama-server's answer, sent in full.
@@ -21,6 +22,7 @@ function answered(status: number, contentType: string | undefined, text: string)
 const sendUpstreamRequest = mock.fn<
   (request: {
     logger: Logger;
+    reqId: string;
     clientLeftSignal: AbortSignal;
     options: UpstreamRequestOptions;
   }) => Promise<UpstreamResult>
@@ -29,11 +31,7 @@ mock.module('../upstream/sendUpstreamRequest.ts', { exports: { sendUpstreamReque
 // Imported after the mock, so it gets it.
 const { forwardAnthropicRequest } = await import('./forwardAnthropicRequest.ts');
 
-const logLines: Record<string, unknown>[] = [];
-const logger = pino(
-  { level: 'trace' },
-  { write: (line: string) => logLines.push(JSON.parse(line)) },
-);
+let logger = buildLoggerMock();
 
 const upstream = {
   upstreamPath: '/v1/messages',
@@ -47,23 +45,20 @@ function forward(body: object, rewriteSystemMessages = true): Promise<Response> 
   return forwardAnthropicRequest({
     body: body as MessageCreateParams,
     logger,
+    reqId: 'request-1',
     clientLeftSignal,
     ...upstream,
     rewriteSystemMessages,
   });
 }
 
-function loggedWith(msg: string): Record<string, unknown>[] {
-  return logLines.filter((line) => line['msg'] === msg);
-}
-
 beforeEach(() => {
   sendUpstreamRequest.mock.resetCalls();
   sendUpstreamRequest.mock.restore();
-  logLines.length = 0;
+  logger = buildLoggerMock();
 });
 
-test("sends the prepared body to llama-server's route at upstreamPath, with the logger and the client-left signal", async () => {
+test("sends the prepared body to llama-server's route at upstreamPath, with the logger, reqId and client-left signal", async () => {
   await forward(messagesRequest);
   const { upstreamRequestBody } = prepareUpstreamRequestBody({
     body: messagesRequest as MessageCreateParams,
@@ -83,35 +78,35 @@ test("sends the prepared body to llama-server's route at upstreamPath, with the 
   );
   // The same objects, which deepEqual can't tell from others like them.
   assert.equal(sent?.logger, logger);
+  assert.equal(sent?.reqId, 'request-1');
   assert.equal(sent?.clientLeftSignal, clientLeftSignal);
 });
 
 test('logs the upstream request at debug with counts and no body', async () => {
   await forward(messagesRequest);
-  const [line] = loggedWith('upstream request');
   const sentBody = sendUpstreamRequest.mock.calls[0]?.arguments[0].options.body ?? '';
-  // pino's numbers: 20 is debug.
   assert.deepEqual(
-    { ...line, time: undefined, pid: undefined, hostname: undefined },
-    {
-      level: 20,
-      path: '/v1/messages',
-      bytes: Buffer.byteLength(sentBody),
-      model: 'qwen3.6',
-      messages: 4,
-      rewrittenMessages: 1,
-      msg: 'upstream request',
-      time: undefined,
-      pid: undefined,
-      hostname: undefined,
-    },
+    logger.debug.mock.calls.map((call) => call.arguments),
+    [
+      [
+        {
+          reqId: 'request-1',
+          path: '/v1/messages',
+          bytes: Buffer.byteLength(sentBody),
+          model: 'qwen3.6',
+          messages: 4,
+          rewrittenMessages: 1,
+        },
+        'upstream request',
+      ],
+    ],
   );
 });
 
 test('logs the body sent upstream at trace only when it rewrote system messages', async () => {
   await forward(minimalRequest);
   await forward(messagesRequest, false);
-  assert.deepEqual(loggedWith('upstream request body'), []);
+  assert.equal(logger.trace.mock.callCount(), 0);
 
   await forward(messagesRequest);
   const { upstreamRequestBody } = prepareUpstreamRequestBody({
@@ -119,13 +114,8 @@ test('logs the body sent upstream at trace only when it rewrote system messages'
     rewriteSystemMessages: true,
   });
   assert.deepEqual(
-    loggedWith('upstream request body').map((line) => [
-      line['level'],
-      line['rewrittenMessages'],
-      line['upstreamRequestBody'],
-    ]),
-    // pino's numbers: 10 is trace.
-    [[10, 1, upstreamRequestBody]],
+    logger.trace.mock.calls.map((call) => call.arguments),
+    [[{ reqId: 'request-1', rewrittenMessages: 1, upstreamRequestBody }, 'upstream request body']],
   );
 });
 
