@@ -49,9 +49,8 @@ const app = buildApp({ config, logger });
 
 const server = createServer(
   getRequestListener(app.fetch, {
-    // A request node-server can't turn into a web Request, such as one whose Host isn't a valid URL
-    // host, never reaches the app, so this is its only log line. Any other error is the app failing
-    // to answer, such as its error handler throwing.
+    // A request node-server can't turn into a web Request, such as one with an invalid Host, never
+    // reaches the app, so this is its only log line. Any other error means the app failed to answer.
     errorHandler: (err) => {
       if (err instanceof RequestError) {
         logger.info({ err }, 'request refused before routing');

@@ -8,7 +8,7 @@ import type { GatewayEnv } from './types/GatewayEnv.ts';
 
 let logger = buildLoggerMock();
 
-// Routes that throw what the gateway's checks and handlers throw, with answerError as the app's.
+// Routes that throw what the gateway's checks and handlers throw, handled by answerError.
 const cause = new Error('connect ECONNREFUSED 127.0.0.1:5262');
 const bug = new Error('a bug');
 const app = new Hono<GatewayEnv>();
