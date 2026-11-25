@@ -125,7 +125,7 @@ From the repo root, with [mise](https://mise.jdx.dev) installed for the Node and
 
 ```sh
 mise install
-pnpm install --filter '!ltd-agent'
+pnpm install --filter '!ltd-agent' --filter '!ltd-codex'
 pnpm check          # type check
 pnpm test
 pnpm lint
