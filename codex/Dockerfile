@@ -60,6 +60,6 @@ ENTRYPOINT ["codex-openai.sh"]
 # The non-root user the agent runs as, separate from the base image's unused
 # `node` user, with its own group and a locked password. compose.openai.yaml
 # mounts scratch space over its home directory.
-RUN useradd --uid 1001 --user-group --create-home --shell /bin/bash agent
-USER agent
-WORKDIR /home/agent
+RUN useradd --uid 1001 --user-group --create-home --shell /bin/bash codex
+USER codex
+WORKDIR /home/codex
