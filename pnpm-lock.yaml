@@ -17,7 +17,7 @@ importers:
   codex:
     dependencies:
       '@openai/codex':
-        specifier: 0.171.0
+        specifier: ~0.171.0
         version: 0.171.0
 
   egress:
