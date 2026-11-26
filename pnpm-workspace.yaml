@@ -1,5 +1,6 @@
 packages:
   - agent
+  - codex
   - egress
   - gateway
   - logger

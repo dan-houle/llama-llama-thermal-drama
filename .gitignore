@@ -1,3 +1,8 @@
+# The repo's agent instructions are shared, even where a global gitignore
+# excludes them. AGENTS.md links to CLAUDE.md.
+!/CLAUDE.md
+!/AGENTS.md
+
 # Server logs, rendered prompts, and captured traffic. These contain code and
 # prompts from whatever repo the agent worked on.
 logs

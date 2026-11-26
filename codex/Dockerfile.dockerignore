@@ -1,0 +1,10 @@
+# The context is the repo root: only the files the Dockerfile copies go in.
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!codex/package.json
+!codex/requirements.toml
+!codex/config.toml
+!codex/codex-openai.sh
+!codex/vimrc.local

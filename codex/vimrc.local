@@ -1,0 +1,9 @@
+" Vim settings for the sandbox, read after Debian's defaults.
+
+" A file in the project must not be able to set options.
+set nomodeline
+set noexrc
+
+" Swap and backup files stay out of the project.
+set directory=/tmp//
+set backupdir=/tmp//
