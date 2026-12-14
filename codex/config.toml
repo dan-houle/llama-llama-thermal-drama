@@ -1,0 +1,18 @@
+# Codex's defaults, root-owned in the image as /etc/codex/config.toml, the
+# lowest config layer. ~/.codex-sandbox/config.toml can change them, within
+# requirements.toml. README.md explains each value.
+
+approval_policy = "on-request"
+sandbox_mode = "danger-full-access"
+web_search = "disabled"
+
+[analytics]
+enabled = false
+
+[history]
+persistence = "none"
+
+# The warning for danger-full-access would come back every session, since the
+# config folder is fresh each time.
+[notice]
+hide_full_access_warning = true

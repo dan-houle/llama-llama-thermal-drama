@@ -235,7 +235,7 @@ The proxy's own answers to clients, through `sendProxyAnswer` and `sendProxyAnsw
 
 ## Verify
 
-These check the agent's whole network, the gateway's included. Run checks 1 to 5 in a session, approving each command, and 6 to 8 on the Mac.
+These check the agent's whole network, the gateway's included. Run checks 1 to 5 in a session, approving each command, and 6 to 9 on the Mac.
 
 1. No route to the Mac or the internet but the proxy, which `--noproxy '*'` skips. Expect `exit 6` twice, since neither name resolves, then `exit 7`, no route to the address.
 
@@ -299,4 +299,10 @@ These check the agent's whole network, the gateway's included. Run checks 1 to 5
    docker exec ltd-egress-guard sh -c 'iptables -S FORWARD; ip6tables -S FORWARD'
    ```
 
-8. On the Mac, the checks in [`gateway/README.md`](../gateway/README.md), under Verify, pass.
+8. On the Mac, Docker Desktop's VM has no address on the agent's networks. Expect `isolated` for each, and a subnet with no `Gateway`.
+
+   ```sh
+   docker network inspect ltd-agent-gateway ltd-agent-egress --format '{{.Name}} {{index .Options "com.docker.network.bridge.gateway_mode_ipv4"}} {{json .IPAM.Config}}'
+   ```
+
+9. On the Mac, the checks in [`gateway/README.md`](../gateway/README.md), under Verify, pass.

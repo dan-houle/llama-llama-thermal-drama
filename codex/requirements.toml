@@ -1,0 +1,71 @@
+# Codex's requirements, root-owned in the image as /etc/codex/requirements.toml.
+# They win over every config file, the project's included, and over flags.
+# README.md explains each group. Codex ignores a key it doesn't know, so check
+# names against the pinned version's source.
+
+# Sign-in only with ChatGPT, stored in CODEX_HOME/auth.json, which the
+# entrypoint links to the mounted auth folder.
+allowed_login_methods = ["chatgpt"]
+cli_auth_credentials_store = "file"
+
+# Inference and the login go only to OpenAI's ChatGPT backend. The provider is
+# defined here, since a config file's openai_base_url would move the built-in
+# one, and the login with it.
+model_provider = "openai-chatgpt"
+chatgpt_base_url = "https://chatgpt.com/backend-api/"
+
+# Each session starts in on-request (config.toml), and /permissions can switch
+# to never. Approval requests go to you, never to a model.
+allowed_approval_policies = ["on-request", "never"]
+allowed_approvals_reviewers = ["user"]
+
+# Codex's own sandbox needs user namespaces, which the container's seccomp
+# profile refuses, so the container is the boundary. Codex requires read-only
+# in the list; in the container its commands fail rather than run unsandboxed.
+allowed_sandbox_modes = ["read-only", "danger-full-access"]
+
+allowed_web_search_modes = ["disabled"]
+check_for_update_on_startup = false
+allow_managed_hooks_only = true
+allow_browser_and_computer_use = false
+allow_appshots = false
+allow_remote_control = false
+
+# Named "OpenAI" so Codex treats it as the built-in provider; the features
+# and web search pins below keep that provider's extras off.
+[model_providers.openai-chatgpt]
+name = "OpenAI"
+base_url = "https://chatgpt.com/backend-api/codex"
+wire_api = "responses"
+requires_openai_auth = true
+supports_websockets = false
+
+[feedback]
+enabled = false
+
+[otel]
+exporter = "none"
+trace_exporter = "none"
+metrics_exporter = "none"
+
+# An empty allowlist turns off every MCP server a config file names.
+[mcp_servers]
+
+# Features that reach services beyond inference, add tools that run on
+# OpenAI's side, or let a session extend Codex.
+[features]
+apps = false
+plugins = false
+remote_plugin = false
+plugin_sharing = false
+tool_suggest = false
+skill_mcp_dependency_install = false
+image_generation = false
+browser_use = false
+browser_use_external = false
+browser_use_full_cdp_access = false
+in_app_browser = false
+computer_use = false
+daemon_auto_start = false
+memories = false
+hooks = false

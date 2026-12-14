@@ -1,0 +1,7 @@
+# Your Codex preferences for the sandbox. Read-only in the container, so edit
+# it on the Mac; changes made in the TUI last one session. The image's
+# requirements.toml decides what it can't change, and a key Codex doesn't know
+# stops it at start.
+
+# Codex's default is the first model in its bundled list.
+# model = "gpt-6.2-sol"

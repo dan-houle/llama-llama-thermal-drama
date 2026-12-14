@@ -195,10 +195,15 @@ networks:
   ltd-egress-internet:
     name: ltd-egress-internet
   # No route out: containers on them reach each other and nothing else, neither
-  # the Mac nor the internet.
+  # the Mac nor the internet. Isolated leaves the bridge without an address, so
+  # nothing listening in Docker Desktop's VM is reachable either.
   ltd-agent-gateway:
     name: ltd-agent-gateway
     internal: true
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
   ltd-agent-egress:
     name: ltd-agent-egress
     internal: true
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated

@@ -1,0 +1,64 @@
+# The OpenAI stack: agents that use OpenAI's API, now only Codex. It's its own
+# compose project, sharing no network with the local stack in compose.yaml.
+# codex/sandbox.sh runs the agent in the project you start it from;
+# codex/README.md explains the setup.
+name: ltd-openai
+
+services:
+  # Holds the agent's network namespace, whose rules allow only port 443 on
+  # public IPv4 addresses, and DNS, so nothing on the Mac or the LAN is
+  # reachable. The agent joins it, so its network is here.
+  codex-guard:
+    container_name: ltd-openai-codex-guard
+    extends:
+      file: compose.base.yaml
+      service: guard
+    command: ['/guard/egress.sh']
+    networks:
+      - ltd-openai-internet
+
+  codex:
+    # On demand only: plain `docker compose up` leaves it out. sandbox.sh adds
+    # what depends on where you start it, such as the project's mounts.
+    profiles:
+      - codex
+    # codex/Dockerfile.dockerignore limits what the build sees. pull checks
+    # Docker Hub for a newer base image at each build.
+    build:
+      context: .
+      dockerfile: codex/Dockerfile
+      pull: true
+    image: ltd-codex-openai
+    extends:
+      file: compose.base.yaml
+      service: hardened
+    # Scratch space, since the root filesystem is read-only. It counts against
+    # mem_limit. CODEX_HOME has its own, owned by the agent, since sandbox.sh
+    # mounts the login and sessions inside it and Docker would make that folder
+    # root's.
+    tmpfs:
+      - /tmp:rw,exec,size=2g
+      - /home/agent:rw,exec,size=2g,uid=1001,gid=1001
+      - /home/agent/.codex:rw,size=512m,uid=1001,gid=1001,mode=0700
+    mem_limit: 8g
+    cpus: 8
+    pids_limit: 1024
+    network_mode: service:codex-guard
+    depends_on:
+      codex-guard:
+        condition: service_healthy
+        # Joins the guard's new namespace when compose restarts the guard.
+        restart: true
+    environment:
+      - CODEX_HOME=/home/agent/.codex
+      # The terminal's type and name, so Codex adapts its colors and key hints.
+      - TERM
+      - COLORTERM
+      - TERM_PROGRAM
+      - TERM_PROGRAM_VERSION
+
+networks:
+  # The guard's way out. It reaches the internet, the Mac and the LAN; the
+  # guard's rules allow only public addresses on port 443.
+  ltd-openai-internet:
+    name: ltd-openai-internet
