@@ -9,6 +9,14 @@ packages:
 allowBuilds:
   '@anthropic-ai/claude-code': true
 
+# Claude Code runs only in the agent image, which is glibc Linux, so its other
+# platform binaries stay out of the lockfile and the release-age and trust
+# checks below. '-' removes the optional dependency.
+overrides:
+  '@anthropic-ai/claude-code-darwin-*:optional': '-'
+  '@anthropic-ai/claude-code-linux-*-musl:optional': '-'
+  '@anthropic-ai/claude-code-win32-*:optional': '-'
+
 # Minimum release age in minutes: 3 days. Installs and the image build fail if
 # the lockfile holds anything newer.
 minimumReleaseAge: 4320
