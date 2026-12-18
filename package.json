@@ -10,5 +10,12 @@
     "format": "pnpm -r --if-present format",
     "format:check": "pnpm -r --if-present format:check",
     "check-all": "pnpm -r --workspace-concurrency=1 --if-present check-all"
+  },
+  "devEngines": {
+    "runtime": {
+      "name": "node",
+      "version": "26.x",
+      "onFail": "download"
+    }
   }
 }
